@@ -32,8 +32,8 @@ import numpy as np
 from PIL import Image
 
 from . import pattern as pt
-from .errors import (BadJobName, DiskFull, EncoderFailed, JobLocked, KeysInsideCopies, OtherScheme, SourceChanged,
-                     Unmarkable, WouldOverwrite, WrongDuration)
+from .errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, JobLocked, KeysInsideCopies, OtherScheme,
+                     SourceChanged, Unmarkable, WouldOverwrite, WrongDuration)
 from .keys import SCHEME, biases, codeword
 from .progress import CancelToken, Meter, Reporter
 from .video import (ENCODERS, StderrTail, check_filters, even_size, frame_count, open_encoder, probe, read_yuv,
@@ -110,14 +110,24 @@ class Manifest:
 
     @staticmethod
     def load(path: Path) -> "Manifest":
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
-        if not isinstance(d, dict):
-            raise ValueError("The key file is damaged: it holds no job.")
-        if d.get("scheme", SCHEME) != SCHEME:
-            raise OtherScheme(d["scheme"], SCHEME)
-        d["recipients"] = [Recipient(**r) for r in d["recipients"]]
-        m = Manifest(**d)
-        m.check()
+        """The job a key file holds. A file that is not there is the caller's to say (OSError); one
+        that is there but is not a key file selamark wrote is DamagedKeyFile, naming what is wrong."""
+        try:
+            d = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise DamagedKeyFile("it holds no job.")
+            if d.get("scheme", SCHEME) != SCHEME:
+                raise OtherScheme(d["scheme"], SCHEME)
+            d["recipients"] = [Recipient(**r) for r in d["recipients"]]
+            m = Manifest(**d)
+            m.check()
+        except DamagedKeyFile as e:
+            e.path = Path(path)
+            raise
+        except OtherScheme:
+            raise
+        except (ValueError, TypeError, KeyError) as e:      # not JSON, not text, or not a job's fields
+            raise DamagedKeyFile(f"it can't be read ({type(e).__name__}: {e}).", Path(path)) from e
         return m
 
     def check(self) -> None:
@@ -153,7 +163,7 @@ class Manifest:
                 and self.job and isinstance(self.scheme, str)):
             bad.append("job, settings or chain")
         if bad:
-            raise ValueError(f"The key file is damaged: {', '.join(bad)} can't be read.")
+            raise DamagedKeyFile(f"{', '.join(bad)} can't be read.")
 
     @property
     def key(self) -> bytes:

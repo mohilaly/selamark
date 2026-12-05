@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPaintEv
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from sela_mark.embed import Settings, preview_card
-from sela_mark.video import ffmpeg_paths, grab_frame
+from sela_mark.video import ffmpeg_paths, grab_frame, probe, source_chain
 
 from . import theme
 from .model import ClipFacts, timecode
@@ -124,6 +124,14 @@ class FrameGrabber(QObject):
                 return
 
 
+def stream_filters(facts: ClipFacts, size: tuple[int, int], pre_filter: str | None) -> str:
+    """What playback reads the source through: the engine's own chain, so a Pre-filter sits where a
+    render and a paused frame put it (before the crop to an even size), then the preview size."""
+    w, h = size
+    chain = source_chain(probe(facts.path), pre_filter) if pre_filter else facts.chain
+    return f"{chain},scale={w}:{h}:flags=bilinear,format=rgb24" if chain else f"scale={w}:{h},format=rgb24"
+
+
 class FrameStream:
     """Frames from `start` onward at preview size, decoded ahead on a reader thread."""
 
@@ -131,8 +139,7 @@ class FrameStream:
         self.size, self.next_index = size, start_frame
         self.frames: queue.Queue = queue.Queue(maxsize=12)
         w, h = size
-        chain = ",".join(x for x in (facts.chain, pre_filter or "") if x)
-        vf = f"{chain},scale={w}:{h}:flags=bilinear,format=rgb24" if chain else f"scale={w}:{h},format=rgb24"
+        vf = stream_filters(facts, size, pre_filter)
         t = start_frame / float(facts.fps)
         cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin"] + (["-ss", f"{t:.6f}"] if t > 0 else []) + \
             ["-i", str(facts.path), "-map", "0:v:0", "-an", "-vf", vf, "-f", "rawvideo", "-"]

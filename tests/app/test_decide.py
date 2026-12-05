@@ -38,6 +38,7 @@ def job(d: Path, name: str, source: Path, copies: dict[str, bytes]) -> Path:
 def no_video(monkeypatch):
     """Every file reads as a 10 s clip; nothing is decoded."""
     monkeypatch.setattr(S, "probe", lambda p: Info(64, 36, Fraction(24), 10.0, False, None, False, {}))
+    monkeypatch.setattr(S, "check_filters", lambda chain: None)      # and no ffmpeg is asked for its filters
 
 
 def run(d: Path, suspect: Path, manifests, **kw):
@@ -899,3 +900,127 @@ def test_an_excerpt_of_a_repeating_source_has_its_mark_read(tmp_path, no_video, 
     seen["t"] = track(360, 99)
     o = run(tmp_path, write(tmp_path / "other.mp4", b"y" * 64), [m])
     assert [x.film for x in o.tried] == [Film.OTHER] and o.answer is Answer.OTHER_FILM, (o.answer, o.tried)
+
+
+# ---- a job that cannot be checked says why, in its own words ----
+
+def lacking_all_but_fps(monkeypatch):
+    """The ffmpeg in use has only the fps filter; the real check runs against that list."""
+    from sela_mark import video
+    monkeypatch.setattr(video, "available_filters", lambda: frozenset({"fps"}))
+    monkeypatch.setattr(S, "check_filters", video.check_filters)
+
+
+def with_chain(manifest: Path, chain: str) -> Path:
+    import json
+    raw = json.loads(manifest.read_text(encoding="utf-8"))
+    raw["chain"] = chain
+    manifest.write_text(json.dumps(raw), encoding="utf-8")
+    return manifest
+
+
+def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never_says_relink(tmp_path, no_video,
+                                                                                            monkeypatch):
+    """The film step ran the job's chain with no check: ffmpeg failed, the search blamed the original
+    ("can't be read as this job's film. Relink it"), and the answer was "Needs the original film".
+    The filter is now checked first and named; the other job of the film is still read."""
+    import numpy as np
+
+    from sela_mark import film
+    from sela_mark.errors import UnreadableVideo
+    from selamark_app.answer import words
+    from selamark_app.model import Film, original_gap
+    src = write(tmp_path / "Film.mp4", b"source")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
+    t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
+
+    def track(path, chain, tick, **kw):      # as ffmpeg does with a filter it lacks
+        if "nosuchfilter" in chain:
+            raise UnreadableVideo(path, "No such filter: 'nosuchfilter'")
+        return t
+    lacking_all_but_fps(monkeypatch)
+    monkeypatch.setattr(S, "activity_track", track)
+    monkeypatch.setattr(film, "look", lambda path, fps, duration, tick: film.Look(fps, (0.0,), (t,)))
+    monkeypatch.setattr(film, "same_picture", lambda *a, **k: True)
+    monkeypatch.setattr(S, "detect", stand_in_detect({good: "match"}))
+    found = write(tmp_path / "found.mp4", b"x" * 64)
+
+    o = run(tmp_path, found, [bad, good])
+    assert o.answer is Answer.MATCH and o.manifest == good and o.trace.accused == ("Name One",)
+    old = next(x for x in o.tried if x.job == "jobOld")
+    assert "nosuchfilter" in old.problem.message and "Relink" not in old.problem.message, old.problem.message
+    assert old.film is not Film.NO_ORIGINAL and not original_gap(old), "no original would fill this gap"
+
+    o = run(tmp_path, found, [bad])
+    assert o.answer is Answer.INCOMPLETE, o.answer
+    w = words(o, None)
+    said = " ".join((w.headline, w.line, w.sure, w.how))
+    assert "nosuchfilter" in said and "Relink" not in said and "original" not in w.headline.lower(), said
+    assert "plug in their drive" not in said, "no drive brings a filter back"
+
+
+def test_a_failure_is_the_originals_by_the_file_it_carries_never_by_its_message(tmp_path):
+    """A failure whose message merely held the original's path was taken for the original's."""
+    from types import SimpleNamespace
+
+    from sela_mark.errors import FilterUnavailable, NoFfmpeg, UnreadableVideo
+    from selamark_app.model import ProblemKind
+    original = tmp_path / "Film.mp4"
+    j = SimpleNamespace(original=original)
+    elsewhere = S._read_problem(j, RuntimeError(f"worker 3 stopped while {original} was open"))
+    assert elsewhere.kind is ProblemKind.GENERAL and "Relink" not in elsewhere.message, elsewhere
+    ours = S._read_problem(j, UnreadableVideo(original, "moov atom not found"))
+    assert ours.kind is ProblemKind.BAD_ORIGINAL and ours.path == original and "Relink" in ours.message
+    suspect = S._read_problem(j, UnreadableVideo(tmp_path / "found.mp4", "moov atom not found"))
+    assert suspect.kind is not ProblemKind.BAD_ORIGINAL and "found.mp4" in suspect.message, suspect
+    for e in (FilterUnavailable(["zscale"]), NoFfmpeg("ffmpeg and ffprobe not found")):
+        p = S._original_problem(j, e)
+        assert p.kind is not ProblemKind.BAD_ORIGINAL and "Relink" not in p.message, (type(e).__name__, p.message)
+    assert S._original_problem(j, OSError("read error")).kind is ProblemKind.BAD_ORIGINAL, "an unnamed read failure"
+
+
+def test_a_key_file_that_is_not_one_is_named_damaged_whatever_is_wrong_with_it(tmp_path, no_video):
+    """Not JSON, not text, a missing field or one too many: each was a different built-in error
+    (two of them outside ValueError), and the app said "Something went wrong"."""
+    import json
+
+    from sela_mark.errors import DamagedKeyFile
+    from selamark_app.engine import explain
+    src = write(tmp_path / "Film.mp4", b"source")
+    good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
+    raw = json.loads(good.read_text(encoding="utf-8"))
+    cases = {"not json": b"{ this is not json", "not text": b"\xff\xfe\x00key", "a list": b"[]",
+             "no recipients": json.dumps({k: v for k, v in raw.items() if k != "recipients"}).encode(),
+             "a field too many": json.dumps({**raw, "colour": "red"}).encode()}
+    for what, data in cases.items():
+        bad = write(tmp_path / "keys" / "jobBad.manifest.json", data)
+        with pytest.raises(DamagedKeyFile, match="damaged") as e:
+            Manifest.load(bad)
+        assert isinstance(e.value, ValueError) and e.value.path == bad, what
+        p = explain(e.value)
+        assert p.message.startswith("This job's key file is damaged") and "backup" in p.message, (what, p.message)
+        o = run(tmp_path, tmp_path / "copies" / "jobA_r001_NameOne.mp4", [bad, good])
+        assert o.answer is Answer.EXACT and searched(o)["jobBad"] == "could not read its key file", what
+
+
+def test_the_finished_bar_is_green_only_when_a_person_is_named(window, tmp_path):
+    """Any finished trace turned the bar green, "not our film" and "nobody named" too. The Style
+    rule keeps green for a positive trace: the bar says so only when the answer names someone."""
+    from pathlib import Path
+
+    from selamark_app.model import Film, Phase, Run, SearchOutcome, Tried, Verdict
+    t = window().trace
+    m = Path("j.manifest.json")
+    rows = {Answer.MATCH: Tried(m, "j", Film.SAME, 20.0, Verdict.MATCH),
+            Answer.EXACT: Tried(m, "j", verdict=Verdict.EXACT),
+            Answer.NOT_OURS: Tried(m, "j", Film.SAME, 20.0, Verdict.NOT_FOUND),
+            Answer.OTHER_FILM: Tried(m, "j", Film.OTHER),
+            Answer.MIXED: Tried(m, "j", Film.SAME, 20.0, Verdict.NO_MATCH),
+            Answer.INCOMPLETE: Tried(m, "j", Film.UNKNOWN)}
+    for answer, row in rows.items():
+        t.driver.run = Run(Phase.DONE, outcome=SearchOutcome(answer, (row,), 1, 1e-6))
+        t._show_state()
+        assert t.bar.stage.text() == "Trace finished"
+        green = t.bar.bar.property("state") == "done"
+        assert green == (answer in (Answer.MATCH, Answer.EXACT)), f"{answer.value}: green {green}"

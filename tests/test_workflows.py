@@ -160,3 +160,20 @@ def test_the_release_pins_the_inno_setup_compiler():
     assert "Compiler engine version: Inno Setup" in run and "VersionInfo" not in run
     assert "SELAMARK_ISCC=" in run and "GITHUB_ENV" in run
     assert "$env:SELAMARK_ISCC" in (ROOT / "packaging" / "build_win.ps1").read_text(encoding="utf-8")
+
+
+def test_no_release_is_drafted_before_the_engine_tests_pass_on_both_systems():
+    """docs/APP-PLAN.md asks that "the engine tests pass on both systems" before a release, and no
+    workflow ran them: CI runs the fast lane only, and nearly every engine test is a slow one."""
+    flow = load(ROOT / ".github" / "workflows" / "release.yml")
+    jobs = flow["jobs"]
+    for name, system in (("engine-tests-windows", "windows"), ("engine-tests-macos", "macos")):
+        job = jobs[name]
+        assert job["runs-on"].startswith(system), name
+        [tests] = [s["run"] for s in job["steps"] if "pytest" in s.get("run", "")]
+        assert "not slow" not in tests and " -m " not in tests, f"{name}: the slow tests are the engine's proof"
+        assert "tests --ignore=tests/app" in tests, f"{name}: every engine test"
+        assert job["env"]["SELAMARK_FFMPEG_DIR"].endswith(f"packaging/ffmpeg/{system}"), f"{name}: the pinned ffmpeg"
+        assert any(f"fetch_ffmpeg.py --ensure {system}" in s.get("run", "") for s in job["steps"]), name
+        assert name in jobs["publish"]["needs"], f"publish waits for {name}"
+        assert not writes(job.get("permissions"))

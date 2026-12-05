@@ -509,3 +509,102 @@ def test_no_ffmpeg_is_left_running_when_detect_ends(marked, leak, spawned_ffmpeg
             detect(marked["manifest"], leak, log=lambda *_: None, progress=stop, cancel=stop)
         assert held.tb is not None
     assert spawned_ffmpeg and [p.args for p in spawned_ffmpeg if p.poll() is None] == []
+
+
+# ---- the contract itself: the app uses the engine names docs/APP-PLAN.md lists, and no others ----
+
+ROOT = Path(__file__).parents[1]
+
+
+def contract() -> tuple[dict[str, set[str]], set[str]]:
+    """The Engine contract as written: the names of its import block by engine module, and the
+    error classes its "Failures a user can act on" paragraph names."""
+    import re
+    text = (ROOT / "docs" / "APP-PLAN.md").read_text(encoding="utf-8")
+    section = text[text.index("## Engine contract"):text.index("## App shape")]
+    names: dict[str, set[str]] = {}
+    for module, listed in re.findall(r"^from (sela_mark\.\w+) import ([^#\n]+)", section, re.M):
+        names.setdefault(module, set()).update(n.strip() for n in listed.split(",") if n.strip())
+    errors_said = next(p for p in section.split("\n\n") if p.startswith("Failures a user can act on"))
+    return names, set(re.findall(r"`([A-Z]\w+)`", errors_said.split("each also")[0]))
+
+
+def app_uses() -> dict[str, set[tuple[str, str]]]:
+    """Every engine name the app's modules import or reach through an imported engine module, by
+    engine module, each with the app file that uses it."""
+    import ast
+    used: dict[str, set[tuple[str, str]]] = {}
+    for path in sorted((ROOT / "selamark_app").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules: dict[str, str] = {}           # a local name bound to an engine module
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sela_mark":
+                for a in node.names:
+                    if node.module == "sela_mark" and not a.name.startswith("__"):
+                        modules[a.asname or a.name] = f"sela_mark.{a.name}"       # from sela_mark import film
+                    else:
+                        used.setdefault(node.module, set()).add((a.name, path.name))
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name.split(".")[0] == "sela_mark":
+                        modules[a.asname or a.name.split(".")[0]] = a.name
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
+                used.setdefault(modules[node.value.id], set()).add((node.attr, path.name))
+    return used
+
+
+def test_the_app_uses_only_the_engine_names_the_contract_lists():
+    """The app imported a private engine helper and a dozen names the contract never listed, and
+    nothing noticed. The contract's import block is now the list: a new engine name the app needs
+    is added there first."""
+    import importlib
+
+    from sela_mark import errors
+    names, errors_said = contract()
+    named_errors = {c.__name__ for c in errors.EngineError.__subclasses__()}
+    assert errors_said == named_errors, "docs/APP-PLAN.md names every engine error, and only those"
+    allowed = {**names, "sela_mark.errors": names.get("sela_mark.errors", set()) | named_errors,
+               "sela_mark": {"__version__", "__file__"}}
+    outside = sorted((module, name, where) for module, uses in app_uses().items() for name, where in uses
+                     if name not in allowed.get(module, set()))
+    assert not outside, f"engine names the app uses but docs/APP-PLAN.md's Engine contract does not list: {outside}"
+    private = sorted((m, n) for m, listed in allowed.items() for n in listed if n.startswith("_") and m != "sela_mark")
+    assert not private, f"the contract lists private names: {private}"
+    for module, listed in names.items():
+        mod = importlib.import_module(module)
+        missing = sorted(n for n in listed if not hasattr(mod, n))
+        assert not missing, f"docs/APP-PLAN.md lists names {module} does not have: {missing}"
+
+
+# ---- named refusals the engine raises itself (they were only ever built by hand in a test) ----
+
+def test_a_job_name_with_a_space_is_refused_by_name_before_any_work(tmp_path):
+    from sela_mark.embed import output_names
+    from sela_mark.errors import BadJobName
+    with pytest.raises(BadJobName) as e:
+        output_names("my job", ["Name One"])
+    assert isinstance(e.value, ValueError), "also the built-in type it was before"
+    with pytest.raises(BadJobName):         # embed refuses before it reads the source or makes a folder's file
+        embed(tmp_path / "none.mp4", tmp_path / "out", ["Name One"], "my job", Settings(), tmp_path / "keys")
+    assert not (tmp_path / "out").exists() and not (tmp_path / "keys").exists()
+
+
+def test_a_key_file_of_another_scheme_is_refused_by_name(tmp_path):
+    from sela_mark.errors import OtherScheme
+    key = tmp_path / "old.manifest.json"
+    key.write_text(json.dumps(dict(scheme="selamark-v1", job="old", recipients=[])), encoding="utf-8")
+    with pytest.raises(OtherScheme) as e:
+        Manifest.load(key)
+    assert e.value.scheme == "selamark-v1" and isinstance(e.value, ValueError)
+
+
+def test_a_file_with_a_single_frame_is_too_short_to_line_up(monkeypatch):
+    import sela_mark.detect as dt
+    from sela_mark.detect import activity_track
+    from sela_mark.errors import TooShort
+    one = np.zeros((dt.TRACK[1], dt.TRACK[0]), np.uint8)
+    monkeypatch.setattr(dt, "read_luma", lambda *a, **k: (f for f in [one]))     # a reader, as read_luma is
+    with pytest.raises(TooShort) as e:
+        activity_track(Path("still.mp4"), "fps=24/1", lambda n: None)
+    assert e.value.path == Path("still.mp4") and isinstance(e.value, ValueError)

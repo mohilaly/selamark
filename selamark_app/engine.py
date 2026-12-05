@@ -1,7 +1,8 @@
-"""The app's one door into the selamark engine.
+"""The engine in the app's own shapes: clip facts, the check record, verdict texts, and the
+translation of engine errors into a sentence that says what to do.
 
-Everything the app needs from `sela_mark` comes through here: clip facts, the check record,
-verdict texts, and the translation of engine errors into a sentence that says what to do.
+The pages and the search also call the engine directly. Every `sela_mark` name the app may use is
+listed in the Engine contract of `docs/APP-PLAN.md`; `tests/test_engine_api.py` holds the app to it.
 """
 from __future__ import annotations
 
@@ -13,9 +14,9 @@ from pathlib import Path
 from sela_mark import __version__ as ENGINE_VERSION
 from sela_mark.detect import Result
 from sela_mark.embed import Manifest, Settings, output_names
-from sela_mark.errors import (BadJobName, DiskFull, EncoderFailed, FilterUnavailable, JobLocked, KeysInsideCopies,
-                              NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, SourceChanged, TextDoesNotFit,
-                              TooShort, Unmarkable, WouldOverwrite, WrongDuration)
+from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, FilterUnavailable, JobLocked,
+                              KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, SourceChanged,
+                              TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable, WouldOverwrite, WrongDuration)
 from sela_mark.video import probe, source_chain
 
 from .model import (KEYS_INSIDE_COPIES, ClipFacts, LibraryEntry, MarkJob, Problem, ProblemKind, ScoreRow,
@@ -152,6 +153,12 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
             return Problem(ProblemKind.INPUT, f"The picture filters of this job use {which}, which selamark's ffmpeg "
                            "does not have. For a new job, change or clear the Pre-filter; a job made with another "
                            "ffmpeg is traced with an ffmpeg that has it (SELAMARK_FFMPEG_DIR).", detail)
+        case UnreadableVideo(path=path):
+            return Problem(ProblemKind.INPUT, f"selamark could not read {path.name} to its end: the file may be "
+                           "damaged or cut short. Try another copy of the file.", detail, path)
+        case DamagedKeyFile(what=what, path=path):
+            return Problem(ProblemKind.INPUT, f"This job's key file is damaged: {what} Put back the copy from your "
+                           "backup of the keys folder, then trace again.", detail, path)
         case FileNotFoundError(filename=name):
             missing = Path(name) if name else None
             if missing is not None and missing == original:

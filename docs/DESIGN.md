@@ -34,5 +34,5 @@ The decisions that shape selamark, and why. The engine contract and the app's la
 ## Testing
 
 - **A pass needs the right names and the right verdict.** Tests use fixed keys so a trace names the same person every run; test films are made with ffmpeg; no real people or footage are in the repository.
-- **The self-test proves a build on the machine it runs on:** `selamark --selftest DIR` renders, traces two jobs of one film, cancels, quits mid-render and reopens, offscreen, with the build's own ffmpeg, and checks the update path against a local server.
+- **The self-test proves a build on the machine it runs on:** `selamark --selftest DIR` renders, traces two jobs of one film, changes a setting and reopens to find it and the jobs, cancels, quits mid-render and reopens again with nothing left half made (each reopening is a new window over the saved settings and library, in the one self-test process), offscreen, with the build's own ffmpeg, and checks the update path against a local server.
 - **Simulated is not field-tested.** Robustness claims name the measurement behind them and say when a case (a phone recording of a screen, a messaging app's re-encode) was simulated.

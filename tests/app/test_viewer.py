@@ -208,3 +208,22 @@ def test_playing_to_the_end_closes_the_stream(qtbot, window, fake_source, monkey
     m.viewer.play(1)
     qtbot.waitUntil(lambda: m.viewer.rate == 0, timeout=5000)
     assert [s.closed for s in EndingStream.made] == [True], "its ffmpeg is ended and waited for, not dropped"
+
+
+def test_playback_runs_a_pre_filter_where_the_render_does(monkeypatch, tmp_path):
+    """Playback put the Pre-filter after the crop to an even size; the engine (a render, a paused
+    frame) puts it before. On an odd-sized source a filter that depends on the picture's size then
+    showed one thing playing and another paused."""
+    from fractions import Fraction
+
+    from sela_mark.video import Info, source_chain
+    from selamark_app.model import ClipFacts
+    odd = Info(641, 361, Fraction(24), 10.0, False, None, False, {})
+    monkeypatch.setattr(viewer, "probe", lambda path: odd)
+    facts = ClipFacts(tmp_path / "odd.mp4", 640, 360, Fraction(24), 10.0, 240, False, None, False, 1,
+                      source_chain(odd))
+    pre = "crop=iw-1:ih-1:1:1"
+    vf = viewer.stream_filters(facts, (320, 180), pre)
+    assert vf.startswith(source_chain(odd, pre) + ",scale=320:180"), vf
+    assert vf.index(pre) < vf.index("crop=640:360:0:0"), "before the crop to an even size, as the engine does"
+    assert viewer.stream_filters(facts, (320, 180), None).startswith(facts.chain + ",scale=320:180")

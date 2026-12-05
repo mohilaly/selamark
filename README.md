@@ -114,7 +114,7 @@ Not covered: HDR/10-bit output (copies are 8-bit yuv420p), multi-track audio (fi
 
 ## Bench results (22 Nov 2026)
 
-On a 3:44, 854x480, 24 fps film excerpt (not in this repository), 4 recipients, default settings (1 s segments, 2 x 2 tiles, 900 bits). Invisibility, marked copy vs a plain encode with the same encoder: VMAF 95.7, PSNR 46.7 dB (lowest frame 41.0), SSIM 0.998. A case passes only with the right names and the right verdict.
+On a 3:44, 854x480, 24 fps film excerpt (not in this repository), 4 recipients, default settings (1 s segments, 2 x 2 tiles, 900 bits). Invisibility, marked copy vs a plain encode with the same encoder: VMAF 95.7, PSNR 46.7 dB (lowest frame 41.0), SSIM 0.998. A case passes only with the right names and the right verdict. One case has a lower bar, set in `bench/run_bench.py`: three copies averaged passes when at least one of the three is named and nobody else is, because a mix of several copies is only promised to give up one of its makers; the table shows what the run named.
 
 | Attack | Named | z of the right recipient (highest other) |
 |---|---|---|

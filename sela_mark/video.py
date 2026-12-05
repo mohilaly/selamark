@@ -21,7 +21,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from .errors import FilterUnavailable, NoFfmpeg, NotAVideo
+from .errors import FilterUnavailable, NoFfmpeg, NotAVideo, UnreadableVideo
 
 MP4_AUDIO = {"aac", "mp3", "ac3", "eac3", "alac", "opus"}
 
@@ -72,7 +72,7 @@ class StderrTail:
         return bytes(self._buf[-self._limit:]).decode(errors="replace").strip()
 
 
-def _bundle_dirs() -> list[Path]:
+def bundle_dirs() -> list[Path]:
     """Where a frozen (PyInstaller) app keeps its own ffmpeg."""
     if not getattr(sys, "frozen", False):
         return []
@@ -93,7 +93,7 @@ def ffmpeg_paths() -> tuple[str, str]:
         if not (ff.is_file() and fp.is_file()):
             raise NoFfmpeg(f"SELAMARK_FFMPEG_DIR is {env}, which holds no {names[0]} and {names[1]}")
         return str(ff), str(fp)
-    for d in _bundle_dirs():
+    for d in bundle_dirs():
         ff, fp = d / names[0], d / names[1]
         if ff.is_file() and fp.is_file():
             return str(ff), str(fp)
@@ -325,7 +325,7 @@ def read_yuv(path: str | Path, chain: str, size: tuple[int, int], start: float |
             rc = proc.wait()
         proc.stdout.close()
     if finished and check and rc != 0:
-        raise RuntimeError(f"ffmpeg failed reading {path}: {err.text()[-400:]}")
+        raise UnreadableVideo(Path(path), err.text()[-400:])
 
 
 def read_luma(path: str | Path, chain: str, size: tuple[int, int], start: float | None = None,

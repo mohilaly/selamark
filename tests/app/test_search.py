@@ -12,6 +12,7 @@ from sela_mark.checks import checks_log
 from sela_mark.embed import Settings, embed
 from selamark_app.model import Answer, Film, SearchRequest, Verdict
 from selamark_app.search import TRACKS, Job, known_jobs, search
+from selamark_app.store import fixed_key
 
 
 @pytest.fixture(scope="module")
@@ -20,8 +21,8 @@ def two_jobs(tmp_path_factory):
     d = tmp_path_factory.mktemp("search")
     src = make_clip(d / "Film.mp4")
     keys = d / "keys"
-    a = embed(src, d / "copies", ["Name One", "Name Two"], "jobA", Settings(), keys)
-    b = embed(src, d / "copies", ["Name Three", "Name Four"], "jobB", Settings(), keys)
+    a = embed(src, d / "copies", ["Name One", "Name Two"], "jobA", Settings(), keys, key=fixed_key("jobA"))
+    b = embed(src, d / "copies", ["Name Three", "Name Four"], "jobB", Settings(), keys, key=fixed_key("jobB"))
     return d, src, a, b
 
 
@@ -145,6 +146,31 @@ def test_every_answer_reads_as_plain_words(two_jobs, answer):
     assert all(tried_text(t) for t in tried)
 
 
+def test_a_job_made_with_a_filter_this_ffmpeg_lacks_names_the_filter_and_the_other_job_still_answers(two_jobs,
+                                                                                                    tmp_path):
+    """A job whose key file keeps a chain with a filter the ffmpeg in use lacks came back "Needs the
+    original film: can't be read as this job's film. Relink it". With real films and the real ffmpeg:
+    the filter is named, nobody is told to relink, and the other job of the film still names its person."""
+    from selamark_app.answer import words
+    d, src, a, b = two_jobs
+    old = tmp_path / "keys" / "jobA.manifest.json"
+    old.parent.mkdir()
+    raw = json.loads(a.read_text(encoding="utf-8"))
+    raw["chain"] += ",nosuchfilter=t=linear"
+    old.write_text(json.dumps(raw), encoding="utf-8")
+    leak = reencode(d / "copies" / "jobB_r001_NameThree.mp4", tmp_path / "found.mp4", "-vf", "scale=480:-2")
+
+    o = run(tmp_path, leak, jobs_of(old, b))
+    assert o.answer is Answer.MATCH and o.trace.accused == ("Name Three",) and o.manifest == b
+    stuck = next(t for t in o.tried if t.manifest == old)
+    assert "nosuchfilter" in stuck.problem.message and "Relink" not in stuck.problem.message, stuck.problem.message
+
+    o = run(tmp_path, leak, jobs_of(old))
+    w = words(o, None)
+    said = " ".join((w.headline, w.line, w.sure, w.how))
+    assert o.answer is Answer.INCOMPLETE and "nosuchfilter" in said and "Relink" not in said, (o.answer, said)
+
+
 def test_a_film_that_repeats_itself_is_read_not_ruled_out(tmp_path):
     """The 2 GB timing run (4 Dec): a re-encode of a copy of a moving test pattern came back "not
     our film". The pattern repeats every few seconds, so its activity lines up with no single
@@ -153,7 +179,8 @@ def test_a_film_that_repeats_itself_is_read_not_ruled_out(tmp_path):
     src = tmp_path / "Pattern.mp4"
     subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=60", "-vf", "noise=alls=4:allf=t",
                              "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", str(src)], check=True)
-    job = embed(src, tmp_path / "copies", ["Name One", "Name Two"], "pattern", Settings(), tmp_path / "keys")
+    job = embed(src, tmp_path / "copies", ["Name One", "Name Two"], "pattern", Settings(), tmp_path / "keys",
+                key=fixed_key("pattern"))
     leak = reencode(tmp_path / "copies" / "pattern_r002_NameTwo.mp4", tmp_path / "found.mp4")
     o = run(tmp_path, leak, jobs_of(job))
     assert [(t.job, t.film) for t in o.tried] == [("pattern", Film.UNKNOWN)], "could not tell, so it was read"

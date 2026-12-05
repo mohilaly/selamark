@@ -1,8 +1,8 @@
 # Fast checks on every pull request and on main: the public check, the bundled ffmpeg built from
 # its pinned sources (Windows on Linux, macOS in its lane; each cached by the build script's hash and
 # checked by its programs' SHA-256), and the fast test lane on Windows and Apple silicon. The full
-# suite (real films, renders, traces; about 10 minutes) is run on a developer's machine, not here:
-# macOS minutes count ten times on a private repository.
+# suite (real films, renders, traces; about 10 minutes) is run on a developer's machine, not here;
+# the release workflow runs the engine's slow tests on both systems before a release is drafted.
 # Read-only throughout: every action is pinned to a commit, and no checkout keeps the token.
 name: CI
 

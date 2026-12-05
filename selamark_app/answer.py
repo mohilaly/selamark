@@ -9,8 +9,8 @@ from datetime import datetime
 from sela_mark import film as film_step
 from sela_mark.embed import Manifest
 
-from .model import (ANSWER_BADGE, Answer, Film, LibraryEntry, ProblemKind, SearchOutcome, Tone, TraceOutcome, Tried,
-                    Verdict, clock_text, not_read, odds_sentence, unchecked)
+from .model import (ANSWER_BADGE, ORIGINAL_GAPS, Answer, Film, LibraryEntry, ProblemKind, SearchOutcome, Tone,
+                    TraceOutcome, Tried, Verdict, clock_text, not_read, odds_sentence, unchecked)
 
 
 @dataclass(frozen=True)
@@ -207,14 +207,16 @@ def _words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...]) -
             n_ok = len(o.tried) - len(gaps)
             why = "; ".join(f"{t.job} ({tried_text(t)})" for t in gaps[:3]) + (", and more" if len(gaps) > 3 else "")
             found = checked_text(o.tried)       # our film, or a mark read: lead with it
+            told = [f"Job {t.job}: {t.problem.message}" for t in gaps if own_words(t)][:2]
             return Words(badge, tone, "Not every job could be checked" if found else
                          "Not found in the jobs it could check" if n_ok else "No job could be checked",
                          (f"{found} {len(gaps)} could not be checked: " if found else
                           f"Not found in the {jobs_text(n_ok)} it could check; {len(gaps)} could not be checked: "
                           if n_ok else f"None of the {jobs_text(len(gaps))} could be checked: ") + why + ".",
                          "Nobody named, nobody cleared: the jobs it could not check may still hold this file.",
-                         "Exact copy, same film and hidden mark, in each job it could check. Make the others "
-                         "reachable (plug in their drive), then trace again.", False)
+                         "Exact copy, same film and hidden mark, in each job it could check. " + (
+                             " ".join(told) if told else
+                             "Make the others reachable (plug in their drive), then trace again."), False)
         case Answer.DAMAGED:        # only ever our film, its pictures confirmed
             return Words(badge, tone, "Too damaged to tell",
                          f"The picture matches {film}, but too little of the hidden mark survived to name anyone.",
@@ -265,6 +267,13 @@ def _words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...]) -
     return Words(badge, tone, "No jobs to search",
                  "There are no jobs on this computer yet.", "",
                  "Make copies on the Mark page first, or add a job's manifest on the Jobs page.", False)
+
+
+def own_words(t: Tried) -> bool:
+    """A job that could not be checked for a reason only its problem's own sentence gives (a filter
+    this ffmpeg lacks, a read that failed): not a key file or an original to bring back."""
+    return (unchecked(t) and t.problem is not None and t.film is not None
+            and t.problem.kind not in ORIGINAL_GAPS | {ProblemKind.MISSING_KEY})
 
 
 def tried_text(t: Tried) -> str:
