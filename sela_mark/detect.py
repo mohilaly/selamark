@@ -1,0 +1,907 @@
+"""Find whose copy a suspect video is.
+
+0. Exact file: if the suspect is byte-for-byte an issued copy, say so.
+1. Time: line the suspect up with the original on a per-frame activity track (survives crop,
+   scaling, camcording and frame-rate changes; handles trims, re-cut pieces and small speed
+   changes). A still with no motion is placed by the job's own patterns instead.
+2. Space: for chosen frames, register the suspect onto the original with SIFT + homography
+   (crop, scale, rotation, perspective, mirror).
+3. Signal: residual = suspect - photometric fit of the original; correlate with each segment's
+   pattern in the pass band to get a soft bit per tile per segment.
+4. Identity: Tardos score per recipient, with a Chernoff bound on the chance that a recipient
+   whose copy was not used scores that high. Verdicts:
+   - exact copy: byte-for-byte an issued copy;
+   - match: an issued copy met the threshold;
+   - not enough evidence: even a perfect fit could not have met it (too short, too damaged);
+   - mark not found: no codeword fits and the job's mark is not detectably there (decoy test);
+   - no match: the job's mark is there but fits no issued copy (e.g. many copies mixed).
+"""
+from __future__ import annotations
+
+import math
+import multiprocessing as mp
+import os
+import sys
+import threading
+from collections import deque
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+from typing import Callable, Protocol
+
+import cv2
+import numpy as np
+
+from . import pattern as pt
+from .embed import Manifest, Recipient, sha256
+from .errors import OriginalDiffers, TooShort
+from .keys import biases, codeword, log10_false_alarm_bound, score, score_parts
+from .progress import CancelToken, Meter, Reporter
+from .video import check_filters, probe, read_luma, source_chain, working_size
+
+WORK_W = 640
+TRACK = (64, 36)
+SPEEDS = (1.0, 1.04, 1 / 1.04, 1.1, 1 / 1.1)
+MIN_INLIERS = 15
+N_DECOYS = 8
+PRESENT = 5.0                       # presence t above which the mark counts as found
+STILL_MARGIN = 2.0                  # a still excerpt is moved only if the real patterns beat every decoy set by this
+STAGES = {"hash": 4, "align": 30, "read": 64, "score": 2}   # rough share of the time each takes
+READ_COST = 30                      # a frame read for the mark costs about this many frames merely decoded
+TRACKS = 8                          # recipients, strongest first, whose agreement per second is kept
+SAMPLES = 6                         # frames kept as examples of the mark, one per sixth of the suspect
+
+
+# ---------- 1. time ----------
+
+def activity_track(path: Path, chain: str, tick: Callable[[float], None], start: float | None = None,
+                   frames: int | None = None, threads: int | None = None) -> np.ndarray:
+    """Per frame: how much the centre of the picture changed, and how its brightness moved; from
+    `start` seconds, at most `frames` frames (default: the whole file). `threads` caps the decoder
+    for a track made beside a render (the same track)."""
+    mean, diff, prev = [], [], None
+    reader = read_luma(path, chain, TRACK, start=start, threads=threads)    # streamed: ~170k frames a feature
+    try:
+        for f in reader:
+            tick(1)
+            c = f[6:30, 10:54].astype(np.float32)           # centre, away from borders and bars
+            mean.append(float(c.mean()))
+            diff.append(0.0 if prev is None else float(np.abs(c - prev).mean()))
+            prev = c
+            if frames is not None and len(mean) >= frames:
+                break
+    finally:
+        reader.close()
+    if len(mean) < 2:
+        raise TooShort(path)
+    return np.stack([np.array(diff), np.r_[0.0, np.diff(mean)]])   # (2, n), raw
+
+
+def suspect_chain(fps: Fraction) -> str:
+    """How a suspect is read: on the original's clock, nothing else assumed about it."""
+    return f"fps={fps.numerator}/{fps.denominator}"
+
+
+class Memo(Protocol):
+    """Where detect gets a file's SHA-256 and activity track. A caller that keeps them between
+    checks (a search over many jobs) passes its own; each must be what the plain functions give.
+    One with `alignments` and `registrations` dicts also keeps the time map and each frame's
+    registration there, for the next job of the same film read in the same search."""
+
+    def sha256(self, path: Path, tick: Callable[[float], None]) -> str: ...
+
+    def track(self, path: Path, chain: str, tick: Callable[[float], None]) -> np.ndarray: ...
+
+
+class Plain:
+    """Compute every time."""
+
+    def sha256(self, path: Path, tick: Callable[[float], None]) -> str:
+        return sha256(path, tick)
+
+    def track(self, path: Path, chain: str, tick: Callable[[float], None]) -> np.ndarray:
+        return activity_track(path, chain, tick)
+
+
+def _normalise(track: np.ndarray) -> np.ndarray:
+    out = []
+    for f in track:
+        f = f - np.median(f)
+        out.append(f / (np.std(f) + 1e-6))
+    return np.stack(out)
+
+
+def _resample(track: np.ndarray, speed: float) -> np.ndarray:
+    """The suspect's track on the original's clock, if the suspect plays `speed` times faster."""
+    n = track.shape[1]
+    if speed == 1.0:
+        return track
+    t = np.arange(int(n * speed)) / speed
+    return np.stack([np.interp(t, np.arange(n), ch) for ch in track])
+
+
+def _ncc(signal: np.ndarray, window: np.ndarray) -> np.ndarray:
+    """Normalised cross-correlation of window over signal, averaged over channels."""
+    from scipy.signal import correlate      # imported on first use: SciPy takes a second to load
+    n = window.shape[1]
+    out = 0
+    for s, w in zip(signal, window):
+        w = w - w.mean()
+        wn = np.linalg.norm(w) + 1e-9
+        num = correlate(s, w, mode="valid", method="fft")
+        cs, cs2 = np.cumsum(np.r_[0, s]), np.cumsum(np.r_[0, s * s])
+        sums, sums2 = cs[n:] - cs[:-n], cs2[n:] - cs2[:-n]
+        den = np.sqrt(np.maximum(sums2 - sums * sums / n, 1e-9)) * wn
+        out = out + num / den
+    return out / len(signal)
+
+
+def time_map(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
+             tick: Callable[[float], None], strict: bool = False,
+             ambiguous: list | None = None) -> tuple[np.ndarray, float]:
+    """Original frame index for every suspect frame (-1 where unknown), and a match quality.
+
+    Long windows (20 s) find the offset reliably; short ones (6 s) follow cuts in a re-edit.
+    A window counts only if its best offset clearly beats every other offset. `strict`: a window
+    that leaves no other offset to beat (as wide as the original, give or take 2 s) does not count
+    either. `tick` hears the share of the windows done. `ambiguous`, if given, hears (start, end)
+    of each window that fits well enough but at more than one moment (an original that repeats);
+    the mapping is the same either way.
+    """
+    n_s, n_o = susp_track.shape[1], orig_track.shape[1]
+    votes: list[tuple[int, int, int, float]] = []    # (start, end, offset, ncc)
+    plans = []
+    for window_s, min_ncc in ((20.0, 0.45), (6.0, 0.6)):
+        win = min(n_s, n_o, max(int(window_s * fps), 48))
+        step = max(win // 2, 1)
+        starts = list(range(0, max(n_s - win, 0) + 1, step))
+        if starts[-1] != n_s - win and n_s > win:
+            starts.append(n_s - win)
+        plans.append((win, min_ncc, starts))
+    n_windows = sum(len(starts) for _, _, starts in plans)
+    guard = int(2 * fps)
+    for win, min_ncc, starts in plans:
+        for k in starts:
+            tick(1 / n_windows)
+            r = _ncc(orig_track, susp_track[:, k:k + win])
+            j = int(np.argmax(r))
+            rest = np.r_[r[:max(0, j - guard)], r[j + guard + 1:]]
+            if strict and not rest.size:
+                continue
+            second = float(rest.max()) if rest.size else -1.0
+            if r[j] >= min_ncc and r[j] - second >= 0.08:
+                votes.append((k, k + win, j - k, float(r[j])))
+            elif r[j] >= min_ncc and ambiguous is not None:
+                ambiguous.append((k, k + win))
+    mapping = np.full(n_s, -1, dtype=np.int64)
+    best = np.full(n_s, -np.inf)
+    for a, b, off, q in votes:
+        idx = np.arange(a, b)
+        better = q > best[a:b]
+        mapping[idx[better]] = idx[better] + off
+        best[idx[better]] = q
+    mapping[(mapping < 0) | (mapping >= n_o)] = -1
+    quality = float(np.sum(np.where(mapping >= 0, best, 0.0)))
+    return mapping, quality
+
+
+def align(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
+          tick: Callable[[float], None] = lambda f: None, strict: bool = False,
+          ambiguous: list | None = None) -> tuple[np.ndarray, float]:
+    """Best mapping over a few playback speeds. Returns (orig index per suspect frame, speed).
+    `tick` hears the share of the work done; `strict` and `ambiguous` (at any speed) as in time_map.
+    The speeds are tried side by side (each is a time map of its own, on SciPy's FFT) and weighed
+    in their order, so the answer is the one trying them in turn gives."""
+    o = _normalise(orig_track)
+    lock = threading.Lock()
+
+    def heard(f: float) -> None:
+        with lock:
+            tick(f / len(SPEEDS))
+
+    def one(sp: float):
+        twice = [] if ambiguous is not None else None
+        mp_, q = time_map(o, _normalise(_resample(susp_track, sp)), fps, heard, strict, twice)
+        return mp_, q / sp, twice          # quality per suspect frame, comparable across speeds
+
+    with ThreadPoolExecutor(len(SPEEDS), thread_name_prefix="selamark-align") as pool:
+        tried = list(pool.map(one, SPEEDS))
+    best = (None, 0.0, 1.0)
+    for sp, (mp_, q, twice) in zip(SPEEDS, tried):
+        if ambiguous is not None:
+            ambiguous.extend(twice)
+        if best[0] is None or q > best[1] * 1.05:
+            best = (mp_, q, sp)
+    mp, _, sp = best
+    n = susp_track.shape[1]
+    i = np.minimum(np.rint(np.arange(n) * sp).astype(np.int64), len(mp) - 1)
+    return mp[i], sp
+
+
+# ---------- 2. space ----------
+
+_sift = None
+
+
+def _features(img: np.ndarray):
+    global _sift
+    if _sift is None:
+        _sift = cv2.SIFT_create(nfeatures=2000)
+    return _sift.detectAndCompute(img, None)
+
+
+def register(susp: np.ndarray, orig_feats) -> tuple[np.ndarray | None, int]:
+    """Homography taking suspect pixels to original pixels, and its inlier count.
+
+    Rejected unless the inliers are many and spread over the picture, so a fit on one logo or
+    one patch of texture cannot pass.
+    """
+    kp_o, des_o = orig_feats
+    best = (None, 0)
+    if des_o is None or len(kp_o) < 8:
+        return best
+    area = susp.shape[0] * susp.shape[1]
+    for flip in (False, True):
+        img = cv2.flip(susp, 1) if flip else susp
+        kp_s, des_s = _features(img)
+        if des_s is None or len(kp_s) < 8:
+            continue
+        pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(des_s, des_o, k=2)
+        good = [m for m, *rest in pairs if rest and m.distance < 0.75 * rest[0].distance]
+        if len(good) < 12:
+            continue
+        src = np.float32([kp_s[m.queryIdx].pt for m in good])
+        dst = np.float32([kp_o[m.trainIdx].pt for m in good])
+        H, inl = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 2.5)
+        if H is None or not np.isfinite(H).all():
+            continue
+        inl = inl.ravel().astype(bool)
+        n_in = int(inl.sum())
+        if n_in < MIN_INLIERS or cv2.contourArea(cv2.convexHull(src[inl])) < 0.05 * area:
+            continue
+        if n_in > best[1]:
+            if flip:
+                w = susp.shape[1]
+                F = np.array([[-1, 0, w - 1], [0, 1, 0], [0, 0, 1]], np.float64)
+                H = H @ F
+            best = (H, n_in)
+        if best[1] >= 40:
+            break
+    return best
+
+
+# ---------- 3. signal ----------
+
+@dataclass
+class SegStats:
+    c: np.ndarray
+    d: np.ndarray
+    frames: int = 0
+
+
+def frame_evidence(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, pats: np.ndarray,
+                   keep: np.ndarray, tiles: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Correlation and its noise scale for each pattern (real first, then decoys) and tile."""
+    r = residual(susp, orig, H, keep)
+    if r is None:
+        return None
+    rb, shape, s2 = r
+    c, d = np.zeros((len(pats), len(tiles))), np.zeros((len(pats), len(tiles)))
+    for i, pat in enumerate(pats):
+        for k, wt in enumerate(tiles):
+            tb = pt.bandpass(shape * pat * wt)
+            c[i, k], d[i, k] = float(np.sum(rb * tb)), s2 * float(np.sum(tb * tb))
+    if not (np.isfinite(c).all() and np.isfinite(d).all()):
+        return None
+    return c, d
+
+
+def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray):
+    """What the suspect frame holds beyond the registered original, on the grid:
+    (band-passed residual, expected shape of the mark, residual power), or None.
+
+    The photometric fit is robust: grid cells the original cannot explain (a black box or
+    blur over the names, burned-in subtitles, a logo) are found, widened and left out, and
+    the frame is judged on the rest.
+    """
+    h, w = orig.shape
+    gh, gw = keep.shape
+    s_w = cv2.warpPerspective(susp.astype(np.float32), H, (w, h), flags=cv2.INTER_LINEAR)
+    valid = cv2.warpPerspective(np.ones_like(susp, np.float32), H, (w, h), flags=cv2.INTER_LINEAR)
+    valid = cv2.erode((valid > 0.999).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+    # Work on the grid: the mark is low-frequency, and fine detail lost to scaling or blur
+    # must not bias the photometric fit.
+    v_g = pt.to_grid(valid, gw, gh)
+    o_g = pt.to_grid(orig, gw, gh)
+    s_g = pt.to_grid(s_w * valid, gw, gh) / np.maximum(v_g, 1e-6)
+    full = (v_g > 0.98) & (keep > 0.5)          # the name cards differ per copy: leave them out
+    base = full & (o_g > 18) & (o_g < 240)
+    sel = base
+    for _ in range(3):
+        if sel.sum() < 0.15 * gw * gh:
+            return None
+        ov, sv = o_g[sel], s_g[sel]
+        A = np.stack([np.ones_like(ov), ov, ov * ov], 1)
+        coef, *_ = np.linalg.lstsq(A, sv, rcond=None)
+        if not np.isfinite(coef).all():
+            return None
+        fit = coef[0] + coef[1] * o_g + coef[2] * o_g * o_g
+        err = np.abs(s_g - fit)
+        typical = 1.4826 * float(np.median(err[sel])) + 0.5
+        bad = cv2.dilate((err > 4 * typical).astype(np.uint8) & full.astype(np.uint8),
+                         np.ones((5, 5), np.uint8)).astype(bool)
+        new = base & ~bad
+        if (new == sel).all():
+            break
+        sel = new
+    full = full & ~bad
+    # The registered original must explain what is left: the residual is the mark plus
+    # noise, not leftover picture from a bad registration.
+    if sel.sum() < 0.15 * gw * gh or np.corrcoef(fit[sel], s_g[sel])[0, 1] < 0.85:
+        return None
+    r_g = np.where(full, s_g - fit, 0.0).astype(np.float32)
+    win = full.astype(np.float32)
+    win = cv2.GaussianBlur(win, (0, 0), 1.5) * win
+    if win.sum() < 0.15 * gw * gh:
+        return None
+    slope = np.maximum(coef[1] + 2 * coef[2] * o_g, 0)
+    shape = pt.visibility_mask(o_g) * keep * slope * win
+    rb = pt.bandpass(r_g * win)
+    s2 = float(np.mean(rb[win > 0] ** 2)) + 1e-6
+    if not (np.isfinite(rb).all() and np.isfinite(shape).all()):
+        return None
+    return rb, shape, s2
+
+
+# ---------- reading many frames: one segment's frames at a time, on worker processes ----------
+#
+# A frame's registration and evidence are the slow part of a read (SIFT, and 36 band-passed
+# correlations). A long file is read on worker processes, each taking one segment's frames at a
+# time in its own main thread, exactly as this process would: OpenCV's warp gives a (very slightly)
+# different picture when its own thread pool is busy, so threads sharing one pool would change the
+# numbers, and processes do not. The results are taken in the suspect's order, so the sums, the
+# registration reused after a failed one and the examples kept are exactly those of a one-by-one
+# read.
+
+POOL_MIN_FRAMES = 240               # fewer frames than this are read here: starting workers costs a second or two
+
+
+def pool_min_frames() -> int:
+    """POOL_MIN_FRAMES, or SELAMARK_POOL_MIN_FRAMES (the self-test reads a short clip on workers)."""
+    try:
+        return max(0, int(os.environ["SELAMARK_POOL_MIN_FRAMES"]))
+    except (KeyError, ValueError):
+        return POOL_MIN_FRAMES
+
+
+def read_workers() -> int:
+    """Worker processes for a long read: all but two cores (the two decoders), at most 12.
+    SELAMARK_READ_WORKERS sets it (1: read in this process)."""
+    try:
+        return max(1, int(os.environ["SELAMARK_READ_WORKERS"]))
+    except (KeyError, ValueError):
+        return max(1, min(12, (os.cpu_count() or 2) - 2))
+
+
+def _watch_parent(pid: int) -> None:
+    """End this worker when the process that started it ends (killed, crashed): a worker never
+    outlives its read."""
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        handle = k32.OpenProcess(0x00100000, False, pid)            # SYNCHRONIZE
+        if not handle:
+            os._exit(0)
+
+        def wait() -> None:
+            k32.WaitForSingleObject(handle, 0xFFFFFFFF)
+            os._exit(0)
+    else:
+        def wait() -> None:
+            import time
+            while os.getppid() == pid:
+                time.sleep(0.5)
+            os._exit(0)
+    threading.Thread(target=wait, daemon=True, name="selamark-parent-watch").start()
+
+
+class _Job:
+    """One read's job: its key, grid, keep mask and tiles, and a few segments' patterns. Each reader
+    has its own, so reads in one process (two searches, two threads) never see each other's."""
+
+    def __init__(self, key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray):
+        self.key, self.gw, self.gh, self.keep, self.tiles = key, gw, gh, keep, tiles
+        self.pats: dict[int, np.ndarray] = {}
+
+    def patterns(self, seg: int) -> np.ndarray:
+        """A segment's real pattern, then its decoys; the last few kept."""
+        if seg not in self.pats:
+            if len(self.pats) >= 8:
+                self.pats.pop(next(iter(self.pats)))
+            self.pats[seg] = np.stack([pt.segment_pattern(self.key, seg, self.gw, self.gh)] +
+                                      [pt.decoy_pattern(self.key, i, seg, self.gw, self.gh) for i in range(N_DECOYS)])
+        return self.pats[seg]
+
+    def read_segment(self, seg: int, frames: list) -> list:
+        """For each (suspect frame, original frame, registration or None, whether to register it
+        here): (the registration, the frame's evidence with it or None)."""
+        out = []
+        for s, o, H, find in frames:
+            if find:
+                H = register(s, _features(o))[0]
+            ev = frame_evidence(s, o, H, self.patterns(seg), self.keep, self.tiles) if H is not None else None
+            out.append((H, ev))
+        return out
+
+
+# A pool worker reads for the one reader that started it: its job is set once, when it starts.
+_worker_job: _Job | None = None
+
+
+def _start_worker(key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray, parent: int) -> None:
+    global _worker_job
+    _worker_job = _Job(key, gw, gh, keep, tiles)
+    _watch_parent(parent)
+
+
+def _read_in_worker(seg: int, frames: list) -> list:
+    return _worker_job.read_segment(seg, frames)
+
+
+class _SegmentReader:
+    """Reads one segment's frames at a time, here or on worker processes for a long read."""
+
+    def __init__(self, frames: int, key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray):
+        n = read_workers()
+        self.pool = None
+        self.job = _Job(key, gw, gh, keep, tiles)
+        # A daemonic process may not start children (Python's rule): it reads here.
+        if frames >= pool_min_frames() and n > 1 and not mp.current_process().daemon:
+            self.pool = ProcessPoolExecutor(n, mp.get_context("spawn"), initializer=_start_worker,
+                                            initargs=(key, gw, gh, keep, tiles, os.getpid()))
+        self.depth = 3 * n
+
+    def submit(self, seg: int, frames: list) -> Future:
+        if self.pool is not None:
+            return self.pool.submit(_read_in_worker, seg, frames)
+        f: Future = Future()
+        f.set_result(self.job.read_segment(seg, frames))
+        return f
+
+    def close(self) -> None:
+        if self.pool is not None:
+            self.pool.shutdown(wait=True, cancel_futures=True)
+
+
+def mark_residual(manifest_path: Path, suspect: Path, original: Path | None, suspect_frame: int,
+                  original_frame: int) -> np.ndarray | None:
+    """What one suspect frame holds beyond the original frame it lines up with, read as detect
+    reads it: the band-passed residual on the mark's grid (gh, gw), in grey levels, 0 over the
+    name cards and wherever the original cannot explain the picture. Frames count on the
+    original's clock. None when the two frames cannot be lined up."""
+    m = Manifest.load(manifest_path)
+    original = Path(original or m.source)
+    fps = Fraction(m.fps)
+    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
+    check_filters(chain)
+    frames = []
+    for path, ch, f in ((suspect, f"fps={fps.numerator}/{fps.denominator}", suspect_frame),
+                        (original, chain, original_frame)):
+        reader = read_luma(path, ch, working_size(probe(path), WORK_W), start=float(f / fps))
+        try:
+            frames.append(next(reader, None))
+        finally:
+            reader.close()
+    s, o = frames
+    if s is None or o is None:
+        return None
+    H, _ = register(s, _features(o))
+    if H is None:
+        return None
+    gw, gh = pt.grid_size(m.width, m.height)
+    r = residual(s, o, H, pt.keep_mask(gw, gh, m.exclude))
+    return None if r is None else r[0]
+
+
+def still_offset(suspect: Path, s_chain: str, ssize, n_s: int, original: Path, chain: str, osize,
+                 n_orig: int, key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray, sf: int, rf: int,
+                 log, tick: Callable[[float], None]) -> int:
+    """Where a suspect of a still picture starts in the original, found from the job's segment
+    patterns alone (no codeword), so a trimmed excerpt still lines up.
+
+    Each candidate start is scored by the sign-free energy of the real patterns it predicts.
+    The same search is run with each decoy pattern set, and the best real start is kept only
+    if it beats every decoy set's own best start; otherwise the start is taken as 0. So an
+    unmarked file gains nothing from the search, and the presence test stays fair.
+    """
+    if n_s < 3 * sf or n_orig - n_s < sf // 2:
+        return 0                                    # too short to place, or no room to be trimmed
+    reader = read_luma(original, chain, osize)
+    try:
+        o = next(reader, None)
+    finally:
+        reader.close()
+    if o is None:
+        return 0
+    feats = _features(o)
+    step = max(1, sf // 6)
+    pick = set(np.unique(np.linspace(0, n_s - 1, min(240, n_s)).round().astype(int)).tolist())
+    q = {}                                          # suspect frame -> band-passed residual times mark shape
+    lastH = None
+    reader = read_luma(suspect, s_chain, ssize)
+    try:
+        for j, frame in enumerate(reader):
+            tick(1)
+            if j not in pick:
+                continue
+            H, _ = register(frame, feats)
+            H = H if H is not None else lastH
+            if H is None:
+                continue
+            lastH = H
+            r = residual(frame, o, H, keep)
+            if r is not None:
+                rb, shape, s2 = r
+                q[j] = pt.bandpass(rb) * shape / math.sqrt(s2)    # the band-pass filter is self-adjoint
+    finally:
+        reader.close()
+    if len(q) < 8:
+        return 0
+    offsets = list(range(0, n_orig - n_s + 1, step))
+    n_segs = math.ceil(n_orig / sf)
+    sets = 1 + N_DECOYS
+    js = sorted(q)
+    jarr = np.array(js)
+    # Correlation of each kept frame with each segment's pattern, per tile, for the few segments
+    # the suspect spans at the current offset: a window that slides along the original, so a
+    # feature-length original never needs all its segments at once. Each segment is computed
+    # once, and the tick between segments carries the cancel check.
+    span = (jarr[-1] - jarr[0]) // sf + 3
+    corr = np.zeros((sets, span, len(js), len(tiles)), np.float32)
+    made = -1                                       # segments 0..made are computed
+    per_seg = n_s / max(1, n_segs)                  # the compare's share of the ticks, per segment
+
+    def make(seg: int) -> None:
+        tick(per_seg)
+        pats = [pt.segment_pattern(key, seg, gw, gh)] + [pt.decoy_pattern(key, i, seg, gw, gh)
+                                                       for i in range(N_DECOYS)]
+        for a, pat in enumerate(pats):
+            pw = pat[None] * tiles
+            for b, j in enumerate(js):
+                corr[a, seg % span, b] = np.tensordot(pw, q[j], axes=([1, 2], [0, 1]))
+    best = np.full(sets, -np.inf)
+    arg = np.zeros(sets, np.int64)
+    for off in offsets:
+        mo = jarr + off
+        seg, pos = mo // sf, mo % sf
+        ok = (rf <= pos) & (pos < sf - rf) & (seg < n_segs)
+        if ok.sum() < 4:
+            continue
+        while made < seg[ok].max():
+            made += 1
+            make(made)
+        e = np.sum(corr[:, seg[ok] % span, np.flatnonzero(ok)] ** 2, axis=(1, 2)) / ok.sum()
+        better = e > best
+        best[better], arg[better] = e[better], off
+    # A clear margin over every decoy set, so chance alone almost never moves the start.
+    if not np.isfinite(best[0]) or best[0] <= STILL_MARGIN * best[1:].max():
+        log("  Could not place the still excerpt; assuming it starts at the original's first frame.")
+        return 0
+    log(f"  Still excerpt placed {arg[0]} frames into the original by its pattern.")
+    return int(arg[0])
+
+
+# ---------- 4. identity ----------
+
+@dataclass
+class Evidence:
+    """What a viewer needs to show a trace: plain lists, so it serialises as it is.
+
+    Frames count on the original's clock (`fps`). Segment k holds original frames
+    k*seg_frames to (k+1)*seg_frames - 1 and carries one hidden bit per tile.
+    """
+    fps: str
+    seg_frames: int
+    n_frames: int                   # the original's length
+    suspect_frames: int             # the suspect's length, on the original's clock
+    time_map: list[list[int]]       # [suspect frame, original frame or -1], one per second of the suspect
+    covered: list[int]              # per segment: suspect frames lined up inside it (0: not in the suspect)
+    read: list[int]                 # per segment: frames the mark was read from
+    energy: list[float]             # per segment: sum of its squared soft bits, how much it can say
+    agreement: dict[str, list[float]]   # recipient id -> per segment share of their score (strongest rows)
+    samples: list[list[int]]        # [suspect frame, original frame] of a few frames that carried the mark well
+    exact: bool = False             # byte-for-byte an issued copy: nothing was read, the file itself is the proof
+
+
+@dataclass
+class Result:
+    verdict: str        # "exact copy", "match", "no match", "mark not found", "not enough evidence"
+    usable_bits: int
+    total_bits: int
+    mapped_frames: int
+    speed: float = 1.0
+    epsilon: float = 1e-6
+    tests: int = 1
+    presence: float = 0.0           # how clearly this job's hidden mark is in the file (t, about 0 if not)
+    rows: list[dict] = field(default_factory=list)
+    accused: list[str] = field(default_factory=list)
+    evidence: Evidence | None = None
+
+
+def exact_evidence(m: Manifest) -> Evidence:
+    """An issued file, unchanged: every frame is the original's own, one for one."""
+    n, sf = m.n_frames, m.seg_frames
+    n_segs = math.ceil(n / sf)
+    step = max(1, round(float(Fraction(m.fps))))
+    mids = [min(n - 1, round((k + 0.5) * n_segs / SAMPLES) * sf + sf // 2) for k in range(SAMPLES)]
+    return Evidence(m.fps, sf, n, n, [[j, j] for j in range(0, n, step)],
+                    [sf] * (n_segs - 1) + [n - sf * (n_segs - 1)], [0] * n_segs, [0.0] * n_segs, {},
+                    [[o, o] for o in dict.fromkeys(mids)], exact=True)
+
+
+def exact_result(m: Manifest, r: Recipient, epsilon: float = 1e-6, tests: int = 1) -> Result:
+    """The verdict for a file that is byte-for-byte the copy issued to `r`: no mark is read."""
+    res = Result("exact copy", 0, m.n_bits, 0, epsilon=epsilon, tests=tests, accused=[r.name],
+                 evidence=exact_evidence(m))
+    res.rows.append(dict(id=r.id, name=r.name, exact=True))
+    return res
+
+
+def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
+           frames_per_segment: int = 6, epsilon: float = 1e-6, tests: int = 1,
+           force: bool = False, log=print, progress: Reporter | None = None,
+           cancel: CancelToken | None = None, memo: Memo | None = None) -> Result:
+    """`epsilon` is the allowed chance of naming anyone whose copy was not used, for this one
+    pre-registered test. `tests` is how many suspect files (or manifests) you will check in total
+    under the same budget; epsilon is split between them. `progress` hears the stages (hash,
+    align, read, score) and the share of the whole check done; setting `cancel` stops it with
+    `Cancelled`. `memo` supplies hashes and activity tracks it already holds."""
+    if not (0 < epsilon <= 1e-2):
+        raise ValueError("epsilon must be in (0, 0.01]")
+    if tests < 1:
+        raise ValueError("tests must be at least 1")
+    memo = memo or Plain()
+    meter = Meter(STAGES, progress, cancel)
+    meter.at("hash")
+    m = Manifest.load(manifest_path)
+    original = Path(original or m.source)
+    tick = meter.counter("hash", original.stat().st_size + Path(suspect).stat().st_size)
+    o_hash = memo.sha256(original, tick)
+    if o_hash != m.source_sha256:
+        if not force:
+            raise OriginalDiffers()
+        log("WARNING: the original differs from the one used to make the copies.")
+    fps = Fraction(m.fps)
+    key = m.key
+    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
+    n_rec = len(m.recipients)
+
+    h = memo.sha256(suspect, tick)
+    same = [r for r in m.recipients if r.sha256 == h]
+    if len(same) == 1:
+        meter.finish()
+        return exact_result(m, same[0], epsilon, tests)
+    if same:                        # identical issued files (older jobs): the hash cannot tell them apart
+        log(f"Note: the file is identical to {len(same)} issued copies; reading the hidden mark instead.")
+
+    check_filters(chain)            # the chain the copies were made with, run again: a clear stop if it can't be
+    log("Lining up time...")
+    s_chain = suspect_chain(fps)
+    s_info = probe(suspect)
+    ssize = working_size(s_info, WORK_W)
+    tick = meter.counter("align", m.n_frames + s_info.duration * float(fps), 0, 0.7)
+    otrack, strack = memo.track(original, chain, tick), memo.track(suspect, s_chain, tick)
+    # The time map depends on the two tracks only: another job of the same film, read in the same
+    # search, takes it from here.
+    maps = getattr(memo, "alignments", None)
+    film_key = (h, o_hash, s_chain, chain)
+    if maps is not None and film_key in maps:
+        mapping, speed = maps[film_key]
+    else:
+        mapping, speed = align(otrack, strack, float(fps), meter.counter("align", 1.0, 0.7, 1.0))
+        if maps is not None:
+            maps[film_key] = (mapping, speed)
+    if (mapping >= 0).sum() == 0 and strack.shape[1] <= otrack.shape[1] + float(fps):
+        # Nothing moves enough to line up by activity (a still, a title card): assume the
+        # suspect starts where the original starts. Chosen without looking at any codeword,
+        # so the bound still holds; if the guess is wrong the evidence is just weak.
+        log("  No motion to line up on; placing the still by the job's patterns...")
+        off = still_offset(suspect, s_chain, ssize, strack.shape[1],
+                           original, chain, working_size(probe(original), WORK_W), otrack.shape[1],
+                           key, *pt.grid_size(m.width, m.height),
+                           pt.keep_mask(*pt.grid_size(m.width, m.height), m.exclude),
+                           pt.tile_windows(*pt.grid_size(m.width, m.height),
+                                           int(m.settings.get("tiles_x", 1)), int(m.settings.get("tiles_y", 1))),
+                           m.seg_frames, int(m.settings.get("ramp_frames", 3)), log,
+                           meter.counter("align", 2 * strack.shape[1]))    # reading it, then comparing
+        mapping, speed = np.arange(strack.shape[1], dtype=np.int64) + off, 1.0
+        mapping[mapping >= otrack.shape[1]] = -1
+    mapped = int((mapping >= 0).sum())
+    log(f"  {mapped} of {len(mapping)} suspect frames matched to the original (speed x{speed:.3f})")
+
+    sf, rf = m.seg_frames, int(m.settings.get("ramp_frames", 3))
+    gw, gh = pt.grid_size(m.width, m.height)
+    keep = pt.keep_mask(gw, gh, m.exclude)
+    tiles = pt.tile_windows(gw, gh, int(m.settings.get("tiles_x", 1)), int(m.settings.get("tiles_y", 1)))
+    n_tiles = len(tiles)
+    n_segs = m.n_bits // n_tiles
+    want: dict[int, int] = {}
+    by_seg: dict[int, list[int]] = {}
+    for j, mo in enumerate(mapping):
+        if mo < 0:
+            continue
+        seg, pos = divmod(int(mo), sf)
+        if rf <= pos < sf - rf and seg < n_segs:
+            by_seg.setdefault(seg, []).append(j)
+    for seg, js in by_seg.items():
+        pick = np.linspace(0, len(js) - 1, min(frames_per_segment, len(js))).round().astype(int)
+        for i in np.unique(pick):
+            want[js[i]] = int(mapping[js[i]])
+
+    osize = working_size(probe(original), WORK_W)
+    stats: dict[int, SegStats] = {}
+    log(f"Reading the mark from {len(want)} frames...")
+
+    orig_iter, o_idx, o_frame = None, -1, None
+
+    def orig_frame(target: int):
+        nonlocal orig_iter, o_idx, o_frame
+        if orig_iter is None or target < o_idx or target - o_idx > 30 * float(fps):
+            if orig_iter is not None:
+                orig_iter.close()           # its ffmpeg stops now, not when the reader is collected
+            start = max(0, target - 2)
+            orig_iter = read_luma(original, chain, osize, start=start / float(fps) if start else None)
+            o_idx = start - 1
+        while o_idx < target:
+            o_frame = next(orig_iter, None)
+            if o_frame is None:
+                return None
+            o_idx += 1
+        return o_frame
+
+    last = None                     # (H, suspect frame, original frame) of the last registration
+    done = 0
+    samples: dict[int, tuple[float, int, int]] = {}     # sixth of the suspect -> (strength, frame, original frame)
+    tick = meter.counter("read", len(mapping) + READ_COST * len(want))
+    # A frame's registration depends on the two pictures only: another job of the same film, read in
+    # the same search, takes it from here instead of registering again.
+    known = getattr(memo, "registrations", None)
+    known = known.setdefault((h, o_hash, s_chain, chain, ssize, osize), {}) if known is not None else {}
+    batch: list = []                # consecutive wanted frames of one segment: (j, mo, suspect, original)
+    pending: deque = deque()        # (segment, its frames, their results), in the suspect's order
+
+    def send() -> None:
+        if batch:
+            seg = batch[0][1] // sf
+            work = [(s, o, known.get((j, mo)), (j, mo) not in known) for j, mo, s, o in batch]
+            pending.append((seg, list(batch), reader.submit(seg, work)))
+            batch.clear()
+
+    ready: deque = deque()          # (suspect frame, original frame, segment, its evidence or its future), in order
+
+    def settle() -> None:
+        """The oldest batch's registrations, decided in order; its evidence queued for `take`."""
+        nonlocal last
+        seg, frames, fut = pending.popleft()
+        for (j, mo, s_frame, o), (H, ev) in zip(frames, fut.result()):
+            known[(j, mo)] = H
+            # Reuse the last registration only within 2 s and only on the same unbroken stretch
+            # (no cut or re-edit in between).
+            if H is None and last is not None:
+                lH, lj, lmo = last
+                if j - lj <= 2 * float(fps) and abs((mo - lmo) - (j - lj) * speed) <= 2:
+                    H = lH
+                    ev = reader.submit(seg, [(s_frame, o, H, False)])     # its evidence with the one reused
+            if H is None:
+                continue
+            last = (H, j, mo)
+            ready.append((j, mo, seg, ev))
+        while len(ready) > 6 * reader.depth:
+            take()
+
+    def take() -> None:
+        """The oldest frame's evidence, added in the suspect's order."""
+        j, mo, seg, ev = ready.popleft()
+        if isinstance(ev, Future):
+            ev = ev.result()[0][1]
+        if ev is None:
+            return
+        st = stats.setdefault(seg, SegStats(np.zeros((1 + N_DECOYS, n_tiles)), np.zeros((1 + N_DECOYS, n_tiles))))
+        st.c += ev[0]
+        st.d += ev[1]
+        st.frames += 1
+        strength = float(np.sum(ev[0][0] ** 2 / np.maximum(ev[1][0], 1e-9)))
+        b = j * SAMPLES // len(mapping)
+        if strength > samples.get(b, (-1.0,))[0]:
+            samples[b] = (strength, j, mo)
+
+    reader = _SegmentReader(len(want), key, gw, gh, keep, tiles)
+    s_iter = None
+    try:
+        s_iter = read_luma(suspect, s_chain, ssize)
+        for j, s_frame in enumerate(s_iter):
+            tick(1)
+            if j not in want:
+                continue
+            tick(READ_COST)
+            done += 1
+            if done % 500 == 0:
+                log(f"  {done} of {len(want)} frames")
+            mo = want[j]
+            o = orig_frame(mo)
+            if o is None:               # past the original's end from here: a later piece of a re-cut may not be
+                continue
+            if batch and batch[0][1] // sf != mo // sf:
+                send()
+            batch.append((j, mo, s_frame, o))
+            while len(pending) > reader.depth:
+                settle()
+        send()
+        while pending:
+            settle()
+        while ready:
+            take()
+    finally:                            # on cancel too: no ffmpeg or worker is left running
+        reader.close()
+        if s_iter is not None:
+            s_iter.close()
+        if orig_iter is not None:
+            orig_iter.close()
+
+    meter.at("score")
+    zall = np.zeros((1 + N_DECOYS, m.n_bits), np.float64)
+    for seg, st in stats.items():
+        ok = st.d > 1e-9
+        zz = np.zeros_like(st.c)
+        zz[ok] = st.c[ok] / np.sqrt(st.d[ok])
+        zall[:, seg * n_tiles:(seg + 1) * n_tiles] = zz
+    z = zall[0]
+    used = np.flatnonzero(z != 0)
+    # Is the mark there at all? Compare the real pattern's evidence energy with decoy patterns'
+    # on the same bits (paired). Uses no codeword, so it says nothing about who.
+    presence = 0.0
+    if used.size >= 8:
+        diff = zall[0, used] ** 2 - np.mean(zall[1:, used] ** 2, axis=0)
+        presence = float(np.mean(diff) / (np.std(diff, ddof=1) / math.sqrt(used.size) + 1e-12))
+    kappa = max(float(np.median(np.abs(z[used]))) if used.size else 1.0, 1e-3)
+    y = np.tanh(z / kappa)          # fixed before any codeword is looked at
+
+    p = biases(key, m.n_bits, m.settings.get("tardos_cutoff", 0.05))
+    # Accuse when P(any innocent among n_rec, over all `tests`) <= epsilon, compared in log10.
+    bar = math.log10(epsilon) - math.log10(n_rec) - math.log10(tests)
+    res = Result("no match", int(used.size), m.n_bits, mapped, speed, epsilon, tests, presence)
+    for r in m.recipients:
+        x = codeword(key, r.id, p)
+        sc = score(y, x, p)
+        lb = log10_false_alarm_bound(sc, y, p)
+        agree = float(np.mean((y[used] > 0) == x[used])) if used.size else 0.0
+        zsc = sc / (np.sqrt(np.sum(y * y)) + 1e-12)
+        lb, zsc = float(lb), float(zsc)
+        guilty = bool(lb <= bar)
+        res.rows.append(dict(id=r.id, name=r.name, score=sc, z=zsc, bit_agreement=agree,
+                             log10_false_alarm_bound=lb, accused=guilty))
+        if guilty:
+            res.accused.append(r.name)
+    res.rows.sort(key=lambda d: -d["score"])
+    step = max(1, round(float(fps)))
+    covered = np.bincount(mapping[mapping >= 0] // sf, minlength=n_segs)[:n_segs]
+    res.evidence = Evidence(
+        m.fps, sf, m.n_frames, len(mapping), [[j, int(mapping[j])] for j in range(0, len(mapping), step)],
+        covered.tolist(), [stats[k].frames if k in stats else 0 for k in range(n_segs)],
+        (y * y).reshape(n_segs, n_tiles).sum(1).tolist(),
+        {r["id"]: score_parts(y, codeword(key, r["id"], p), p).reshape(n_segs, n_tiles).sum(1).tolist()
+         for r in res.rows[:TRACKS]},
+        [[j, mo] for _, j, mo in sorted(samples.values(), key=lambda t: t[1])])
+    best = y > 0                    # the codeword that would fit this evidence perfectly
+    if res.accused:
+        res.verdict = "match"
+    elif log10_false_alarm_bound(score(y, best, p), y, p) > bar:
+        res.verdict = "not enough evidence"
+    elif presence < PRESENT:
+        res.verdict = "mark not found"
+    meter.finish()
+    return res

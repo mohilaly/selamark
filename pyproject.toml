@@ -1,0 +1,36 @@
+[project]
+name = "selamark"
+dynamic = ["version"]            # sela_mark/__init__.py: __version__
+requires-python = ">=3.13,<3.15"   # Windows builds use 3.14, macOS builds 3.13
+dependencies = [
+    "numpy>=2.5.5",
+    "opencv-python>=5.1.0.95",
+    "pillow>=13.0.0",
+    "pyside6-essentials>=6.8",
+    "scipy>=1.18.1",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "sela_mark/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["sela_mark", "selamark_app"]
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pytest>=9.2.0",
+    "pytest-qt>=4.5.0",
+    "pyyaml>=6.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "slow: encodes test films with ffmpeg, renders copies or traces; the fast lane is -m \"not slow\"",
+]

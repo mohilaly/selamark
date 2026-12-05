@@ -1,0 +1,390 @@
+"""ffmpeg plumbing: probe, one shared normalisation chain, raw frame readers and encoders.
+
+Embed and detect read the source through the same chain (display orientation, interlace,
+constant frame rate, even size, optional pre-filter), recorded in the manifest, so both count
+the very same frames.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import lru_cache
+from pathlib import Path
+from typing import Callable, Iterator
+
+import numpy as np
+
+from .errors import FilterUnavailable, NoFfmpeg, NotAVideo
+
+MP4_AUDIO = {"aac", "mp3", "ac3", "eac3", "alac", "opus"}
+
+# Windows: no console window flashes up. Elsewhere: children leave the terminal's process
+# group, so Ctrl+C reaches only selamark, which cancels and then stops its own children.
+_SPAWN = (dict(creationflags=subprocess.CREATE_NO_WINDOW) if sys.platform == "win32"
+          else dict(process_group=0))
+
+
+def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, **_SPAWN, **kw)
+
+
+def _popen(cmd: list[str], **kw) -> subprocess.Popen:
+    return subprocess.Popen(cmd, **_SPAWN, **kw)
+
+
+class StderrTail:
+    """A child's stderr, read on a thread as it comes, keeping only its last `limit` bytes.
+
+    A pipe nobody reads fills up (4 KB on Windows, 64 KB on Linux) and then stops the child at
+    its next message: an ffmpeg with a warning per frame would freeze a long render for ever.
+    The tail is for the error message when the child fails."""
+
+    def __init__(self, stream, limit: int = 1 << 14):
+        self._buf, self._limit = bytearray(), limit
+        self._thread = threading.Thread(target=self._read, args=(stream,), daemon=True, name="selamark-stderr")
+        self._thread.start()
+
+    def _read(self, stream) -> None:
+        read = getattr(stream, "read1", None)
+        try:
+            for chunk in (iter(lambda: read(1 << 16), b"") if read else [stream.read()]):
+                self._buf += chunk
+                if len(self._buf) > 2 * self._limit:
+                    del self._buf[:-self._limit]
+        except (OSError, ValueError):       # closed under us: the child is gone
+            pass
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
+    def text(self, timeout: float = 5.0) -> str:
+        """The last of what the child said, once it has finished saying it."""
+        self._thread.join(timeout)
+        return bytes(self._buf[-self._limit:]).decode(errors="replace").strip()
+
+
+def _bundle_dirs() -> list[Path]:
+    """Where a frozen (PyInstaller) app keeps its own ffmpeg."""
+    if not getattr(sys, "frozen", False):
+        return []
+    exe = Path(sys.executable).resolve().parent
+    dirs = [Path(getattr(sys, "_MEIPASS", exe)), exe]
+    if sys.platform == "darwin":                    # selamark.app/Contents/MacOS/selamark
+        dirs += [exe.parent / "Frameworks", exe.parent / "Resources"]
+    return dirs
+
+
+@lru_cache(maxsize=1)
+def ffmpeg_paths() -> tuple[str, str]:
+    """(ffmpeg, ffprobe) in use: $SELAMARK_FFMPEG_DIR, then beside a frozen app, then PATH."""
+    names = [t + (".exe" if sys.platform == "win32" else "") for t in ("ffmpeg", "ffprobe")]
+    env = os.environ.get("SELAMARK_FFMPEG_DIR")
+    if env:
+        ff, fp = (Path(env) / n for n in names)
+        if not (ff.is_file() and fp.is_file()):
+            raise NoFfmpeg(f"SELAMARK_FFMPEG_DIR is {env}, which holds no {names[0]} and {names[1]}")
+        return str(ff), str(fp)
+    for d in _bundle_dirs():
+        ff, fp = d / names[0], d / names[1]
+        if ff.is_file() and fp.is_file():
+            return str(ff), str(fp)
+    ff, fp = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not (ff and fp):
+        raise NoFfmpeg("ffmpeg and ffprobe not found: install ffmpeg and put it on PATH, "
+                       "or set SELAMARK_FFMPEG_DIR to the folder that holds them")
+    return ff, fp
+
+
+# Video encoder arguments for a quality given as an x264 crf. VideoToolbox's q:v 75 matched
+# x264 crf 17 in PSNR on a 720p test clip (41.6 dB), and q:v 65 matched crf 23.
+ENCODERS: dict[str, Callable[[int], list[str]]] = {
+    "x264": lambda crf: ["-c:v", "libx264", "-crf", str(crf), "-preset", "medium"],
+    "nvenc": lambda crf: ["-c:v", "h264_nvenc", "-preset", "p6", "-rc", "vbr", "-cq", str(crf + 2), "-b:v", "0"],
+    "videotoolbox": lambda crf: ["-c:v", "h264_videotoolbox", "-profile:v", "high",
+                                 "-q:v", str(min(100, max(1, round(75 - 1.6 * (crf - 17)))))],
+}
+
+
+@lru_cache(maxsize=1)
+def available_encoders() -> list[str]:
+    """The encoders that work on this machine, each proven by a real one-frame encode."""
+    ok = []
+    for name, args in ENCODERS.items():
+        cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=s=256x144:r=24",
+               "-frames:v", "1", *args(17), "-pix_fmt", "yuv420p", "-f", "null", "-"]
+        try:
+            if _run(cmd, capture_output=True, timeout=60).returncode == 0:
+                ok.append(name)
+        except subprocess.TimeoutExpired:
+            pass
+    return ok
+
+
+@lru_cache(maxsize=1)
+def available_filters() -> frozenset[str]:
+    """The filters the ffmpeg in use has (`ffmpeg -filters`)."""
+    out = _run([ffmpeg_paths()[0], "-hide_banner", "-filters"], capture_output=True, text=True, timeout=60).stdout
+    return frozenset(m.group(1) for m in re.finditer(r"^ [T.][S.] (\S+)", out, re.M))
+
+
+def chain_filters(chain: str) -> list[str]:
+    """The names of the filters in a filter chain or graph, in order: "[in]scale=w=1:h=2[a];[a]
+    drawtext=text='x, y'" gives scale and drawtext. Commas and semicolons inside quotes, after a
+    backslash or inside a link label do not split it."""
+    parts, cur, quoted, label, i = [], [], False, False, 0
+    while i < len(chain):
+        c = chain[i]
+        if c == "\\" and i + 1 < len(chain):
+            cur.append(chain[i:i + 2])
+            i += 2
+            continue
+        if c == "'":
+            quoted = not quoted
+        elif not quoted and c == "[":
+            label = True
+        elif not quoted and c == "]":
+            label = False
+        elif not quoted and not label and c in ",;":
+            parts.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    names = []
+    for part in parts:
+        m = re.match(r"\s*(?:\[[^\]]*\]\s*)*([A-Za-z0-9_]+)", part)
+        if m:
+            names.append(m.group(1))
+    return names
+
+
+def check_filters(chain: str) -> None:
+    """Stop with FilterUnavailable, naming them, if `chain` uses filters the ffmpeg in use lacks."""
+    have = available_filters()
+    missing = [n for n in dict.fromkeys(chain_filters(chain)) if n not in have]
+    if missing:
+        raise FilterUnavailable(missing)
+
+
+@dataclass
+class Info:
+    width: int          # as displayed (rotation applied)
+    height: int
+    fps: Fraction       # average frame rate
+    duration: float
+    has_audio: bool
+    audio_codec: str | None
+    interlaced: bool
+    color: dict
+    sar: Fraction = Fraction(1)    # pixel shape, as displayed
+    av_delay: float = 0.0          # seconds the picture starts after the sound (negative: before)
+
+
+def _rotation(v: dict) -> int:
+    rot = 0
+    for sd in v.get("side_data_list", []) or []:
+        if "rotation" in sd:
+            rot = int(round(float(sd["rotation"])))
+    if not rot and "rotate" in (v.get("tags") or {}):
+        rot = int(v["tags"]["rotate"])
+    return rot % 360
+
+
+def _seconds(value) -> float:
+    """A length as ffprobe gives it: seconds ("12.5"), or a Matroska tag ("00:01:02.500000000");
+    0 when it says nothing ("N/A", missing)."""
+    if value in (None, "", "N/A"):
+        return 0.0
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        pass
+    m = re.fullmatch(r"(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)", str(value).strip())
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0.0
+
+
+def probe(path: str | Path) -> Info:
+    run = _run([ffmpeg_paths()[1], "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+               capture_output=True, text=True)
+    if run.returncode:
+        raise NotAVideo(Path(path), f"ffprobe cannot read it: {run.stderr.strip()[-300:]}")
+    d = json.loads(run.stdout)
+    v = next((s for s in d["streams"] if s["codec_type"] == "video"), None)
+    if v is None:
+        raise NotAVideo(Path(path), "no video stream")
+    fps = Fraction(0)
+    for k in ("avg_frame_rate", "r_frame_rate"):
+        if v.get(k) and v[k] != "0/0" and Fraction(v[k]) > 0:
+            fps = Fraction(v[k]).limit_denominator(1001)
+            break
+    if fps <= 0:
+        raise NotAVideo(Path(path), "no frame rate")
+    w, h = int(v["width"]), int(v["height"])
+    sar = Fraction(1)
+    if v.get("sample_aspect_ratio") not in (None, "0:1", "1:1", "N/A"):
+        sar = Fraction(*map(int, v["sample_aspect_ratio"].split(":")))
+    if _rotation(v) in (90, 270):
+        w, h, sar = h, w, 1 / sar
+    a = next((s for s in d["streams"] if s["codec_type"] == "audio"), None)
+    delay = 0.0
+    if a is not None and "start_time" in v and "start_time" in a:
+        delay = float(v["start_time"]) - float(a["start_time"])
+    color = {k: v[k] for k in ("color_primaries", "color_transfer", "color_space", "color_range")
+             if v.get(k) and v[k] != "unknown"}
+    # The container's length; some files (raw streams, some Matroska) give it only on the stream.
+    tags = {k.lower(): t for k, t in (v.get("tags") or {}).items()}
+    duration = (_seconds(d.get("format", {}).get("duration")) or _seconds(v.get("duration"))
+                or _seconds(tags.get("duration")))
+    return Info(w, h, fps, duration, a is not None,
+                a["codec_name"] if a else None,
+                v.get("field_order", "progressive") not in ("progressive", "unknown", None), color,
+                sar, delay if abs(delay) >= 0.001 else 0.0)
+
+
+def frame_count(path: str | Path) -> int:
+    """Video frames in a file, counted from its packets (no decode)."""
+    out = _run([ffmpeg_paths()[1], "-v", "error", "-select_streams", "v:0", "-count_packets",
+                "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)],
+               capture_output=True, check=True, text=True).stdout
+    return int(out.strip().split(",")[0])
+
+
+def source_chain(info: Info, pre_filter: str | None = None) -> str:
+    """The normalisation applied to a source before marking, and to the original when detecting."""
+    f = []
+    if info.interlaced:
+        f.append("bwdif=mode=send_frame")
+    f.append(f"fps={info.fps.numerator}/{info.fps.denominator}")
+    if pre_filter:
+        f.append(pre_filter)
+    if info.width % 2 or info.height % 2:
+        f.append(f"crop={info.width // 2 * 2}:{info.height // 2 * 2}:0:0")
+    return ",".join(f)
+
+
+def even_size(info: Info) -> tuple[int, int]:
+    return info.width // 2 * 2, info.height // 2 * 2
+
+
+def working_size(info: Info, width: int) -> tuple[int, int]:
+    w = min(width, info.width) // 2 * 2
+    h = max(2, round(w * info.height / info.width / 2) * 2)
+    return w, h
+
+
+def read_yuv(path: str | Path, chain: str, size: tuple[int, int], start: float | None = None,
+             check: bool = True, threads: int | None = None) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Yield (Y, U, V) uint8 planes, yuv420p, after `chain` then scaling to `size` if needed.
+
+    `chain` must leave the picture at its natural (even) size; scaling is appended here.
+    `threads` caps the decoder (the same frames, more slowly), for a read beside other work.
+    Raises if ffmpeg fails, so a truncated decode never passes for a whole file.
+    """
+    w, h = size
+    filters = [chain] if chain else []
+    filters += [f"scale={w}:{h}:flags=area", "format=yuv420p"]
+    cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin"]
+    if start:
+        cmd += ["-ss", f"{start:.6f}"]
+    if threads:
+        cmd += ["-threads", str(threads), "-filter_threads", "1"]
+    cmd += ["-i", str(path), "-map", "0:v:0", "-vf", ",".join(filters), "-f", "rawvideo", "-"]
+    proc = _popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1 << 22)
+    err = StderrTail(proc.stderr)
+    ysz, csz = w * h, (w // 2) * (h // 2)
+    finished = False
+    try:
+        while True:
+            buf = proc.stdout.read(ysz + 2 * csz)
+            if len(buf) < ysz + 2 * csz:
+                finished = True
+                break
+            a = np.frombuffer(buf, np.uint8)
+            yield (a[:ysz].reshape(h, w), a[ysz:ysz + csz].reshape(h // 2, w // 2),
+                   a[ysz + csz:].reshape(h // 2, w // 2))
+    finally:
+        rc = None
+        if finished:                # the picture ended: ffmpeg may still be closing, let it exit
+            try:
+                rc = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+        if rc is None:              # stopped early (cancel, an error, enough frames read)
+            proc.kill()
+            rc = proc.wait()
+        proc.stdout.close()
+    if finished and check and rc != 0:
+        raise RuntimeError(f"ffmpeg failed reading {path}: {err.text()[-400:]}")
+
+
+def read_luma(path: str | Path, chain: str, size: tuple[int, int], start: float | None = None,
+              threads: int | None = None) -> Iterator[np.ndarray]:
+    for y, _, _ in read_yuv(path, chain, size, start, threads=threads):
+        yield y
+
+
+def grab_frame(path: str | Path, t_seconds: float, size: tuple[int, int],
+               pre_filter: str | None = None) -> np.ndarray:
+    """The RGB frame (h, w, 3) at `t_seconds`, read through the source chain embed uses and
+    scaled to `size`. Seeks before decoding, so any point of a long film comes back quickly."""
+    info = probe(path)
+    w, h = size
+    vf = f"{source_chain(info, pre_filter)},scale={w}:{h}:flags={'area' if w <= info.width else 'bicubic'},format=rgb24"
+    out = _run([ffmpeg_paths()[0], "-v", "error", "-nostdin", "-ss", f"{max(0.0, t_seconds):.6f}", "-i", str(path),
+                "-map", "0:v:0", "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True)
+    if out.returncode != 0 or len(out.stdout) < w * h * 3:
+        raise ValueError(f"{path}: no frame at {t_seconds:.3f} s "
+                         f"{out.stderr.decode(errors='replace').strip()[-300:]}".rstrip())
+    return np.frombuffer(out.stdout, np.uint8, w * h * 3).reshape(h, w, 3)
+
+
+def open_encoder(out: Path, size: tuple[int, int], info: Info, audio_from: Path | None,
+                 overlay_png: Path | None, encoder: str = "x264", crf: int = 17) -> subprocess.Popen:
+    """Start an ffmpeg encoder that takes raw yuv420p frames on stdin. Its stderr is a pipe the
+    caller must drain while it writes (`StderrTail`)."""
+    w, h = size
+    fps = info.fps
+    cmd = [ffmpeg_paths()[0], "-v", "error", "-y"]
+    if audio_from and info.av_delay > 0:           # keep the source's sync offset
+        cmd += ["-itsoffset", f"{info.av_delay:.6f}"]
+    cmd += ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
+            "-framerate", f"{fps.numerator}/{fps.denominator}", "-i", "-"]
+    n = 1
+    fc = None
+    vmap = "0:v"
+    if overlay_png:
+        cmd += ["-i", str(overlay_png)]
+        vmap, fc = "[v]", "[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]"
+        n += 1
+    if audio_from:
+        # The audio keeps the source's own timestamps (ffmpeg shifts each input so it starts
+        # at its earliest stream), so sound that starts after the picture is already late.
+        cmd += ["-i", str(audio_from)]
+    if fc:
+        cmd += ["-filter_complex", fc]
+    cmd += ["-map", vmap]
+    if audio_from:
+        cmd += ["-map", f"{n}:a:0?"]
+        cmd += ["-c:a", "copy"] if info.audio_codec in MP4_AUDIO else ["-c:a", "aac", "-b:a", "256k"]
+        # No -shortest: it would drop the last video frames whenever the audio ends first.
+    cmd += ENCODERS[encoder](crf)
+    for k, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"),
+                    ("color_space", "-colorspace"), ("color_range", "-color_range")):
+        if k in info.color:
+            cmd += [flag, info.color[k]]
+    if info.sar != 1:                              # keep the display shape (e.g. 720x576 shown 16:9)
+        dar = Fraction(w * info.sar.numerator, h * info.sar.denominator)
+        cmd += ["-aspect", f"{dar.numerator}:{dar.denominator}"]
+    cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", str(out)]
+    return _popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1 << 22)

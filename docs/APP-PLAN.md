@@ -1,0 +1,73 @@
+# selamark desktop app: architecture and engine contract
+
+How the app is put together, the engine surface it may call, and the shape of its pages. Why each choice was made is in `DESIGN.md`.
+
+## What a release must pass
+
+1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `selamark.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
+2. On each system the packaged app (not a development environment) passes its own self-test (`selamark --selftest DIR`): load a source, add recipients, render copies with progress, trace a copy to the right person, trace an unmarked file and another film, reopen the app and find the settings and the jobs, cancel a render and quit mid-render leaving no partial files, and show a clear message for a bad input.
+3. The engine tests pass on both systems.
+
+## Architecture
+
+- **Language and UI:** Python (3.14 for the Windows builds, 3.13 for the macOS builds; `requires-python` allows exactly these two) with PySide6 (Qt 6, the toolkit DaVinci Resolve's own UI is built on). One code base, the engine imported directly.
+- **Engine:** `sela_mark/`, the marking and tracing maths. Runs in a child process (`multiprocessing`, spawn) so the UI never freezes and Cancel is clean.
+- **ffmpeg:** bundled per OS, built from exactly pinned sources by `packaging/fetch_ffmpeg.py` (Windows: FFmpeg 9.1 with x264, dav1d, zlib and NVENC, cross-built with llvm-mingw; macOS arm64: FFmpeg 9.1 with x264, dav1d and VideoToolbox, built with Xcode 16.4; both with zimg, FreeType, FriBidi, HarfBuzz, Fontconfig, libass, Little CMS, vid.stab and libvmaf, so every filter of the earlier builds a chain can name is there: `tests/test_ffmpeg_filters.py`). A chain's filters are checked against the ffmpeg in use before any work (`video.check_filters`; the Pre-filter field checks as you type). `sela_mark.video` finds it: env `SELAMARK_FFMPEG_DIR`, then next to the frozen app, then PATH.
+- **Packaging:** PyInstaller one-folder build per OS; Inno Setup on Windows; `hdiutil` dmg on macOS (ad-hoc signed; first open by right-click, Open).
+- **No QtMultimedia** (`pyside6-essentials` only). The viewer decodes with the bundled ffmpeg, so preview and output use the same decoder.
+
+## Engine contract (`sela_mark`), what the app may call
+
+```python
+from sela_mark.progress import Progress, Cancelled, CancelToken, Reporter   # exists
+from sela_mark.embed import Settings, embed, preview_card, output_names
+from sela_mark.detect import detect, Result, Evidence, mark_residual, exact_result, activity_track, Memo
+from sela_mark.film import look, lined_up, enough, same_picture, telling
+from sela_mark.checks import record_check
+from sela_mark.video import probe, Info, grab_frame, available_encoders, ffmpeg_paths
+
+embed(source, out_dir, names, job, s: Settings, keys_dir, visible=True, key=None,
+      progress: Reporter | None = None, cancel: CancelToken | None = None) -> Path   # manifest path
+detect(manifest_path, suspect, original=None, frames_per_segment=6, epsilon=1e-6, tests=1,
+       force=False, log=print, progress=None, cancel=None, memo=None) -> Result
+                                           # memo: sha256(path, tick) and track(path, chain, tick) the caller
+                                           # keeps; must give what embed.sha256 and activity_track give
+exact_result(m: Manifest, r: Recipient, epsilon, tests) -> Result     # an issued file, unchanged: no original needed
+activity_track(path, chain, tick, start=None, frames=None, threads=None) -> np.ndarray    # (2, n) per frame, the time-alignment signal; threads caps the decoder (same track)
+look(suspect, fps, duration, tick) -> Look     # the suspect's activity over up to 10 x 30 s stretches (whole under 5 min)
+lined_up(source_track, look) -> Lineup         # seconds that line up with a job's film, and the best moments
+enough(lineup, look) -> bool; same_picture(suspect, original, chain, fps, lineup) -> bool   # checked as pictures
+telling(look) -> bool                          # not lining up means another film only if the look lines up with itself
+record_check(manifest, suspect, res, original, force, frames_per_segment, suspect_sha256=None) -> (record, n)
+preview_card(name: str, size: tuple[int, int], s: Settings) -> PIL.Image.Image   # RGBA, exactly what embed overlays
+grab_frame(path, t_seconds: float, size: tuple[int, int]) -> np.ndarray          # RGB uint8 (h, w, 3), source chain applied
+mark_residual(manifest_path, suspect, original, suspect_frame, original_frame) -> np.ndarray | None
+                                           # what detect reads at one moment: band-passed residual on the mark grid
+Result.evidence: Evidence                  # time map (one pair per second), per-segment coverage, frames read,
+                                           # soft-bit energy and each strongest recipient's share of their score,
+                                           # a few sample frames; plain lists (JSON as is); exact copies: 1:1
+available_encoders() -> list[str]          # subset of ["x264", "nvenc", "videotoolbox"], each proven by a 1-frame encode, cached
+ffmpeg_paths() -> tuple[str, str]          # (ffmpeg, ffprobe) in use
+Settings gains: font_bold: str | None, font_regular: str | None  (None = bundled IBM Plex Sans Arabic)
+Settings.encoder: "x264" | "nvenc" | "videotoolbox"
+Progress.batch: Batch(first, stop, done) | None   # embed's encode stage: recipients first..stop-1 and how far their encode is
+```
+
+Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.
+
+Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), never by message text.
+
+## App shape (`selamark_app/`)
+
+Pages on a bottom page bar, as in Resolve: **Mark**, **Trace**, **Jobs**.
+
+- **Mark.** Left: Source panel (drop or browse, clip facts). Centre: Viewer (frame with the exact name card, scrubber, timecode, play, a recipient picker to preview each card). Right: Inspector with collapsible sections (Visible watermark, Forensic mark, Output). Bottom: Recipients table (add, paste many, import CSV/TXT, remove; per-row status and progress) and a Render bar (Render all, Cancel, overall progress, time left).
+- **Trace** (one input). Left: drop or open the suspect file; the search starts at once over every job this computer knows (the library, plus manifests in the keys folder), fastest first: exact copy by SHA-256 against every issued copy (`selamark_app/search.py`; the suspect is read whole every search; an original's hash is kept by path, size and modified time in the app's data folder `cache/hashes`, with a SHA-256 of its size and first, middle and last 4 MB, and trusted only while that sample still matches; before a mark is read against an original, the original is read whole once in that search), same film by motion and picture (each job's activity track, kept by the source's SHA-256 and chain in `cache/tracks-v2`, only once the original it was made from was checked to be the job's, made while its copies render or on its first search; the suspect's stretches lined up by detect's own `align`, then checked as pictures by `register`), then the hidden mark for the jobs of that film, the file name's job first, the error chance split over them (Bonferroni) and each read recorded in that job's checks log. Advanced, collapsed: error chance, frames read, use originals that differ. Centre while searching: the three steps (done, under way with what it is doing, to come), cancellable. Centre after: the answer card (badge; who or why nobody, large; which copy: job, date made, file; how sure in words; how found; every job searched and what was found there; Relink Original only when the answer needs a missing original); Show Evidence opens the pictures below it: a dual viewer, suspect and original at the same moment with timecodes, one scrubber over the suspect that moves both through the engine's time map, frame steps, the engine's example frames, and Reveal Hidden Mark (the residual detect reads, in false colour over the dimmed picture, labelled as amplified 100x with compression noise); the evidence timeline over the film's duration (where the suspect sits, per second how it agrees with the shown recipient, a running total; a whole-film overview when the suspect covers a short stretch; click to move the viewer); every recipient as a bar against the bar for naming (click to show their agreement on the timeline); the facts. The evidence lane sums blocks (about 90 across: a second each for a short clip, a minute each for a feature) and stays grey up to z 1.5. Reveal starts off for each answer. Frames and the mark are decoded on a loader thread and cached. Details shows z, bits agree, mark presence, bits read and the full table. Export a PDF report: the answer, every job searched, the same pictures.
+- **Jobs.** The library of every job made on this machine: date, job, source, recipients, copies folder, keys folder, checks made. Actions: reveal copies, trace a file against this job, open keys folder, remove from library (never deletes files).
+- **Preferences.** Default folders, default encoder, default visible lines, UI scale.
+
+Data shapes: typed dataclasses in `selamark_app/model.py` (MarkJob, Recipient row, SearchRequest, Tried, SearchOutcome with its Answer, LibraryEntry); a render state machine (`Idle -> Running -> Cancelling -> Done | Failed | Cancelled`) and the same for a trace; engine events as one tagged union (`Started`, `Progressed`, `Logged`, `Finished`, `Failed`, `CancelledEv`) carried over a multiprocessing queue.
+
+## Style
+
+Dark, quiet, dense, like Resolve, Premiere and Media Composer: charcoal panels (#1b1b1e to #2a2a2e), 1 px separators, small (12 px) UI text in a neutral sans (bundled Inter), uppercase 11 px panel headers, one accent colour for primary actions and focus (warm amber #e8a33d), red only for errors and "Cancel", green only for a positive trace. Flat controls, 4 px radii, compact rows (24 px), monospace timecode. Splitters between panels; panel sizes remembered. Keyboard: Space play, J/K/L, Ctrl/Cmd+R render, Ctrl/Cmd+1/2/3 pages, Ctrl/Cmd+O open source. Every long action shows progress and can be cancelled; every error says what to do next.

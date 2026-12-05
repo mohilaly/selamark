@@ -1,0 +1,33 @@
+# Changelog
+
+Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
+
+## 0.8.0 (4 December 2026)
+
+The first release for people outside the studio: installers built and checked by GitHub Actions, and updates from inside the app.
+
+**New**
+- **Updates.** Help > Check for Updates asks GitHub for the latest release and offers it when it is newer; selamark also checks by itself when it opens, at most once a day (Preferences > Updates turns this off). Get It opens the release's page on GitHub in your browser; selamark downloads nothing itself. Check the installer you download against the release's `SHA256SUMS.txt` (see `SECURITY.md`). Nothing is sent but the request for the latest release.
+- **Faster traces of long files.** The hidden mark of a long file is read on several processes at once: a whole 87-minute 2K feature, re-encoded, was traced to the right person in 9 minutes instead of 45 (Apple silicon Mac).
+- **Two jobs of one film** share the work of lining a file up with the film, so a trace that reads both is quicker.
+- **After a hard stop** (Cancel at the very end, or the engine crashing), the Mark page says which copies and key file are on disk instead of "No copies were kept".
+- **On a drive without hard links** (FAT, exFAT, some network shares), a finished copy or key file takes its name in one step that never replaces a file, so a stop leaves only files that carry the render's own id, which are cleaned up, or finished ones. Where a drive cannot do even that, an empty file a stop may leave is named and left alone: selamark removes only files it can prove are its own.
+- **About** shows the version, written in one place in the source.
+- **macOS 15 Sequoia or later** on a Mac: the app now asks for the version its bundled OpenCV library is built for (it said macOS 13 before).
+- **The ffmpeg inside is built from source for selamark:** FFmpeg 9.1 with x264 and dav1d on both systems (with NVENC on Windows and VideoToolbox on macOS), and the libraries of every filter the earlier builds had that a Pre-filter can name: zimg (zscale), FreeType, FriBidi, HarfBuzz, Fontconfig and libass (drawtext, subtitles, ass), Little CMS, vid.stab and libvmaf. All from exactly pinned sources. Each release carries the source of every library compiled into it and its build script, and each release run builds both programs again from those files alone, with no network, and checks they are the ones shipped (`THIRD-PARTY-NOTICES.md`).
+- **A Pre-filter is checked when you type it:** a filter the bundled ffmpeg does not have is named under the field and the render does not start, instead of every copy failing. A trace whose key file names such a filter says which one.
+- **NVIDIA NVENC needs driver 610.0 or later** (FFmpeg 9.1's NVENC interface); when it stops, the message says so.
+
+**For developers**
+- Tools to trace files from the command line (`tools/trace_files.py`), make and trace a field-test kit (`tools/make_field_kit.py`, `tools/field_test_trace.py`), and measure chance line-ups (`tools/chance_lineups.py`).
+- `tools/check_public.py` checks that nothing private is committed; CI runs it with the fast tests on Windows and Apple silicon. `release.yml` builds and self-tests the installers and drafts a release from a tag.
+
+**Measured on a real 87-minute 2K feature** (Apple silicon Mac): an issued copy, unchanged, was named exactly in under a second; the whole film re-encoded named the right person (9 minutes); 3-minute clips re-encoded the way WhatsApp sends video (848 and 640 pixels wide; simulated, not sent through WhatsApp) named the right person in 1.5 to 3.5 minutes; re-encodes of the unmarked film named nobody ("no mark found"). Simulated phone recordings of 1 and 3 minutes of the 87-minute feature gave "no mark found", nobody named: an honest answer, but the leak was not traced. (A simulated phone recording of the short 3:44 bench excerpt was named earlier: a match.)
+
+## 0.7.0 (4 December 2026)
+
+- **Trace needs only the file.** Drop a leaked file and selamark searches every job on the computer: an exact copy by its fingerprint (SHA-256), then the same film by motion and picture, then the hidden mark, job by job, until one names someone.
+- Every answer is true for exactly the jobs it checked: a "nobody" answer never clears a job that was not checked; a job that cannot be checked (a key file on an unplugged drive, a moved original) is listed, with Relink Original where the original is the gap.
+- A stretch of your film inside a file of something else is found from about 6 seconds.
+- Show Evidence: the suspect and the original side by side at the same moment, Reveal Hidden Mark, the evidence along the film and every recipient against the bar for naming; Export PDF Report keeps the same pictures.
+- Packaged for Windows (Setup.exe, per user, no administrator needed) and Apple silicon Macs (dmg, ad-hoc signed), each with its own ffmpeg.

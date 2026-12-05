@@ -1,0 +1,131 @@
+"""Reading a trace's evidence, without Qt: what lined up with what, how each second agrees with a
+recipient, and how each recipient stands against the bar."""
+import math
+
+import numpy as np
+import pytest
+
+from sela_mark.detect import Evidence
+from selamark_app.evidence import (FULL_SCALE, Moment, TimeMap, block_segments, blocks, clips, columns,
+                                   coverage_words, detail_range, heat_rgba, naming_bar, running_total, standings)
+from selamark_app.evidence_view import SCREEN, z_colour
+from selamark_app.model import ScoreRow, TraceOutcome, Verdict
+
+
+def evidence(pairs, n_frames=240, covered=None, read=None, energy=None, agreement=None, exact=False):
+    n_segs = math.ceil(n_frames / 24)
+    return Evidence("24/1", 24, n_frames, max(s for s, _ in pairs) + 24, [list(p) for p in pairs],
+                    covered or [0] * n_segs, read or [0] * n_segs, energy or [0.0] * n_segs, agreement or {},
+                    [], exact)
+
+
+def outcome(verdict, rows, ev=None, epsilon=1e-6, tests=1):
+    return TraceOutcome(Verdict(verdict), tuple(r.name for r in rows if r.accused), tuple(rows), 9.0, 800, 960,
+                        240, 1.0, epsilon, tests, {}, 1, ev)
+
+
+def test_the_time_map_follows_a_trimmed_copy_both_ways():
+    tm = TimeMap(evidence([(s, s + 24) for s in range(0, 216, 24)]), 1.0)
+    assert tm.at_suspect(5) == Moment(5, 29)
+    assert tm.at_original(30) == Moment(6, 30)
+    assert tm.at_original(10) == Moment(None, 10), "the suspect starts a second in"
+    assert tm.at_suspect(-3) == Moment(0, 24) and tm.at_suspect(10_000).suspect == tm.suspect_frames - 1
+
+
+def test_the_time_map_jumps_at_a_cut_and_leaves_gaps_unknown():
+    tm = TimeMap(evidence([(0, 100), (24, 124), (48, 200), (72, 224), (96, -1), (120, -1)], n_frames=400), 1.0)
+    assert tm.at_suspect(30) == Moment(30, 130), "nearer the frame before the cut"
+    assert tm.at_suspect(44) == Moment(44, 196), "nearer the frame after it"
+    assert tm.at_suspect(110) == Moment(110, None), "not lined up"
+    assert tm.at_original(210) == Moment(58, 210)
+    assert tm.at_original(160) == Moment(None, 160), "cut out of the suspect"
+
+
+def test_columns_sum_each_seconds_agreement_and_say_what_was_not_read():
+    ev = evidence([(0, 48)], covered=[0, 0, 24, 24, 24, 24, 24, 24, 0, 0], read=[0, 0, 6, 6, 0, 6, 6, 6, 0, 0],
+                  energy=[0, 0, 4, 4, 0, 4, 4, 4, 0, 0], agreement={"r1": [0, 0, 2, 2, 0, -2, 2, 2, 0, 0]})
+    one = columns(ev, ev.agreement["r1"], 0, 10, 10)
+    assert [(c.inside, c.read) for c in one[:5]] == [(0, 0), (0, 0), (1, 1), (1, 1), (1, 0)]
+    assert [round(c.z, 3) for c in one[2:6]] == [1.0, 1.0, 0.0, -1.0]
+    pairs = columns(ev, ev.agreement["r1"], 0, 10, 5)
+    assert pairs[1].z == pytest.approx(4 / math.sqrt(8)) and pairs[2].inside == 1 and pairs[2].read == 0.5
+    assert len(columns(ev, None, 2, 4, 7)) == 7, "more columns than seconds repeat the seconds"
+    total = running_total(ev, ev.agreement["r1"])
+    assert total[-1] == pytest.approx(6 / math.sqrt(20)) and len(total) == 10
+
+
+def test_the_detail_view_closes_in_on_a_short_excerpt():
+    n = 24 * 600
+    short = evidence([(0, 24 * 300)], n_frames=n, covered=[0] * 300 + [24] * 10 + [0] * 290)
+    lo, hi = detail_range(short)
+    assert lo < 24 * 300 and hi > 24 * 310 and hi - lo < 24 * 30
+    whole = evidence([(0, 0)], n_frames=n, covered=[24] * 600)
+    assert detail_range(whole) == (0, n)
+    assert detail_range(evidence([(0, -1)], n_frames=n)) == (0, n)
+
+
+def test_coverage_in_words_says_how_much_was_there_and_read():
+    ev = evidence([(0, 0)], n_frames=24 * 600, covered=[0] * 300 + [24] * 10 + [0] * 290,
+                  read=[0] * 300 + [6] * 4 + [0] * 296)
+    assert coverage_words(ev) == ("The suspect holds 0:00:10 of the film's 0:10:00 (2%); the mark was read in 4 of "
+                                  "those 10 seconds.")
+    assert coverage_words(evidence([(0, -1)])) == "No part of the suspect file lined up with the film."
+
+
+def test_clips_are_the_stretches_the_suspect_covers():
+    ev = evidence([(0, 0)], n_frames=230, covered=[24, 24, 0, 0, 24, 0, 0, 0, 0, 14])
+    assert clips(ev) == [(0, 48), (96, 120), (216, 230)]
+    assert clips(evidence([(0, -1)])) == []
+
+
+def rows():
+    return [ScoreRow("r002", "Name Two", 9.1, 0.93, -10.2, True), ScoreRow("r003", "Name Three", 0.4, 0.71, -0.2),
+            ScoreRow("r001", "Name One", -0.8, 0.69, 0.0)]
+
+
+def test_standings_put_each_recipient_against_the_bar():
+    o = outcome("match", rows())
+    bar = naming_bar(o)
+    assert bar == pytest.approx(6 + math.log10(3))
+    got = standings(o, ("Name One", "Name Two", "Name Three"))
+    assert [s.name for s in got] == ["Name Two", "Name Three", "Name One"]
+    assert got[0].named and got[0].strength == pytest.approx(10.2 - math.log10(3)), "counted over the 3 recipients"
+    assert got[0].text == "1 in 5 billion", "as the answer card gives it"
+    assert not got[1].named and got[2].strength == 0
+
+
+def test_an_exact_copy_stands_alone():
+    o = outcome("exact copy", [ScoreRow("r002", "Name Two", exact=True, accused=True)])
+    got = standings(o, ("Name One", "Name Two", "Name Three"))
+    assert [(s.name, s.named, s.text) for s in got] == [("Name Two", True, "identical file"),
+                                                         ("Name One", False, "different file"),
+                                                         ("Name Three", False, "different file")]
+
+
+def test_the_evidence_lane_sums_a_long_film_in_minutes():
+    """A user's 1:27:00 file drew 5,220 one-second columns, a barcode of noise. A block of a minute
+    sums 60 seconds: chance stays grey, a leaked copy's agreement shows."""
+    feature = evidence([(0, 0)], n_frames=24 * 5220)
+    assert block_segments(feature, 5220) == 60 and block_segments(feature, 12) == 1
+    assert block_segments(feature, 7200) == 120
+    ev = evidence([(0, 0)], covered=[24] * 10, read=[6] * 10, energy=[1.0] * 10,
+                  agreement={"r1": [1.0] * 6 + [-1.0] * 4})
+    got = blocks(ev, ev.agreement["r1"], 0, 10, 4)
+    assert [(a, b) for a, b, _ in got] == [(0, 4), (4, 8), (8, 10)]
+    assert got[0][2].z == pytest.approx(4 / 2) and got[2][2].z == pytest.approx(-2 / math.sqrt(2))
+
+
+def test_chance_is_grey_and_a_clear_block_is_coloured():
+    assert z_colour(1.0, SCREEN).name() == z_colour(-1.4, SCREEN).name() == SCREEN["neutral"]
+    assert z_colour(4.0, SCREEN).name() == SCREEN["agree"].lower()
+    assert z_colour(-4.0, SCREEN).name() == SCREEN["against"].lower()
+
+
+def test_heat_shows_sign_and_strength_and_leaves_nothing_where_nothing_differs():
+    r = np.array([[0.0, FULL_SCALE, -FULL_SCALE, FULL_SCALE / 4]], np.float32)
+    rgba = heat_rgba(r)
+    assert rgba.shape == (1, 4, 4) and rgba.dtype == np.uint8
+    assert rgba[0, 0, 3] == 0
+    warm, cool = rgba[0, 1], rgba[0, 2]
+    assert warm[0] > warm[2] and cool[2] > cool[0] and warm[3] == cool[3] > 200
+    assert 0 < rgba[0, 3, 3] < warm[3]

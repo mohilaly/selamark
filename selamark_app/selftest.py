@@ -1,0 +1,405 @@
+"""`selamark --selftest OUTDIR`: the producer's whole journey, run offscreen inside the installed app.
+
+Proves a packaged build on the machine it is installed on: bundled ffmpeg, fonts, the engine's
+child process, render, trace (two jobs from one film), cancel and restart. Uses its own settings
+and library under OUTDIR, never the user's, and a fixed key per job, so a trace names the same
+person every run. Writes OUTDIR/selftest.json (the version and commit, one entry per check) and a
+PNG of each page.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+import traceback
+from dataclasses import replace
+from pathlib import Path
+
+
+def run(out: Path) -> int:
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    checks: list[dict] = []
+    report = dict(**build_identity(), platform=f"{platform.system()} {platform.release()} {platform.machine()}",
+                  frozen=bool(getattr(sys, "frozen", False)), executable=sys.executable, checks=checks)
+
+    def record(name: str, ok: bool, detail: str = "") -> bool:
+        checks.append(dict(check=name, ok=bool(ok), detail=detail))
+        return ok
+
+    try:
+        _journey(out, record, report)
+    except Exception:
+        record("no crash", False, traceback.format_exc())
+    try:
+        _updates(out, record)
+    except Exception:
+        record("update: no crash", False, traceback.format_exc())
+    if getattr(sys, "frozen", False):
+        record(*licence_files())
+    report["passed"] = sum(c["ok"] for c in checks)
+    report["failed"] = sum(not c["ok"] for c in checks)
+    (out / "selftest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if checks and report["failed"] == 0 else 1
+
+
+HIDE = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _updates(out: Path, record) -> None:
+    """The update check (selamark_app/update.py) against a local server that answers as GitHub's API
+    would: a newer release is found and its page is on github.com under the repository's releases; a
+    release whose page is anywhere else is refused, and so is a redirect off the API; the build has
+    trusted roots for HTTPS. With SELAMARK_SELFTEST_ONLINE=1 the real GitHub is asked too (a private
+    repository answers 404, which still proves HTTPS works from this build). Nothing is downloaded."""
+    import ssl
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from . import update
+
+    page = f"{update.RELEASES_PAGE}/tag/v99.0.0"
+    routes: dict[str, tuple[int, dict, bytes]] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            code, headers, body = routes.get(self.path, (404, {}, b""))
+            self.send_response(code)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True, name="selftest-github").start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    def release(html_url: str) -> bytes:
+        return json.dumps(dict(tag_name="v99.0.0", draft=False, prerelease=False, body="Self-test release",
+                               published_at="2026-12-20T09:30:00Z", html_url=html_url)).encode()
+
+    routes["/latest"] = (200, {}, release(page))
+    routes["/elsewhere"] = (200, {}, release("https://example.com/selamark/releases/tag/v99.0.0"))
+    routes["/moved"] = (302, {"Location": "https://example.com/latest"}, b"")
+    try:
+        rel = update.fetch_latest(f"{base}/latest", timeout=10)
+        record("update: a newer release is found", update.is_newer(rel), rel.version)
+        record("update: its page is under the repository's releases on github.com",
+               update.checked_page(rel.page) == page, rel.page)
+        for path, name in (("/elsewhere", "update: a release whose page is elsewhere is refused"),
+                           ("/moved", "update: a redirect off the GitHub API is refused")):
+            try:
+                got = update.fetch_latest(f"{base}{path}", timeout=10)
+                record(name, False, f"accepted: {got.page}")
+            except update.UpdateError as e:
+                record(name, e.problem in (update.Problem.BAD_RELEASE, update.Problem.SERVER), str(e))
+    finally:
+        server.shutdown()
+        server.server_close()
+    roots = update.tls().get_ca_certs()
+    capath = ssl.get_default_verify_paths().capath
+    record("update: trusted roots for HTTPS", bool(roots) or bool(capath and Path(capath).is_dir()),
+           f"{len(roots)} roots loaded; capath {capath}")
+    if os.environ.get("SELAMARK_SELFTEST_ONLINE") == "1":
+        try:
+            ok, detail = True, f"latest release {update.fetch_latest(timeout=20).version}"
+        except update.UpdateError as e:
+            ok = e.problem in (update.Problem.NOT_FOUND, update.Problem.RATE_LIMITED)
+            detail = f"{e.problem.value}: {e.detail}"
+        record("update: GitHub answers over HTTPS", ok, detail)
+
+
+def build_identity() -> dict:
+    """The app's version and the git commit it was made from: a frozen app carries it in its BUILD
+    file (written by the spec); from source, git is asked."""
+    from sela_mark import __version__
+    if getattr(sys, "frozen", False):
+        try:
+            commit = (Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "BUILD").read_text(
+                encoding="utf-8").strip()
+        except OSError:
+            commit = "unknown (no BUILD file in the app)"
+        return dict(version=__version__, commit=commit)
+    root = Path(__file__).resolve().parents[1]
+    try:
+        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                                check=True, **HIDE).stdout.strip()
+        changed = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                                 capture_output=True, text=True, check=True, **HIDE).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return dict(version=__version__, commit="unknown (not a git checkout)")
+    return dict(version=__version__, commit=commit + (" with uncommitted changes" if changed else ""))
+
+
+# The full licence texts the app carries (packaging/licenses), as the FSF publishes them: GPL v3 for
+# the bundled ffmpeg and ffprobe, LGPL v3 for Qt, PySide6 and Shiboken6. Checked whole, by SHA-256.
+LICENCE_TEXTS = {
+    "licenses/GPL-3.0.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "licenses/LGPL-3.0.txt": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+}
+
+
+def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
+    """A packaged app carries its own licence, every third-party notice (THIRD-PARTY-NOTICES.md, and
+    the notices of the libraries compiled into ffmpeg), and the full GPL and LGPL texts, each exactly
+    the published text."""
+    import hashlib
+    base = base or Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    missing = [w for w in ("LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/ffmpeg-libraries.txt")
+               if not (base / w).is_file()]
+    for name, sha in LICENCE_TEXTS.items():
+        try:
+            got = hashlib.sha256((base / name).read_bytes()).hexdigest()
+        except OSError:
+            missing.append(name)
+            continue
+        if got != sha:
+            missing.append(f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})")
+    libs = sorted(p.name for p in base.glob("*.dist-info"))
+    for lib in ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6"):
+        if not any(n.lower().startswith(lib + "-") for n in libs):
+            missing.append(f"{lib} licence (its .dist-info folder)")
+    return ("licence notices in the app", not missing,
+            f"missing or wrong: {missing}" if missing else f"in {base}, GPL v3 and LGPL v3 texts whole")
+
+
+def bundled_ffmpeg() -> tuple[bool, str]:
+    """Whether the ffmpeg and ffprobe in use are the app's own. A frozen app must use the ones beside
+    it: one found elsewhere (PATH, SELAMARK_FFMPEG_DIR) proves nothing about the build. From source,
+    any ffmpeg that is found will do."""
+    from sela_mark.video import _bundle_dirs, ffmpeg_paths
+    ff, fp = ffmpeg_paths()
+    if not getattr(sys, "frozen", False):
+        return Path(ff).is_file() and Path(fp).is_file(), f"from source: {ff}, {fp}"
+    homes = {d.resolve() for d in _bundle_dirs()}
+    ok = all(Path(p).resolve().parent in homes for p in (ff, fp))
+    return ok, f"{ff}, {fp}" + ("" if ok else f": not the app's own, which are in {sorted(map(str, homes))}")
+
+
+def store(state: Path, out: Path):
+    """The self-test's own settings and library, with a fixed key per job."""
+    from PySide6.QtCore import QSettings
+
+    from .store import Store, fixed_key
+    s = Store(QSettings(str(state / "settings.ini"), QSettings.Format.IniFormat), state / "data", fixed_key)
+    if not (state / "settings.ini").exists():
+        s.save_prefs(replace(s.default_prefs(), copies_dir=out / "copies", keys_dir=out / "keys"))
+    return s
+
+
+def _journey(out: Path, record, report: dict) -> None:
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from sela_mark.video import available_encoders, ffmpeg_paths
+
+    from . import theme
+    from .main_window import MainWindow
+    from .model import Answer, Phase
+
+    ffmpeg, _ = ffmpeg_paths()
+    report["ffmpeg"] = ffmpeg
+    report["encoders"] = available_encoders()
+    record("bundled ffmpeg found" if getattr(sys, "frozen", False) else "ffmpeg found", *bundled_ffmpeg())
+    hide = HIDE
+    media = out / "media"
+    media.mkdir(exist_ok=True)
+
+    def make_clip(path: Path, seconds: int, source: str = "testsrc2") -> Path:
+        video = (f"testsrc2=s=640x360:r=24:d={seconds}" if source == "testsrc2"
+                 else f"color=c=black:s=640x360:r=24:d={seconds}")
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", video, "-f", "lavfi", "-i",
+                        f"sine=frequency=440:duration={seconds}", "-c:v", "libx264", "-crf", "14",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True, **hide)
+        return path
+
+    def reencode(src: Path, dst: Path, *args: str) -> Path:
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(src), *args, "-c:v", "libx264", "-b:v", "400k",
+                        "-an", str(dst)], check=True, **hide)
+        return dst
+
+    clip = make_clip(media / "Screener Clip.mp4", 12)
+    long = make_clip(media / "long.mp4", 40)
+    black = make_clip(media / "black.mp4", 10, "black")
+
+    QCoreApplication.setOrganizationName("SELA")
+    QCoreApplication.setApplicationName("selamark-selftest")
+    app = QApplication.instance() or QApplication(["selamark"])
+    theme.apply(app)
+    state = out / "state"
+
+    def wait(cond, seconds: float) -> bool:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def shot(w, name: str) -> None:
+        app.processEvents()
+        w.grab().save(str(out / f"{name}.png"))
+
+    w = MainWindow(store(state, out))
+    w.resize(1600, 1000)
+    w.show()
+    m = w.mark
+    record("load source", m.load_source(clip))
+    m.add_names(["Name One", "Name Two", "اسم تجريبي"])
+    record("three recipients", [r.name for r in m.rows] == ["Name One", "Name Two", "اسم تجريبي"])
+    record("viewer shows the first frame", wait(lambda: m.viewer.view.frame is not None, 60))
+    wait(lambda: m.viewer.view.card is not None, 5)
+    shot(w, "01-mark")
+    t0 = time.monotonic()
+    record("render starts", m.render(), m.rows_msg.text.text())
+    record("render progresses", wait(lambda: m.driver.run.done > 0, 120))
+    wait(lambda: not m.driver.busy, 600)
+    ok = m.driver.run.phase is Phase.DONE
+    record("render done", ok, f"{time.monotonic() - t0:.1f} s; {m.rows_msg.text.text()}")
+    if not ok:
+        return
+    copies, manifest = m.outcome.copies, m.outcome.manifest
+    record("copies on disk", len(copies) == 3 and all(c.exists() for c in copies), str(out / "copies"))
+    record("key kept apart", manifest.exists() and manifest.parent == (out / "keys").resolve(), str(manifest))
+    record("library entry", [e.manifest for e in w.library.entries] == [manifest])
+    shot(w, "02-mark-done")
+
+    # A second job from the same film, as a user made two (their first trace read the other job's key).
+    m.table.selectAll()
+    m.remove_selected()
+    m.add_names(["Name Four", "Name Five"])
+    m.job_name.setText("Second_Job")
+    m.render()
+    wait(lambda: not m.driver.busy, 600)
+    ok = m.driver.run.phase is Phase.DONE
+    record("second job from the same film rendered", ok, m.rows_msg.text.text())
+    if not ok:
+        return
+    second = m.outcome
+    record("library holds both jobs", {e.manifest for e in w.library.entries} == {manifest, second.manifest})
+
+    def trace(suspect: Path):
+        """Drop the file: the search starts by itself, over every job."""
+        t = w.trace
+        if not t.load_suspect(suspect) or not t.driver.busy:
+            return None
+        wait(lambda: not t.driver.busy, 600)
+        return t.outcome if t.driver.run.phase is Phase.DONE else None
+
+    def said(o) -> str:
+        return repr(o and (o.answer, o.trace and o.trace.accused, [(x.job, x.film, x.verdict) for x in o.tried]))
+
+    w.show_page(1)
+    o = trace(copies[2])
+    record("trace exact copy, nothing chosen", o is not None and o.answer is Answer.EXACT and
+           o.trace.accused == ("اسم تجريبي",), said(o))
+    o = trace(second.copies[1])
+    record("trace the second job's copy, nothing chosen", o is not None and o.answer is Answer.EXACT and
+           o.trace.accused == ("Name Five",) and o.manifest == second.manifest, said(o))
+    leak = reencode(copies[1], media / "leak.mp4", "-ss", "1", "-vf", "scale=480:-2")
+    o = trace(leak)
+    record("trace re-encoded leak names the right person",
+           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",), said(o))
+    one_by_one = o
+    os.environ.update(SELAMARK_POOL_MIN_FRAMES="0", SELAMARK_READ_WORKERS="2")     # as a feature is read
+    try:
+        o = trace(leak)
+    finally:
+        del os.environ["SELAMARK_POOL_MIN_FRAMES"], os.environ["SELAMARK_READ_WORKERS"]
+    record("the same leak read on worker processes: the same answer and scores",
+           o is not None and one_by_one is not None and o.answer is Answer.MATCH and
+           o.trace.rows == one_by_one.trace.rows and o.trace.presence == one_by_one.trace.presence, said(o))
+    w.trace.card.evidence_btn.setChecked(True)
+    pair = w.trace.pair
+    shown = wait(lambda: pair.left.image is not None and pair.right.image is not None, 60)
+    mo = pair.moment
+    record("trace shows the suspect and the original at the same moment",
+           shown and mo.suspect is not None and mo.original is not None and abs(mo.original - mo.suspect - 24) <= 1,
+           repr(mo))
+    pair.reveal_btn.setChecked(True)
+    record("reveal shows the hidden mark", wait(lambda: pair.left.heat is not None, 60), pair.left.notice)
+    shot(w, "03-trace-match")
+    pdf = w.trace.export_pdf(out / "report-match.pdf")
+    record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 4,
+           str(pdf))
+    pair.reveal_btn.setChecked(False)
+    plain = reencode(clip, media / "plain.mp4", "-vf", "scale=480:-2")
+    o = trace(plain)
+    record("trace unmarked re-encode: our film, not our copy", o is not None and o.answer is Answer.NOT_OURS, said(o))
+    shot(w, "03b-trace-not-ours")
+    pdf = w.trace.export_pdf(out / "report.pdf")
+    record("PDF report", pdf is not None and pdf.read_bytes()[:5] == b"%PDF-", str(pdf))
+    other = media / "other.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-t", "12",
+                    "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(other)], check=True, **hide)
+    o = trace(other)
+    record("trace another film: not our film", o is not None and o.answer is Answer.OTHER_FILM, said(o))
+
+    moved = media / "moved" / clip.name
+    moved.parent.mkdir(exist_ok=True)
+    clip.rename(moved)
+    o = trace(leak)
+    asked = o is not None and o.answer is Answer.NEEDS_ORIGINAL and w.trace.card.relink_btn.isVisible()
+    w.trace.relink(moved)
+    wait(lambda: not w.trace.driver.busy, 600)
+    o = w.trace.outcome
+    record("moved original: asked for, relinked, traced",
+           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",),
+           f"asked: {asked}; {said(o)}")
+    clip = moved
+    w.show_page(2)
+    shot(w, "04-jobs")
+
+    w.shutdown()
+
+    w2 = MainWindow(store(state, out))
+    w2.resize(1600, 1000)
+    w2.show()
+    record("restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest})
+    m2 = w2.mark
+    m2.load_source(long)
+    m2.add_names(["Cancel One", "Cancel Two"])
+    before = sorted(p.name for p in (out / "copies").iterdir())
+    m2.render()
+    wait(lambda: m2.driver.run.stage == "encode" and m2.driver.run.done > 0.05, 120)
+    m2.cancel()
+    wait(lambda: not m2.driver.busy, 120)
+    after = sorted(p.name for p in (out / "copies").iterdir())
+    record("cancel leaves no files", m2.driver.run.phase is Phase.CANCELLED and after == before,
+           f"{m2.driver.run.phase}; new files: {sorted(set(after) - set(before))}")
+
+    m2.load_source(black)
+    m2.add_names(["Black Source"])
+    m2.render()
+    wait(lambda: not m2.driver.busy, 300)
+    msg = m2.rows_msg.text.text()
+    record("black source refused with a message", m2.driver.run.phase is Phase.FAILED and bool(msg), msg)
+    shot(w2, "05-error")
+
+    def sheet():
+        shown = [s for s in w2.findChildren(QWidget, "Sheet") if s.isVisible()]
+        return shown[-1] if shown else None
+
+    m2.load_source(long)
+    before = sorted(p.name for d in (out / "copies", out / "keys") for p in d.iterdir())
+    m2.render()
+    wait(lambda: m2.driver.run.stage == "encode" and m2.driver.run.done > 0.05, 120)
+    w2.close()
+    asked = sheet()
+    if asked is not None and "Stop and Quit" in asked.buttons:
+        asked.buttons["Stop and Quit"].click()
+    closed = wait(lambda: not w2.isVisible(), 90)
+    after = sorted(p.name for d in (out / "copies", out / "keys") for p in d.iterdir())
+    record("quit mid-render asks, stops and leaves no files",
+           asked is not None and closed and after == before,
+           f"asked: {asked is not None}; closed: {closed}; new files: {sorted(set(after) - set(before))}; gone: {sorted(set(before) - set(after))}")
+    w2.shutdown()

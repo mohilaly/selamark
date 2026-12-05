@@ -1,0 +1,423 @@
+# Build the installers on each system, prove each with the app's own self-test, and checksum them.
+#   - a tag v<version> (the version in sela_mark/__init__.py): also a DRAFT GitHub Release with the
+#     installers, every source archive both bundled ffmpeg builds are made from (GPL v3: FFmpeg, each
+#     library compiled into it, and the build script), SHA256SUMS.txt over all of them, and the notes
+#     from CHANGELOG.md. A person publishes it.
+# Both ffmpeg builds are made from the sources pinned in packaging/fetch_ffmpeg.py: Windows on
+# Linux (llvm-mingw), macOS with Xcode 16.4. Each is cached by the script's hash and checked by the
+# SHA-256 of its programs before it is used.
+# Each run also rebuilds both from the release's own archives and build script, with no network,
+# and compares the programs with those shipped; no release is drafted unless they match.
+#   - workflow_dispatch, or the label "build-release" on a pull request: the same builds and
+#     self-tests, kept as workflow artifacts only (no release, no tag).
+# Read-only everywhere but the last job, "publish", which runs only for a pushed v* tag and only
+# downloads what the other jobs made. Every action is pinned to a commit; no checkout keeps the token.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version; a tag must name the same one
+        id: v
+        shell: bash
+        run: |
+          VERSION=$(python3 -c "import re,pathlib; print(re.search(r'^__version__ = \"([^\"]+)\"', pathlib.Path('sela_mark/__init__.py').read_text(), re.M).group(1))")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the app's version $VERSION (sela_mark/__init__.py)"
+            exit 1
+          fi
+          python3 tools/release_notes.py "$VERSION" > release-notes.md
+          python3 tools/check_public.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  ffmpeg-windows:
+    name: ffmpeg for Windows, built on Linux from the pinned sources
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache the build (checked by the SHA-256 of each program before it is used)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packaging/ffmpeg/windows
+          key: ffmpeg-windows-${{ hashFiles('packaging/fetch_ffmpeg.py') }}
+      - name: Build it from the pinned sources, or check the cached build
+        run: python3 packaging/fetch_ffmpeg.py --ensure windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-windows
+          path: packaging/ffmpeg/windows/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ffmpeg-windows-link-logs
+          path: |
+            /tmp/selamark-ffmpeg/windows/maps
+            packaging/ffmpeg/windows
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows Setup.exe
+    needs: [version, ffmpeg-windows]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: The ffmpeg built on Linux by the job before (the build checks each program's SHA-256)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-windows
+          path: packaging/ffmpeg/windows
+      - name: The release gate on that ffmpeg (every component the app needs, every filter of the earlier build)
+        run: python packaging/fetch_ffmpeg.py --needs windows packaging/ffmpeg/windows
+      - name: Install (a fresh environment from uv.lock, never a cached one)
+        run: uv sync --frozen --python "${{ steps.py.outputs.python-path }}"
+      - name: Inno Setup 6.7.1 (the pinned compiler; any other stops the build)
+        shell: pwsh
+        env:
+          INNO_SETUP: "6.7.1"
+        run: |
+          function Find-Iscc { Get-ChildItem "${env:ProgramFiles(x86)}", $env:ProgramFiles, "$env:LOCALAPPDATA\Programs" -Filter ISCC.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          # ISCC.exe carries no version resource: compile an empty script and read the compiler's own report
+          function Get-Version($f) {
+            $probe = Join-Path $env:RUNNER_TEMP 'inno-version.iss'
+            "[Setup]`nAppName=probe`nAppVersion=1`nDefaultDirName={tmp}\probe`nOutput=no" | Set-Content $probe -Encoding ascii
+            $out = & $f.FullName $probe 2>&1 | Out-String
+            if ($out -match 'Compiler engine version: Inno Setup (\S+)') { $Matches[1] } else { 'unknown' }
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc -or (Get-Version $iscc) -ne $env:INNO_SETUP) {
+            choco install innosetup --version $env:INNO_SETUP --allow-downgrade --force --no-progress -y
+            if ($LASTEXITCODE) { throw "installing Inno Setup $env:INNO_SETUP failed" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc -or (Get-Version $iscc) -ne $env:INNO_SETUP) { throw "ISCC is not Inno Setup $env:INNO_SETUP" }
+          "Inno Setup $(Get-Version $iscc): $($iscc.FullName)"
+          "SELAMARK_ISCC=$($iscc.FullName)" >> $env:GITHUB_ENV
+      - name: Build
+        shell: pwsh
+        run: pwsh packaging/build_win.ps1
+      - name: Install it silently, as a user would
+        shell: pwsh
+        run: |
+          $setup = "dist/selamark-$env:VERSION-win64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "no ${setup}: the build made no installer" }
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER' -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup.exe exited with $($p.ExitCode)" }
+      - name: Self-test of the installed app
+        shell: pwsh
+        env:
+          SELAMARK_SELFTEST_ONLINE: "1"
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\selamark\selamark.exe"
+          $out = "$env:RUNNER_TEMP\selftest-windows"
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', $out -Wait -PassThru
+          $r = Get-Content "$out\selftest.json" -Raw | ConvertFrom-Json
+          $r.checks | ForEach-Object { '{0} {1} {2}' -f ($(if ($_.ok) { 'PASS' } else { 'FAIL' })), $_.check, $_.detail }
+          "version $($r.version), commit $($r.commit), frozen $($r.frozen): $($r.passed) passed, $($r.failed) failed"
+          if ($r.commit -ne $env:GITHUB_SHA) { throw "the build reports commit $($r.commit), not ${env:GITHUB_SHA} (the commit of this workflow)" }
+          if ($p.ExitCode -or $r.failed -or -not $r.frozen -or $r.version -ne $env:VERSION) { throw 'the installed self-test failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selamark-${{ env.VERSION }}-windows
+          path: dist/selamark-${{ env.VERSION }}-win64-setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: selftest-windows
+          path: ${{ runner.temp }}/selftest-windows/selftest.json
+
+  macos:
+    name: macOS dmg (Apple silicon)
+    needs: version
+    runs-on: macos-15          # Apple silicon (arm64), with Xcode 16.4 (the ffmpeg build's toolchain)
+    timeout-minutes: 90
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Cache the ffmpeg build (checked by the SHA-256 of each program before it is used)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packaging/ffmpeg/macos
+          key: ffmpeg-macos-${{ hashFiles('packaging/fetch_ffmpeg.py') }}
+      - name: ffmpeg, built from the pinned sources with Xcode 16.4, or the cached build checked
+        run: python packaging/fetch_ffmpeg.py --ensure macos
+      - name: The release gate on that ffmpeg (every component the app needs, every filter of the earlier build)
+        run: python packaging/fetch_ffmpeg.py --needs macos packaging/ffmpeg/macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-macos
+          path: packaging/ffmpeg/macos/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ffmpeg-macos-link-logs
+          path: |
+            /tmp/selamark-ffmpeg/macos/maps
+            packaging/ffmpeg/macos
+          if-no-files-found: ignore
+      - name: Install (a fresh environment from uv.lock, never a cached one)
+        run: uv sync --frozen --python "${{ steps.py.outputs.python-path }}"
+      - name: Build (ad-hoc signed)
+        run: bash packaging/build_mac.sh
+      - name: Self-test of the app copied out of the dmg, as a user would
+        env:
+          SELAMARK_SELFTEST_ONLINE: "1"
+        run: |
+          DMG="dist/selamark-$VERSION-macos-arm64.dmg"
+          test -f "$DMG" || { echo "::error::no $DMG"; exit 1; }
+          MNT="$RUNNER_TEMP/dmg"; APP="$RUNNER_TEMP/app"; OUT="$RUNNER_TEMP/selftest-macos"
+          mkdir -p "$MNT" "$APP"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
+          ditto "$MNT/selamark.app" "$APP/selamark.app"
+          hdiutil detach "$MNT" >/dev/null
+          codesign --verify --deep "$APP/selamark.app"
+          set +e
+          "$APP/selamark.app/Contents/MacOS/selamark" --selftest "$OUT"
+          CODE=$?
+          set -e
+          python3 - "$OUT/selftest.json" "$VERSION" "$CODE" "$GITHUB_SHA" <<'EOF'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          for c in r["checks"]:
+              print("PASS" if c["ok"] else "FAIL", c["check"], c["detail"])
+          print(f"version {r['version']}, commit {r['commit']}, frozen {r['frozen']}: {r['passed']} passed, {r['failed']} failed")
+          if r["commit"] != sys.argv[4]:
+              print(f"::error::the build reports commit {r['commit']}, not {sys.argv[4]} (the commit of this workflow)")
+              sys.exit(1)
+          sys.exit(1 if r["failed"] or not r["frozen"] or r["version"] != sys.argv[2] or sys.argv[3] != "0" else 0)
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selamark-${{ env.VERSION }}-macos
+          path: dist/selamark-${{ env.VERSION }}-macos-arm64.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: selftest-macos
+          path: ${{ runner.temp }}/selftest-macos/selftest.json
+
+  ffmpeg-source:
+    name: Every source both bundled ffmpeg builds are made from (GPL v3)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch each pinned source (git sources by commit, files by SHA-256) and the build script
+        run: python3 packaging/fetch_ffmpeg.py --sources ffmpeg-source
+      - name: The notices of ffmpeg's libraries inside the app are those of these sources
+        run: |
+          python3 packaging/fetch_ffmpeg.py --licence-texts ffmpeg-source "$RUNNER_TEMP/ffmpeg-libraries.txt"
+          diff "$RUNNER_TEMP/ffmpeg-libraries.txt" packaging/licenses/ffmpeg-libraries.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-source
+          path: ffmpeg-source/*
+          if-no-files-found: error
+
+  # The release's source archives are a working way to rebuild its ffmpeg: its own build script
+  # (selamark-ffmpeg-build.py) builds from those archives alone, checked by their pinned SHA-256
+  # first, with no network, in a clean job with no checkout of the repository.
+  rebuild-windows:
+    name: ffmpeg for Windows rebuilt from the release's archives alone, with no network
+    needs: [ffmpeg-source, ffmpeg-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: The release's source archives and its build script
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-source
+          path: release
+      - name: The programs the installer carries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-windows
+          path: shipped
+      - name: The pinned build tools, each checked by its SHA-256 (tools, not sources)
+        run: python3 release/selamark-ffmpeg-build.py --fetch-tools windows
+      - name: A network namespace has no network
+        run: |
+          if sudo unshare --net -- curl -sS --max-time 10 -o /dev/null https://github.com; then
+            echo "::error::the namespace reached the network"; exit 1
+          fi
+          echo "no network inside the namespace"
+      - name: Build from the archives alone, inside that namespace
+        run: sudo unshare --net -- sudo -u "$USER" env PATH="$PATH" HOME="$HOME" python3 release/selamark-ffmpeg-build.py --build windows rebuilt --archives release
+      - name: The rebuilt programs are the shipped ones, byte for byte
+        run: |
+          sha256sum rebuilt/ffmpeg.exe rebuilt/ffprobe.exe shipped/ffmpeg.exe shipped/ffprobe.exe
+          cmp rebuilt/ffmpeg.exe shipped/ffmpeg.exe
+          cmp rebuilt/ffprobe.exe shipped/ffprobe.exe
+      - name: The toolchain's runtime the programs link (compiler-rt, libunwind, libc++) builds from its archive too, with no network
+        run: sudo unshare --net -- sudo -u "$USER" env PATH="$PATH" HOME="$HOME" python3 release/selamark-ffmpeg-build.py --runtime release
+
+  rebuild-macos:
+    name: ffmpeg for macOS rebuilt from the release's archives alone, with no network
+    needs: [version, ffmpeg-source, macos]
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NO_NETWORK: "(version 1)(allow default)(deny network-outbound (remote ip))(deny network-inbound (local ip))"
+    steps:
+      - name: The release's source archives and its build script
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-source
+          path: release
+      - name: The dmg
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: selamark-${{ env.VERSION }}-macos
+          path: dmg
+      - name: The pinned build tools, each checked by its SHA-256 (tools, not sources)
+        run: python3 release/selamark-ffmpeg-build.py --fetch-tools macos
+      - name: A sandbox that denies the network has none
+        run: |
+          if sandbox-exec -p "$NO_NETWORK" curl -sS --max-time 10 -o /dev/null https://github.com; then
+            echo "::error::the sandbox reached the network"; exit 1
+          fi
+          echo "no network inside the sandbox"
+      - name: Build from the archives alone, inside that sandbox
+        run: sandbox-exec -p "$NO_NETWORK" python3 release/selamark-ffmpeg-build.py --build macos rebuilt --archives release
+      - name: The rebuilt programs are the ones inside the app in every segment and section (the code signature may differ)
+        run: |
+          MNT="$RUNNER_TEMP/dmg-mount"
+          mkdir -p "$MNT"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "dmg/selamark-$VERSION-macos-arm64.dmg" >/dev/null
+          for tool in ffmpeg ffprobe; do
+            IN_APP=$(find "$MNT/selamark.app" -type f -name "$tool" | head -1)
+            test -n "$IN_APP" || { echo "::error::no $tool inside the app"; exit 1; }
+            shasum -a 256 "rebuilt/$tool" "$IN_APP"
+            python3 release/selamark-ffmpeg-build.py --compare-macho "rebuilt/$tool" "$IN_APP"
+          done
+          hdiutil detach "$MNT" >/dev/null
+
+  checksums:
+    name: Checksums
+    needs: [version, windows, macos, ffmpeg-source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: selamark-${{ env.VERSION }}-*
+          path: out
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-source
+          path: out
+      - name: SHA256SUMS.txt (the installers and every source archive of the bundled ffmpeg)
+        run: |
+          ASSETS=$(python3 packaging/fetch_ffmpeg.py --assets)
+          cd out
+          test -f "selamark-$VERSION-win64-setup.exe" && test -f "selamark-$VERSION-macos-arm64.dmg"
+          sha256sum "selamark-$VERSION-win64-setup.exe" "selamark-$VERSION-macos-arm64.dmg" $ASSETS > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: The release gate (every source archive THIRD-PARTY-NOTICES.md lists for this version, here and hashed)
+        run: python3 packaging/fetch_ffmpeg.py --check-release out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selamark-${{ env.VERSION }}-release
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Draft release (pushed tags only; a person publishes it)
+    needs: [version, windows, macos, ffmpeg-source, rebuild-windows, rebuild-macos, checksums]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: selamark-${{ env.VERSION }}-release
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+      - name: Draft the release from the files the other jobs made and checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out
+          sha256sum --check --strict SHA256SUMS.txt
+          ls -1 | grep -vx SHA256SUMS.txt | sort > ../files
+          sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS.txt | sort > ../listed
+          diff ../files ../listed || { echo "::error::the release folder and SHA256SUMS.txt name different files"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "selamark $VERSION" \
+            --notes-file ../notes/release-notes.md SHA256SUMS.txt $(cat ../listed)

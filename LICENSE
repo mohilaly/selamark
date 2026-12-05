@@ -1,0 +1,28 @@
+Copyright (c) 2026 SELA Studios. All rights reserved.
+
+The source code
+
+This software and its source code are the property of SELA Studios. No licence is granted to use,
+copy, modify, merge, publish, distribute, sublicense or sell copies of the source code, in whole or
+in part, except with the prior written permission of SELA Studios, or as allowed by the licence of
+a third-party component it includes.
+
+The released app
+
+Anyone may download the installers SELA Studios publishes on this repository's Releases page
+(https://github.com/mohilaly/selamark/releases), install them, and use the installed app free of
+charge for viewing and tracing purposes: making marked copies of videos, viewing them, and tracing
+a file back to the copy it came from. This permission does not allow you to redistribute the
+installers or the app, in whole or in part, or to reverse engineer, decompile or disassemble them,
+except as far as the licence of a third-party component they include allows (for example, the
+LGPL v3 lets you replace the Qt libraries and debug such changes): see THIRD-PARTY-NOTICES.md.
+
+No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL SELA STUDIOS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+Third-party components keep their own licences: see THIRD-PARTY-NOTICES.md.

@@ -1,0 +1,117 @@
+"""The engine's refusals and failures by name, so a caller can tell them apart without reading
+the message. Each is also the built-in type it was raised as before (ValueError,
+FileExistsError, ...), and its message is the one the command line prints."""
+from __future__ import annotations
+
+import errno
+from pathlib import Path
+
+
+class EngineError(Exception):
+    """A failure the person running selamark can act on."""
+
+
+class KeysInsideCopies(EngineError, ValueError):
+    def __init__(self) -> None:
+        super().__init__("the keys folder must not be the output folder or inside it")
+
+
+class JobLocked(EngineError, FileExistsError):
+    def __init__(self, job: str, lock: Path):
+        self.job, self.lock = job, lock
+        super().__init__(f"job {job} is running or crashed; if no run is going, delete {lock}")
+
+
+class WouldOverwrite(EngineError, FileExistsError):
+    def __init__(self, files: list[str]):
+        self.files = files
+        super().__init__(f"will not overwrite: {', '.join(files[:5])}")
+
+
+class Unmarkable(EngineError, RuntimeError):
+    """The picture leaves no room for the hidden mark (black, flat or almost white).
+    `markable` and `seconds` are known when too few seconds can carry it."""
+
+    def __init__(self, message: str, markable: int | None = None, seconds: int | None = None):
+        self.markable, self.seconds = markable, seconds
+        super().__init__(message)
+
+
+class TextDoesNotFit(EngineError, ValueError):
+    def __init__(self, text: str, size: tuple[int, int]):
+        self.text, self.size = text, size
+        super().__init__(f"'{text}' does not fit a {size[0]}x{size[1]} picture; shorten it")
+
+
+class OriginalDiffers(EngineError, ValueError):
+    def __init__(self) -> None:
+        super().__init__("the original is not the file the copies were made from (use --force to try anyway)")
+
+
+class NotAVideo(EngineError, ValueError):
+    """ffprobe cannot read the file, or it has no video stream or frame rate."""
+
+    def __init__(self, path: Path, why: str):
+        self.path = path
+        super().__init__(f"{path}: {why}")
+
+
+class TooShort(EngineError, ValueError):
+    def __init__(self, path: Path):
+        self.path = path
+        super().__init__(f"{path}: too few frames to line up")
+
+
+class WrongDuration(EngineError, RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("source is longer than its reported duration; re-mux it first")
+
+
+class OtherScheme(EngineError, ValueError):
+    def __init__(self, scheme: str, reads: str):
+        self.scheme = scheme
+        super().__init__(f"manifest uses scheme {scheme}; this build reads {reads}")
+
+
+class BadJobName(EngineError, ValueError):
+    def __init__(self) -> None:
+        super().__init__("job name: letters, digits, _ . - only")
+
+
+class EncoderFailed(EngineError, RuntimeError):
+    def __init__(self, errors: list[str], encoder: str = ""):
+        super().__init__("encoder failed: " + " | ".join(errors))
+        self.encoder = encoder
+
+
+class NoFfmpeg(EngineError, FileNotFoundError):
+    pass
+
+
+class FilterUnavailable(EngineError, ValueError):
+    """A picture chain (the Pre-filter, or one a key file keeps) names filters the ffmpeg in use
+    does not have."""
+
+    def __init__(self, names: list[str]):
+        self.names = list(names)
+        super().__init__(f"the ffmpeg in use has no filter named {', '.join(self.names)}")
+
+
+class DiskFull(EngineError, OSError):
+    """The copies did not fit: the drive holding `folder` ran out of space (`free` bytes left)."""
+
+    def __init__(self, folder: Path, free: int):
+        self.folder, self.free = folder, free
+        super().__init__(errno.ENOSPC, f"the drive holding {folder} is full: {free / 1e6:,.0f} MB free")
+
+    def __str__(self) -> str:
+        return self.strerror
+
+
+class SourceChanged(EngineError, RuntimeError):
+    """The source file was replaced or written to while its copies were made: the manifest
+    could not say which film they came from, so nothing is published."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        super().__init__(f"{path} changed while its copies were made; nothing was published")

@@ -1,0 +1,916 @@
+"""Trace page: drop a file; selamark searches every job this computer knows and answers in one
+card: who, which copy, how sure, how it was found, which jobs were searched. The evidence (the two
+files side by side, the hidden mark, the evidence along the film, every recipient against the bar)
+waits behind Show Evidence."""
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, QStandardPaths, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QProgressBar, QPushButton,
+                               QScrollArea, QSpinBox, QSplitter, QStyledItemDelegate, QTableView, QToolButton,
+                               QVBoxLayout, QWidget)
+
+from sela_mark.checks import checks_log
+
+from . import engine, report, theme
+from .answer import Words, copy_files, earlier_text, shared_text, tried_text, words
+from .driver import RunDriver
+from .evidence import counted, coverage_words, naming_bar, odds_bar, standings
+from .evidence_view import (PRINT, EvidenceTimeline, Legend, PairViewer, StandingsChart, StandingsLayout,
+                            TimelineData, TimelineLayout, TraceSource, paint_standings, paint_timeline, picture,
+                            reveal_picture)
+from .model import (BOUND_HEAD, PHONE_NOTE, PRESENCE_FOUND, SEARCH_STEPS, Answer, CancelledEv, ClipFacts, Failed, Finished,
+                    Library, LibraryEntry, Logged, Phase, Run, ScoreRow, SearchOutcome, SearchRequest,
+                    TraceOutcome, Verdict, breaks_at_separators, clock_text, duration_text, odds_text, original_gap,
+                    size_text)
+from .runner import EngineProcess, run_search
+from .search import known_jobs, relink_plan
+from .store import Store
+from .theme import C, TONE
+from .widgets import (ActionBar, DropZone, ElidedLabel, EmptyState, FactsGrid, InlineMessage, Panel, Section,
+                      button, eat_wheel, form, label, reveal, shortcut, table_header, tool_button)
+
+EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
+VIDEO_FILTER = "Video files (*.mp4 *.mov *.mkv *.avi *.m4v *.webm *.ts *.3gp);;All files (*)"
+
+
+class ScoresModel(QAbstractTableModel):
+    HEAD = ("Rank", "Recipient", "Evidence", "z", "Bits agree", BOUND_HEAD, "")
+
+    def __init__(self):
+        super().__init__()
+        self.rows: tuple[ScoreRow, ...] = ()
+        self.level = -6.0
+        self.outcome: TraceOutcome | None = None
+
+    def set_outcome(self, o: TraceOutcome | None) -> None:
+        self.beginResetModel()
+        self.rows = o.rows if o else ()
+        self.level = -naming_bar(o) if o else -6.0
+        self.outcome = o
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self.rows)
+
+    def columnCount(self, parent=QModelIndex()) -> int:
+        return len(self.HEAD)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            return self.HEAD[section].upper()
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.TextAlignmentRole:
+            side = Qt.AlignmentFlag.AlignRight if section in (3, 4, 5) else Qt.AlignmentFlag.AlignLeft
+            return int(side | Qt.AlignmentFlag.AlignVCenter)
+        return None
+
+    def data(self, index: QModelIndex, role=Qt.ItemDataRole.DisplayRole):
+        r = self.rows[index.row()]
+        c = index.column()
+        if role == Qt.ItemDataRole.DisplayRole:
+            if r.exact:
+                return [f"{index.row() + 1}", r.name, "", "", "", "byte-for-byte", "EXACT COPY"][c]
+            return [f"{index.row() + 1}", r.name, "", f"{r.z:.1f}", f"{r.bit_agreement:.0%}",
+                    odds_text(counted(self.outcome, r.log10_bound)), "MATCH" if r.accused else ""][c]
+        if role == Qt.ItemDataRole.UserRole:
+            return (1.0 if r.exact else min(1.5, max(0.0, r.log10_bound / self.level)) / 1.5,
+                    r.accused, 1 / 1.5)
+        if role == Qt.ItemDataRole.ForegroundRole:
+            if c == 6:
+                return QColor(C["blue"] if r.exact else C["green"])
+            if c == 0:
+                return QColor(C["faint"])
+            if c in (3, 4, 5):
+                return QColor(C["dim"])
+        if role == Qt.ItemDataRole.TextAlignmentRole and c in (3, 4, 5):
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if role == Qt.ItemDataRole.ToolTipRole and c == 5 and not r.exact:
+            return ("How often someone who never had this copy would score this high, at most, counted over every "
+                    "recipient and every job read: the figure How sure and the chart give. Before it is counted, "
+                    f"this recipient's own bound is 10^{r.log10_bound:.1f}.")
+        if role == Qt.ItemDataRole.ToolTipRole and c == 2:
+            return "Bar: how close this recipient's evidence comes to the bar for naming them (the tick)."
+        return None
+
+
+class EvidenceDelegate(QStyledItemDelegate):
+    def paint(self, p: QPainter, opt, index: QModelIndex) -> None:
+        super().paint(p, opt, index)
+        frac, accused, tick = index.data(Qt.ItemDataRole.UserRole)
+        r = QRectF(opt.rect).adjusted(8, 0, -10, 0)
+        bar = QRectF(r.left(), r.center().y() - 3, r.width(), 6)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(C["raised"]))
+        p.drawRoundedRect(bar, 3, 3)
+        p.setBrush(QColor(C["green"] if accused else "#5a5a62"))
+        p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(2.0, bar.width() * frac), 6), 3, 3)
+        x = bar.left() + bar.width() * tick
+        p.setBrush(QColor(C["text"]))
+        p.drawRect(QRectF(x - 0.75, bar.top() - 3, 1.5, 12))
+        p.restore()
+
+
+class Meter(QWidget):
+    """Mark presence against its threshold."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(14)
+        self.value = 0.0
+
+    def set_value(self, v: float) -> None:
+        self.value = v
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        top = max(15.0, self.value * 1.15)
+        r = QRectF(0, 4, self.width(), 6)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(C["raised"]))
+        p.drawRoundedRect(r, 3, 3)
+        found = self.value >= PRESENCE_FOUND
+        p.setBrush(QColor(C["accent"] if found else "#5a5a62"))
+        p.drawRoundedRect(QRectF(0, 4, max(2.0, r.width() * max(0.0, self.value) / top), 6), 3, 3)
+        x = r.width() * PRESENCE_FOUND / top
+        p.setBrush(QColor(C["text"]))
+        p.drawRect(QRectF(x - 0.75, 0, 1.5, 14))
+
+
+
+DETAIL_ROWS = ("Mark presence", "Hidden bits read", "Lined up")     # shown with Details open
+DETAIL_COLUMNS = (3, 4)                             # z, bits agree
+
+
+def dot(colour: str, filled: bool, px: int = 16) -> QPixmap:
+    pm = QPixmap(px * 2, px * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QColor(colour))
+    p.setBrush(QColor(colour) if filled else Qt.BrushStyle.NoBrush)
+    r = px * 0.28
+    p.drawEllipse(QRectF(px / 2 - r, px / 2 - r, 2 * r, 2 * r))
+    p.end()
+    return pm
+
+
+class StepsView(QWidget):
+    """The search while it runs: each step done, under way (saying what it is doing), or to come."""
+
+    def __init__(self):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 24, 4, 0)
+        lay.setSpacing(12)
+        lay.addWidget(label("Searching every job on this computer", name="Headline"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(10)
+        grid.setColumnMinimumWidth(1, 110)
+        grid.setColumnStretch(2, 1)
+        self.rows = []
+        for i, (stage, title) in enumerate(SEARCH_STEPS):
+            ic, name, detail = QLabel(), label(title, "value"), label("", "hint", wrap=True)
+            ic.setFixedSize(16, 16)
+            grid.addWidget(ic, i, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(name, i, 1, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(detail, i, 2)
+            self.rows.append((stage, ic, name, detail))
+        lay.addLayout(grid)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        lay.addWidget(self.bar)
+        lay.addWidget(label("An exact copy is found by the file's fingerprint in seconds. Otherwise its motion and "
+                            "picture are matched to a film, then the hidden mark is read, one job at a time. You can keep working "
+                            "on the other pages.", "hint", wrap=True))
+        self.check = theme.icon("check", C["green"]).pixmap(16, 16)
+        self.now, self.todo = dot(C["accent"], True), dot(C["faint"], False)
+
+    def show_run(self, run: Run) -> None:
+        stages = [s for s, *_ in self.rows]
+        at = stages.index(run.stage) if run.stage in stages else 0
+        for i, (stage, ic, name, detail) in enumerate(self.rows):
+            ic.setPixmap(self.check if i < at else self.now if i == at else self.todo)
+            name.setStyleSheet(f"color: {C['text'] if i <= at else C['faint']};")
+            detail.setText(run.message if i == at else "done" if i < at else "")
+        self.bar.setValue(round(run.done * 1000))
+
+
+class AnswerCard(QFrame):
+    """The answer, readable in one second: who (or why nobody), which copy, how sure, how it was
+    found, which jobs were searched; Show Evidence opens the pictures under it, and the card then
+    shrinks to one line (badge, who, how sure) so the pictures and the standings fit the window."""
+
+    evidence_toggled = Signal(bool)
+    FULL, BRIEF = (22, 18, 22, 16), (16, 8, 16, 8)        # margins, open and shrunk
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("ResultCard")
+        self.lay = lay = QVBoxLayout(self)
+        lay.setContentsMargins(*self.FULL)
+        lay.setSpacing(6)
+        self.badge = QLabel()
+        self.badge.setObjectName("Badge")
+        self.brief = ElidedLabel("", "value")         # the answer in one line, while the evidence is open
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        top.addWidget(self.badge)
+        top.addWidget(self.brief, 1)
+        top.addStretch(0)
+        lay.addLayout(top)
+        self.body = QWidget()
+        self.body.setObjectName("CardBody")
+        self.body.setStyleSheet("#CardBody { background: transparent; }")     # the card's own colour shows
+        bl = QVBoxLayout(self.body)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(6)
+        lay.addWidget(self.body)
+        self.head = label("", name="AnswerHead", wrap=True)
+        self.head.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        bl.addWidget(self.head)
+        self.line = label("", name="Explanation", wrap=True)
+        self.line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        bl.addWidget(self.line)
+        bl.addSpacing(8)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(7)
+        grid.setColumnMinimumWidth(0, 86)
+        grid.setColumnStretch(1, 1)
+        self.sure, self.how = label("", name="AnswerSure", wrap=True), label("", "value", wrap=True)
+        for i, (k, v) in enumerate((("HOW SURE", self.sure), ("HOW FOUND", self.how))):
+            grid.addWidget(label(k, name="PanelTitle"), i, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(v, i, 1)
+        self.searched = QVBoxLayout()
+        self.searched.setSpacing(2)
+        grid.addWidget(label("SEARCHED", name="PanelTitle"), 2, 0, Qt.AlignmentFlag.AlignTop)
+        grid.addLayout(self.searched, 2, 1)
+        bl.addLayout(grid)
+        self.phone = label(PHONE_NOTE, "hint", wrap=True)
+        bl.addWidget(self.phone)
+        self.evidence_btn = QPushButton("Show Evidence")
+        self.evidence_btn.setCheckable(True)
+        self.evidence_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.evidence_btn.setToolTip("The two files side by side, the hidden mark, the evidence along the film and "
+                                     "every recipient against the bar for naming")
+        self.evidence_btn.toggled.connect(self._toggled)
+        self.relink_btn = button("Relink Original…", None, "link")
+        top.addWidget(self.relink_btn)
+        top.addWidget(self.evidence_btn)
+        self._toggled(False)
+
+    def _toggled(self, on: bool) -> None:
+        self.evidence_btn.setText("Hide Evidence" if on else "Show Evidence")
+        self.evidence_btn.setIcon(theme.icon("chevron-down" if on else "chevron-right", C["text"], C["text"]))
+        self.body.setVisible(not on)
+        self.brief.setVisible(on)
+        self.lay.setContentsMargins(*(self.BRIEF if on else self.FULL))
+        self.evidence_toggled.emit(on)
+
+    def show_answer(self, o: SearchOutcome, w: Words, relink: str | None) -> None:
+        col = TONE[w.tone.value]
+        q = QColor(col)
+        self.badge.setText(w.badge)
+        self.badge.setStyleSheet(f"color: {col}; background: rgba({q.red()},{q.green()},{q.blue()},38);"
+                                 f"border: 1px solid rgba({q.red()},{q.green()},{q.blue()},110);")
+        self.head.setText(w.headline)
+        self.head.setStyleSheet(f"color: {col if o.answer in (Answer.EXACT, Answer.MATCH) else C['text']};")
+        self.brief.setText(f"{w.headline}   ·   {w.sure}" if w.sure else w.headline)
+        self.brief.setToolTip(w.line)
+        self.line.setText(breaks_at_separators(w.line))
+        self.sure.setText(breaks_at_separators(w.sure))
+        self.how.setText(breaks_at_separators(w.how))
+        while self.searched.count():
+            item = self.searched.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        n = len(o.tried)
+        self.searched.addWidget(label(f"{n} {'job' if n == 1 else 'jobs'} on this computer", "value"))
+        for t in o.tried:
+            row = label(f"{t.job}   ·   {tried_text(t)}", "hint")
+            if t.manifest == o.manifest:
+                row.setStyleSheet(f"color: {C['text']};")
+            self.searched.addWidget(row)
+        self.phone.setVisible(w.phone)
+        self.evidence_btn.setChecked(False)
+        self.evidence_btn.setVisible(o.trace is not None)
+        self.relink_btn.setVisible(relink is not None)
+        self.relink_btn.setToolTip(f"Find the original film of job {relink}" if relink else "")
+
+
+class FactsBox(QFrame):
+    """The check's own facts: error chance and its record; under Details, how clearly the mark is
+    there and what was read."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("EvidenceBox")
+        g = QGridLayout(self)
+        g.setContentsMargins(12, 8, 12, 10)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(6)
+        g.setColumnMinimumWidth(0, 104)
+        g.setColumnStretch(1, 1)
+        g.addWidget(label("FACTS", name="PanelTitle"), 0, 0, 1, 2)
+        self.vals: dict[str, QLabel] = {}
+        for i, k in enumerate(("Error chance", "File", "Mark presence", "Hidden bits read", "Lined up",
+                               "Check recorded"), 1):
+            kl = label(k, "key")
+            g.addWidget(kl, i, 0, Qt.AlignmentFlag.AlignTop)
+            if k == "Mark presence":
+                row = QVBoxLayout()
+                row.setSpacing(3)
+                self.meter = Meter()
+                v = label("", "value")
+                row.addWidget(v)
+                row.addWidget(self.meter)
+                g.addLayout(row, i, 1)
+            else:
+                v = label("", "value", wrap=True)
+                g.addWidget(v, i, 1)
+            self.vals[k] = v
+            self.vals[k + ":key"] = kl
+        g.setRowStretch(7, 1)
+        self._rows: dict[str, str | None] = {}
+        self.details = False
+
+    def set_details(self, on: bool) -> None:
+        self.details = on
+        self._show_rows()
+
+    def _show_rows(self) -> None:
+        for k, v in self._rows.items():
+            shown = v is not None and (self.details or k not in DETAIL_ROWS)
+            self.vals[k].setVisible(shown)
+            self.vals[k + ":key"].setVisible(shown)
+            if k == "Mark presence":
+                self.meter.setVisible(shown)
+            if v is not None:
+                self.vals[k].setText(v)
+
+    def show_outcome(self, o: TraceOutcome, log_name: str) -> None:
+        exact = o.verdict is Verdict.EXACT
+        rows = {
+            "Error chance": (f"Set to {engine.epsilon_words(o.epsilon)} for this file{shared_text(o.tests)}: someone is "
+                             "named only if a person who never had their copy would score as high at most this often. "
+                             "How sure gives this answer's own figure."
+                             if o.verdict is Verdict.MATCH else None),
+            "File": "SHA-256 identical to the issued copy" if exact else None,
+            "Mark presence": None if exact else f"{o.presence:.1f}   (found above {PRESENCE_FOUND:.0f})",
+            "Hidden bits read": None if exact else f"{o.usable_bits:,} of {o.total_bits:,}",
+            "Lined up": None if exact else f"{o.mapped_frames:,} frames, at {o.speed:.3f}× speed",
+            "Check recorded": (f"No. {o.checks_recorded} in this job's log" if o.checks_recorded else
+                               "Not recorded: see the message above the answer") +
+                              (f". {earlier_text(o)}" if earlier_text(o) else ""),
+        }
+        self.meter.set_value(o.presence)
+        self.vals["Check recorded"].setToolTip(log_name)
+        self._rows = rows
+        self._show_rows()
+
+
+def well(title: QWidget, body: QWidget, extra: QWidget | None = None) -> QFrame:
+    """A dark well with a title row, as each part of the result sits in."""
+    f = QFrame()
+    f.setObjectName("EvidenceBox")
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(0, 8, 0, 8)
+    lay.setSpacing(6)
+    head = QHBoxLayout()
+    head.setContentsMargins(12, 0, 10, 0)
+    head.addWidget(title, 1)
+    if extra is not None:
+        head.addWidget(extra)
+    lay.addLayout(head)
+    lay.addWidget(body)
+    return f
+
+
+
+
+class TracePage(QWidget):
+    entry_changed = Signal(object)          # LibraryEntry added or relinked
+    busy_changed = Signal(bool)
+
+    def __init__(self, store: Store, library: Library):
+        super().__init__()
+        self.store = store
+        self.library = library
+        self.suspect: ClipFacts | None = None
+        self.first: Path | None = None      # a job to try first (Jobs page, Trace a File)
+        self._started: tuple[SearchRequest, ClipFacts] | None = None
+        self._evidence_for: SearchOutcome | None = None
+        self.driver = RunDriver(self)
+        self.driver.changed.connect(self._on_run)
+        self._build()
+        self.set_library(library)
+        self._show_state()
+
+    # ---------- layout ----------
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.drop = DropZone("Drop a video to trace", "selamark searches every job on this computer; "
+                             "or click to browse", "search-file")
+        self.drop.dropped.connect(self.load_suspect)
+        self.drop.browse.connect(self.browse_suspect)
+        self.suspect_facts = FactsGrid(["File", "Picture", "Duration", "Size"], paths=("File",))
+        self.suspect_msg = InlineMessage()
+        self.jobs_note = label("", "hint", wrap=True)
+        self.first_row = QWidget()
+        fr = QHBoxLayout(self.first_row)
+        fr.setContentsMargins(0, 0, 0, 0)
+        fr.setSpacing(4)
+        self.first_label = ElidedLabel("", "hint")
+        fr.addWidget(self.first_label, 1)
+        fr.addWidget(tool_button("", "close", "Search every job in the usual order", "flat",
+                                 lambda: self.select_job(None)))
+        s_body = QWidget()
+        sb = QVBoxLayout(s_body)
+        sb.setContentsMargins(10, 10, 10, 8)
+        sb.setSpacing(8)
+        sb.addWidget(self.drop)
+        sb.addWidget(self.suspect_msg)
+        sb.addWidget(self.suspect_facts)
+        sb.addWidget(self.jobs_note)
+        sb.addWidget(self.first_row)
+        self.suspect_facts.set({})
+        suspect_panel = Panel("Suspect File", s_body)
+
+        self.epsilon = eat_wheel(QComboBox())
+        for e in EPSILONS:
+            self.epsilon.addItem(engine.epsilon_words(e), e)
+        self.epsilon.setCurrentIndex(EPSILONS.index(1e-6))
+        self.fps = eat_wheel(QSpinBox())
+        self.fps.setRange(2, 24)
+        self.fps.setValue(6)
+        self.fps.setToolTip("Frames read per second of the mark. More is slower and a little stronger.")
+        self.force = QCheckBox("Use originals that differ")
+        self.force.setToolTip("Read the mark even when a job's original is not the very file its copies were made "
+                              "from (a re-saved original).")
+        self.settings_body = form([
+            ("Error chance", self.epsilon),
+            label("The most it may be that anyone named did not leak, for this file. 1 in a million is the "
+                  "standard; lower is stricter. It is shared over every job the file could be.", "hint", wrap=True),
+            ("Frames read", self.fps), self.force,
+            label("Only for an original re-saved since its copies were made; the evidence may be weaker.",
+                  "hint", wrap=True)], label_w=84)
+        self.advanced = Section("Advanced", self.settings_body, False)
+
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        ll.addWidget(suspect_panel, 0)
+        ll.addWidget(self.advanced, 0)
+        ll.addStretch(1)
+        left.setMinimumWidth(280)
+
+        # centre
+        self.empty = EmptyState("page-trace", "Find whose copy a file is",
+                                "Drop the file on the left. selamark checks it against every job on this\n"
+                                "computer: an exact copy first, then the same film, then the hidden mark.")
+        self.steps = StepsView()
+        self.card = AnswerCard()
+        self.card.evidence_toggled.connect(self._evidence_toggled)
+        self.card.relink_btn.clicked.connect(lambda: self.relink())
+        self.result_msg = InlineMessage()
+        self.pair = PairViewer()
+        self.pair.setMinimumHeight(230)
+        self.timeline = EvidenceTimeline()
+        self.timeline_title = label("", name="PanelTitle")
+        self.coverage = label("", "hint")
+        tl_body = QWidget()
+        tb = QVBoxLayout(tl_body)
+        tb.setContentsMargins(0, 0, 0, 0)
+        tb.setSpacing(4)
+        tb.addWidget(self.timeline)
+        tb.addWidget(self.coverage)
+        self.coverage.setContentsMargins(12, 0, 12, 0)
+        self.legend = Legend()
+        self.timeline_box = well(self.timeline_title, tl_body, self.legend)
+        self.chart = StandingsChart()
+        self.chart.picked.connect(self._show_recipient)
+        self.facts = FactsBox()
+        self.pair.moved.connect(lambda m: self.timeline.set_playhead(m.original))
+        self.timeline.seeked.connect(self.pair.show_original)
+        self._shown_id: str | None = None
+        self.scores = ScoresModel()
+        self.table = QTableView()
+        self.table.setModel(self.scores)
+        self.table.setItemDelegateForColumn(2, EvidenceDelegate(self.table))
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(26)
+        h = table_header(self.table)
+        for col, w in ((0, 52), (2, 200), (3, 60), (4, 90), (5, 140), (6, 100)):
+            h.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.table.setColumnWidth(col, w)
+        h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.ranked_title = label("EVERY RECIPIENT AGAINST THE BAR FOR NAMING", name="PanelTitle")
+        self.details = QToolButton()
+        self.details.setProperty("kind", "flat")
+        self.details.setText("Details")
+        self.details.setCheckable(True)
+        self.details.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.details.setIconSize(QSize(12, 12))
+        self.details.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.details.setToolTip("The detector's own numbers: z score, share of hidden bits that agree, mark "
+                                "presence, bits read and how the file lined up")
+        self.details.toggled.connect(self._show_details)
+        chart_body = QWidget()
+        cbl = QVBoxLayout(chart_body)
+        cbl.setContentsMargins(4, 0, 10, 0)
+        cbl.setSpacing(8)
+        cbl.addWidget(self.chart)
+        cbl.addWidget(self.table)
+        ranked_row = QWidget()
+        rr = QHBoxLayout(ranked_row)
+        rr.setContentsMargins(0, 0, 0, 0)
+        rr.setSpacing(10)
+        rr.addWidget(well(self.ranked_title, chart_body, self.details), 3)
+        rr.addWidget(self.facts, 2)
+        self.evidence = QWidget()
+        evl = QVBoxLayout(self.evidence)
+        evl.setContentsMargins(0, 0, 0, 0)
+        evl.setSpacing(10)
+        evl.addWidget(self.pair, 1)
+        evl.addWidget(self.timeline_box)
+        evl.addWidget(ranked_row)
+        self._show_details(False)
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("LogView")
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(400)
+        self.log.setFixedHeight(120)
+        self.log_section = Section("Engine log", self.log, False)
+
+        content = QWidget()
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(12, 12, 12, 12)
+        cl.setSpacing(10)
+        cl.addWidget(self.empty, 1)
+        cl.addWidget(self.steps)
+        cl.addWidget(self.result_msg)
+        cl.addWidget(self.card)
+        cl.addWidget(self.evidence, 1)
+        cl.addStretch(0)
+        centre_body = QWidget()
+        cb = QVBoxLayout(centre_body)
+        cb.setContentsMargins(0, 0, 0, 0)
+        cb.setSpacing(0)
+        self.scroll = scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(content)
+        cb.addWidget(scroll, 1)
+        cb.addWidget(self.log_section)
+        centre = Panel("Result", centre_body)
+
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(left)
+        self.split.addWidget(centre)
+        self.split.setStretchFactor(1, 1)
+        self.split.setSizes([320, 1280])
+        root.addWidget(self.split, 1)
+
+        self.trace_btn = button("Trace", "primary", "page-trace", self.trace, C["on_accent"])
+        self.trace_btn.setToolTip(f"Search every job for the suspect file again ({shortcut('Ctrl+T')})")
+        self.cancel_btn = button("Cancel", "danger", None, self.cancel)
+        self.pdf_btn = button("Export PDF Report", None, "pdf", self.export_pdf)
+        self.bar = ActionBar(self.trace_btn, self.cancel_btn, [self.pdf_btn])
+        root.addWidget(self.bar)
+
+    # ---------- jobs ----------
+
+    def jobs(self):
+        return known_jobs(self.library, self.store.prefs().keys_dir)
+
+    def set_library(self, lib: Library) -> None:
+        self.library = lib
+        self.refresh()
+
+    def select_job(self, manifest: Path | None) -> None:
+        """Try this job first (the Jobs page's Trace a File); every other job is still searched."""
+        self.first = manifest
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Re-read what may have changed on disk: the jobs this computer knows."""
+        n = len(self.jobs())
+        self.jobs_note.setText(f"Searches the {n} {'job' if n == 1 else 'jobs'} on this computer." if n else
+                               "No jobs on this computer yet: make copies on the Mark page first, or add a job's "
+                               "manifest on the Jobs page.")
+        name = self._job_name(self.first) if self.first else ""
+        self.first_label.setText(f"Starting with job {name}" if name else "")
+        self.first_row.setVisible(bool(name))
+
+    def _job_name(self, manifest: Path) -> str:
+        e = self.library.find(manifest)
+        if e:
+            return e.job
+        return manifest.name.replace(".manifest.json", "") if manifest.exists() else ""
+
+    def _entry(self, manifest: Path) -> LibraryEntry | None:
+        try:
+            return self.library.find(manifest) or engine.entry_from_manifest(manifest, None)
+        except Exception:      # noqa: BLE001 - the key file went away since the search
+            return None
+
+    def relink(self, path: Path | None = None, manifest: Path | None = None) -> None:
+        """Find a job's original film, then search again. The job is the one the answer needs; every
+        other job made from the same film whose original could not be used follows it."""
+        manifest = manifest or self._needs_original()
+        entry = self._entry(manifest) if manifest else None
+        if entry is None:
+            return
+        if path is None:
+            got, _ = QFileDialog.getOpenFileName(self, f"Find the original film of {entry.job}",
+                                                 self.store.last_folder("original"), VIDEO_FILTER)
+            if not got:
+                return
+            path = Path(got)
+        self.store.save_last_folder("original", path)
+        tried = self.outcome.tried if self.outcome is not None else ()
+        for e in relink_plan(self.library, self.jobs(), tried, manifest, path):
+            self.entry_changed.emit(e)
+        self.result_msg.clear()
+        self.trace()
+
+    def _needs_original(self) -> Path | None:
+        """The job whose original the last answer needs, if any."""
+        o = self.outcome
+        if o is None:
+            return None
+        if o.answer is Answer.NEEDS_ORIGINAL:
+            return o.manifest
+        if o.answer in (Answer.NOT_OURS, Answer.UNMARKED, Answer.OTHER_FILM, Answer.DAMAGED, Answer.INCOMPLETE):
+            return next((t.manifest for t in o.tried if original_gap(t)), None)
+        return None
+
+    # ---------- the suspect ----------
+
+    def browse_suspect(self) -> None:
+        got, _ = QFileDialog.getOpenFileName(self, "Open the suspect file", self.store.last_folder("suspect"),
+                                             VIDEO_FILTER)
+        if got:
+            self.load_suspect(Path(got))
+
+    def load_suspect(self, path: Path) -> bool:
+        """Show the file and search for it at once."""
+        if self.driver.busy:
+            return False
+        self.suspect_msg.clear()
+        try:
+            f = engine.clip_facts(path)
+        except Exception as e:      # noqa: BLE001
+            self.suspect_msg.show_message(engine.explain(e).message)
+            return False
+        self.store.save_last_folder("suspect", path)
+        self.suspect = f
+        self.suspect_facts.set({"File": f.path.name, "Picture": f"{f.width} × {f.height}",
+                                "Duration": clock_text(f.duration), "Size": size_text(f.size_bytes)})
+        self.drop.set_text(f.path.name, "Drop another file to trace it instead")
+        self.driver.edited()
+        self.trace()
+        self._show_state()
+        return True
+
+    # ---------- the search ----------
+
+    def trace(self) -> bool:
+        if self.driver.busy:
+            return False
+        self.result_msg.clear()
+        if self.suspect is None:
+            self.result_msg.show_message("Choose the suspect file first: drop it on the left or click to browse.")
+            return False
+        jobs = self.jobs()
+        if not jobs:
+            self.result_msg.show_message("There are no jobs on this computer to search yet. Make copies on the Mark "
+                                         "page first, or add a job's manifest on the Jobs page.", "info")
+            return False
+        request = SearchRequest(self.suspect.path, jobs, self.store.data_dir / "cache", self.first,
+                                float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
+        self._started = (request, self.suspect)
+        self.log.clear()
+        self.driver.start(EngineProcess(run_search, request))
+        return True
+
+    def cancel(self) -> None:
+        self.driver.cancel()
+
+    @property
+    def outcome(self) -> SearchOutcome | None:
+        return self.driver.run.outcome
+
+    @property
+    def result(self) -> report.Report | None:
+        """The finished search, with the job it answers from and the suspect it was made for."""
+        run = self.driver.run
+        if run.phase is not Phase.DONE:
+            return None
+        o = run.outcome
+        return report.Report(o, self._entry(o.manifest) if o.manifest else None, self._started[1])
+
+    def _on_run(self, run: Run, ev) -> None:
+        if isinstance(ev, Logged):
+            self.log.appendPlainText(ev.text)
+        elif isinstance(ev, Finished):
+            self._show_answer(ev.outcome)
+        elif isinstance(ev, Failed):
+            self.result_msg.show_message(ev.problem.message)
+        elif isinstance(ev, CancelledEv):
+            self.result_msg.show_message("Trace cancelled.", "info")
+        self._show_state()
+        self.busy_changed.emit(run.busy)
+
+    def _show_answer(self, o: SearchOutcome) -> None:
+        job = self._entry(o.manifest) if o.manifest else None
+        relink = self._needs_original()
+        self.card.show_answer(o, words(o, job, copy_files(o)), self._job_name(relink) if relink else None)
+        self.pair.reveal_btn.setChecked(False)
+        if o.warnings:
+            self.result_msg.show_message(" ".join(o.warnings), "warning")
+        if o.trace is not None:
+            self.facts.show_outcome(o.trace, checks_log(o.manifest).name)
+            self.scores.set_outcome(o.trace)
+
+    def _evidence_toggled(self, on: bool) -> None:
+        if on:
+            self._prepare_evidence()
+        self._show_state()
+
+    def _prepare_evidence(self) -> bool:
+        """The pictures of the answering job's check: frames, timeline and chart, made once."""
+        o = self.outcome
+        if o is None or o.trace is None or o.trace.evidence is None:
+            return False
+        if self._evidence_for is o:
+            return True
+        self._evidence_for = o
+        t, ev = o.trace, o.trace.evidence
+        entry = self._entry(o.manifest)
+        suspect = self._started[1]
+        original = entry.original_path if entry else engine.manifest_original(o.manifest)
+        size, pre = engine.manifest_picture(o.manifest)
+        self.pair.set_trace(TraceSource(o.manifest, suspect.path, original, Fraction(ev.fps), suspect.fps,
+                                        (suspect.width, suspect.height), size, pre),
+                            ev, t.speed, (suspect.path.name, original.name))
+        first = t.rows[0].id if t.rows and t.rows[0].id in ev.agreement else None
+        self.chart.set_rows(standings(t, entry.recipients if entry else ()), None if ev.exact else odds_bar(t),
+                            set(ev.agreement), first)
+        self.ranked_title.setText("WHICH ISSUED COPY THIS FILE IS" if ev.exact else
+                                  "EVERY RECIPIENT AGAINST THE BAR FOR NAMING")
+        self.legend.setVisible(not ev.exact)
+        self._show_recipient(first)
+        return True
+
+    def _show_recipient(self, rid: str | None) -> None:
+        """The timeline shows how each block of the film agrees with this recipient (the strongest at first)."""
+        t = self.outcome.trace
+        ev = t.evidence
+        self._shown_id = rid
+        who = next((r.name for r in t.rows if r.id == rid), t.accused[0] if t.accused else "")
+        data = TimelineData(ev, float(Fraction(ev.fps)), ev.agreement.get(rid) if rid else None, who,
+                            self._started[1].path.name)
+        self.timeline.set_data(data)
+        self.timeline.set_playhead(self.pair.moment.original)
+        self.timeline_title.setText("EVIDENCE ALONG THE FILM" + (f"  ·  AGREEMENT WITH {who.upper()}"
+                                                                 if rid and not ev.exact else ""))
+        self.coverage.setText(coverage_words(ev) + ("" if ev.exact else f" {block_words(data)}"))
+
+    def _show_state(self) -> None:
+        run = self.driver.run
+        busy = run.busy
+        done = run.phase is Phase.DONE and run.outcome is not None
+        self.empty.setVisible(not busy and not done)
+        self.steps.setVisible(busy)
+        self.card.setVisible(done)
+        shown = done and self.card.evidence_btn.isChecked() and self._evidence_for is run.outcome
+        self.evidence.setVisible(shown)
+        if not done and self._evidence_for is not None:
+            self.pair.set_trace(None, None, 1.0, ("", ""))
+            self.timeline.set_data(None)
+            self._evidence_for = None
+        if shown:
+            self.table.setFixedHeight(28 + 26 * min(12, len(self.scores.rows)) + 2)
+        self.trace_btn.setEnabled(not busy)
+        self.cancel_btn.setEnabled(run.phase is Phase.RUNNING)
+        self.pdf_btn.setEnabled(done)
+        for w in (self.drop, self.settings_body):
+            w.setEnabled(not busy)
+        if run.phase is Phase.RUNNING:
+            self.steps.show_run(run)
+            self.bar.show_progress(run.done, f"{run.message or 'Starting the engine'}   ·   {run.done:.0%}",
+                                   duration_text(run.seconds_left(time.monotonic())))
+        elif run.phase is Phase.CANCELLING:
+            self.steps.show_run(run)
+            self.bar.show_progress(run.done, "Cancelling…")
+        elif done:
+            self.bar.show_progress(1, "Trace finished", "", "done")
+        elif run.phase is Phase.FAILED:
+            self.bar.show_progress(run.done, "Trace stopped: see the message", "", "failed")
+        elif run.phase is Phase.CANCELLED:
+            self.bar.show_progress(0, "Cancelled")
+        elif self.suspect:
+            self.bar.show_progress(0, f"Ready to trace {self.suspect.path.name}")
+        else:
+            self.bar.show_progress(0, "Drop a suspect file to trace it")
+
+    def _show_details(self, on: bool) -> None:
+        self.details.setIcon(theme.icon("chevron-down" if on else "chevron-right", C["dim"], C["text"]))
+        for col in DETAIL_COLUMNS:
+            self.table.setColumnHidden(col, not on)
+        self.table.setVisible(on)
+        self.facts.set_details(on)
+
+    def tick(self) -> None:
+        if self.driver.run.phase is Phase.RUNNING:
+            self._show_state()
+
+    def export_pdf(self, path: Path | None = None) -> Path | None:
+        r = self.result
+        if r is None:
+            return None
+        interactive = path is None
+        try:
+            if interactive:             # no save dialog: it can fail to appear; write, then open it
+                folder = path = reports_folder(self.store)
+                folder.mkdir(parents=True, exist_ok=True)
+                stem = f"{r.job.job if r.job else 'search'}_trace_{r.suspect.path.stem}"
+                path, n = folder / f"{stem}.pdf", 2
+                while path.exists():
+                    path, n = folder / f"{stem}_{n}.pdf", n + 1
+            report.write_pdf(path, replace(r, pictures=self._pictures() if self._prepare_evidence() else None))
+        except OSError as e:
+            self.result_msg.show_message(f"Could not write the report to {path}: {e.strerror or e}. Choose a "
+                                         "folder you can write to, such as Documents, and export again.")
+            return None
+        self.store.save_last_folder("report", path)
+        self.result_msg.show_message(f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path)))
+        if interactive:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        return path
+
+    def _pictures(self) -> report.Pictures:
+        """The check on paper: the frames in view with the mark (none for an exact copy, which rests on
+        its SHA-256 alone), the timeline and the chart."""
+        exact = self.outcome.trace.verdict is Verdict.EXACT
+        shown = self.pair.snapshot(mark=not exact)
+        d = self.timeline.data
+        rows, bar, at = self.chart.standings, self.chart.bar, self.pair.moment.original
+        timeline = picture(report.PAGE_W, TimelineLayout.height(d) + 4, lambda p, rect: paint_timeline(
+            p, rect, d, PRINT, at)) if d else None
+        chart = picture(report.PAGE_W, StandingsLayout.height(len(rows)), lambda p, rect: paint_standings(
+            p, rect, rows, bar, PRINT, self._shown_id)) if rows else None
+        return report.Pictures(shown.suspect if shown else None, shown.original if shown else None,
+                               self.pair.left_tc.text(), self.pair.right_tc.text(),
+                               reveal_picture(shown, self.pair.right.aspect) if shown and not exact else None,
+                               timeline, chart, d.who if d and d.track is not None else "")
+
+    def shutdown(self) -> None:
+        self.pair.shutdown()
+
+    def save_layout(self) -> None:
+        self.store.save_layout("trace/split2", self.split.saveState())
+
+    def restore_layout(self) -> None:
+        st = self.store.layout("trace/split2")
+        if st is not None:
+            self.split.restoreState(st)
+
+
+def block_words(d: TimelineData) -> str:
+    """How long one block of the evidence lane is, in words."""
+    L = TimelineLayout(d, QRectF(0, 0, 400, 10))
+    s = round(L.per * d.ev.seg_frames / d.fps)
+    return f"Each block is {s // 60} min." if s >= 60 and s % 60 == 0 else f"Each block is {s} s."
+
+
+def reports_folder(store: Store) -> Path:
+    """Where Export PDF Report writes: the last folder used, else Documents/selamark Reports."""
+    last = store.settings.value("folders/report")
+    if last and Path(str(last)).is_dir():
+        return Path(str(last))
+    docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
+    return Path(docs) / "selamark Reports"

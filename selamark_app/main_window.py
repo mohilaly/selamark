@@ -1,0 +1,413 @@
+"""The main window: menu bar, the three pages, the page bar, and what ties them together."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtWidgets import QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+
+from sela_mark.video import available_encoders
+
+from . import engine, runner, theme, update
+from .jobs_page import JobsPage
+from .mark_page import MarkPage
+from .model import Library, LibraryEntry, Preferences, unproven_words
+from .prefs import PrefsDialog
+from .runner import interrupted_renders, owned
+from .store import Store
+from .theme import C
+from .trace_page import TracePage
+from .widgets import PageBar, Sheet, reveal, shortcut, tool_button
+
+MARK, TRACE, JOBS = range(3)
+
+
+def _alive(w: QWidget) -> bool:
+    """A sheet closes itself (and is deleted) when a button is pressed: a late signal must not touch it."""
+    from shiboken6 import isValid
+    return isValid(w) and w.isVisible()
+
+
+class _Encoders(QObject):
+    found = Signal(list)
+
+    def start(self) -> None:
+        threading.Thread(target=lambda: self.found.emit(available_encoders() or ["x264"]), daemon=True,
+                         name="selamark-encoders").start()
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, store: Store | None = None, detect_encoders: bool = True):
+        super().__init__()
+        self.store = store or Store.default()
+        runner.LOG_DIR = self.store.data_dir / "logs"      # an engine that dies leaves its last words here
+        self.prefs: Preferences = self.store.prefs()
+        self.library: Library = self.store.library()
+        self.encoders: list[str] = [self.prefs.encoder]
+        self._stopping: Sheet | None = None
+        self.update_url = update.LATEST_URL     # tests point it at a local server
+        self._checker: update.Checker | None = None
+        self._check_manual = False                  # the running check was asked for: show its answer
+        self._check_busy: Sheet | None = None
+        self.setWindowTitle("selamark")
+        self.setWindowIcon(theme.app_icon())
+        self.setMinimumSize(1100, 700)
+
+        self.mark = MarkPage(self.store, self.prefs)
+        self.trace = TracePage(self.store, self.library)
+        self.jobs = JobsPage(self.store, self.library)
+        self.mark.job_made.connect(self._job_made)
+        self.trace.entry_changed.connect(lambda e: self.set_library(self.library.put(e)))
+        self.jobs.library_changed.connect(self.set_library)
+        self.jobs.trace_requested.connect(self.trace_job)
+
+        self.stack = QStackedWidget()
+        for p in (self.mark, self.trace, self.jobs):
+            self.stack.addWidget(p)
+        gear = tool_button("", "gear", f"Preferences ({shortcut('Ctrl+,')})", "flat", self.open_prefs)
+        gear.setIcon(theme.icon("gear", C["dim"], C["text"], px=18))
+        self.page_bar = PageBar([("Mark", "page-mark"), ("Trace", "page-trace"), ("Jobs", "page-jobs")], [gear])
+        self.page_bar.page_changed.connect(self.show_page)
+        central = QWidget()
+        lay = QVBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.stack, 1)
+        lay.addWidget(self.page_bar)
+        self.setCentralWidget(central)
+
+        self._menus()
+        self.tick = QTimer(self)
+        self.tick.setInterval(500)
+        self.tick.timeout.connect(lambda: (self.mark.tick(), self.trace.tick()))
+        self.tick.start()
+        self._restore()
+        self.show_page(MARK)
+        if detect_encoders:
+            self._enc = _Encoders(self)
+            self._enc.found.connect(self._encoders_found)
+            self._enc.start()
+        self._name_leftovers()
+
+    # ---------- menus and shortcuts ----------
+
+    def _act(self, menu, text: str, slot, shortcut=None, page: int | tuple[int, ...] | None = None) -> QAction:
+        a = QAction(text, self)
+        if shortcut is not None:
+            a.setShortcut(QKeySequence(shortcut))
+            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(slot)
+        menu.addAction(a)
+        if page is not None:
+            self._page_actions[a] = frozenset((page,) if isinstance(page, int) else page)
+        return a
+
+    def _menus(self) -> None:
+        self._page_actions: dict[QAction, frozenset[int]] = {}
+        mb = self.menuBar()
+        f = mb.addMenu("&File")
+        self._act(f, "Open Source…", self._open_source, QKeySequence.StandardKey.Open)
+        self._act(f, "Open Suspect File…", self._open_suspect, "Ctrl+Shift+O")
+        self._act(f, "Import Recipients…", lambda: self.mark.import_names(), "Ctrl+I", MARK)
+        self._act(f, "Add Job from Manifest…", lambda: (self.show_page(JOBS), self.jobs.add_manifest()))
+        f.addSeparator()
+        self._act(f, "Export Trace Report…", lambda: self.trace.export_pdf(), "Ctrl+E", TRACE)
+        f.addSeparator()
+        q = self._act(f, "Quit", self.close, QKeySequence.StandardKey.Quit)
+        q.setMenuRole(QAction.MenuRole.QuitRole)
+
+        e = mb.addMenu("&Edit")
+        self._act(e, "Paste Recipients", self.mark.paste_names, QKeySequence.StandardKey.Paste, MARK)
+        self._act(e, "Remove Selected Recipients", self.mark.remove_selected, None, MARK)
+        e.addSeparator()
+        p = self._act(e, "Preferences…", self.open_prefs, "Ctrl+,")
+        p.setMenuRole(QAction.MenuRole.PreferencesRole)
+
+        pb = mb.addMenu("&Playback")
+        v = self.mark.viewer
+        for text, slot, key in (("Play / Pause", v.toggle, "Space"), ("Play Backward", lambda: v.shuttle(-1), "J"),
+                                ("Stop", lambda: v.shuttle(0), "K"), ("Play Forward", lambda: v.shuttle(1), "L")):
+            self._act(pb, text, slot, key, MARK)
+        for text, n, key in (("Previous Frame", -1, "Left"), ("Next Frame", 1, "Right")):
+            self._act(pb, text, lambda _=False, n=n: self._step(n), key, (MARK, TRACE))
+        self._act(pb, "Go to Start", v.go_start, "Home", MARK)
+        self._act(pb, "Go to End", v.go_end, "End", MARK)
+        pb.addSeparator()
+        pair = self.trace.pair
+        self._act(pb, "Previous Example of the Mark", lambda: pair.example(-1), "[", TRACE)
+        self._act(pb, "Next Example of the Mark", lambda: pair.example(1), "]", TRACE)
+        self._act(pb, "Reveal Hidden Mark", pair.reveal_btn.toggle, "R", TRACE)
+
+        r = mb.addMenu("&Render")
+        self._act(r, "Render All", self.mark.render, "Ctrl+R", MARK)
+        self._act(r, "Cancel Render", self.mark.cancel, None, MARK)
+        r.addSeparator()
+        self._act(r, "Trace", self.trace.trace, "Ctrl+T", TRACE)
+        self._act(r, "Cancel Trace", self.trace.cancel, None, TRACE)
+
+        w = mb.addMenu("&Workspace")
+        for i, name in enumerate(("Mark", "Trace", "Jobs")):
+            self._act(w, name, lambda _=False, i=i: self.show_page(i), f"Ctrl+{i + 1}")
+
+        h = mb.addMenu("&Help")
+        self._act(h, "Check for Updates…", self.check_for_updates)
+        a = self._act(h, "About selamark", self._about)
+        a.setMenuRole(QAction.MenuRole.AboutRole)
+
+    def _step(self, n: int) -> None:
+        if self.stack.currentIndex() == TRACE:
+            self.trace.pair.step(n)
+        else:
+            self.mark.viewer.step(n)
+
+    def show_page(self, i: int) -> None:
+        if i != MARK:
+            self.mark.viewer.pause()
+        self.stack.setCurrentIndex(i)
+        self.page_bar.select(i)
+        for a, pages in self._page_actions.items():
+            a.setEnabled(i in pages)
+        if i == TRACE:
+            self.trace.refresh()
+        if i == JOBS:
+            self.jobs.refresh()
+
+    # ---------- library ----------
+
+    def set_library(self, lib: Library) -> None:
+        self.library = lib
+        self.store.save_library(lib)
+        self.trace.set_library(lib)
+        self.jobs.set_library(lib)
+
+    def _job_made(self, entry: LibraryEntry) -> None:
+        self.set_library(self.library.put(entry))
+
+    def trace_job(self, entry: LibraryEntry) -> None:
+        """Trace a file, trying this job first."""
+        self.show_page(TRACE)
+        self.trace.select_job(entry.manifest)
+        self.trace.browse_suspect()
+
+    # ---------- actions ----------
+
+    def _open_source(self) -> None:
+        self.show_page(MARK)
+        self.mark.browse_source()
+
+    def _open_suspect(self) -> None:
+        self.show_page(TRACE)
+        self.trace.browse_suspect()
+
+    def _encoders_found(self, names: list[str]) -> None:
+        self.encoders = names
+        self.mark.set_encoders(names, self.prefs.encoder if self.prefs.encoder in names else names[0])
+
+    def open_prefs(self) -> PrefsDialog:
+        dlg = PrefsDialog(self.prefs, self.encoders, self)
+        dlg.set_defaults(self.store.default_prefs())
+        dlg.finished.connect(lambda code: self._prefs_closed(dlg) if code else None)
+        dlg.open()
+        return dlg
+
+    def _prefs_closed(self, dlg: PrefsDialog) -> None:
+        if dlg.result_prefs is None:
+            return
+        self.apply_prefs(dlg.result_prefs)
+
+    def apply_prefs(self, p: Preferences) -> None:
+        self.prefs = p
+        self.store.save_prefs(p)
+        self.mark.apply_prefs(p)
+
+    def _about(self) -> Sheet:
+        return Sheet(self, f"selamark {engine.ENGINE_VERSION}",
+                     "SELA Studios' forensic watermark.<br><br>One copy per recipient, each with their name on "
+                     "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
+                     "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
+                     "SIL Open Font License. ffmpeg: GPL v3, bundled. Every licence is listed in THIRD-PARTY-NOTICES.md, "
+                     "inside the app.", [("OK", None)])
+
+    # ---------- updates (selamark_app/update.py) ----------
+
+    def check_updates_on_launch(self) -> bool:
+        """Ask GitHub for the latest release, if Preferences allow it and the last time was a day ago
+        or more. Silent unless a newer release is found. True when a check was started."""
+        now = update.now_utc()
+        if not self.prefs.check_updates or not update.due(self.store.last_update_check(), now):
+            return False
+        self.store.save_last_update_check(now)
+        self._check(manual=False)
+        return True
+
+    def check_for_updates(self) -> None:
+        """Help > Check for Updates: every answer is shown, a failure in plain words."""
+        self._check(manual=True)
+
+    def _check(self, manual: bool) -> None:
+        """One check at a time. A check asked for while the launch check runs waits for the same answer
+        and shows it, whatever it is."""
+        if manual and self._check_busy is None:
+            self._check_busy = Sheet(self, "Checking for updates…", "Asking GitHub for the latest release of selamark.")
+        self._check_manual = self._check_manual or manual
+        if self._checker is not None:
+            return
+        c = self._checker = update.Checker(self.update_url, self)
+        c.found.connect(lambda rel: self._checked(rel, None))
+        c.failed.connect(lambda err: self._checked(None, err))
+        c.start()
+
+    def _checked(self, rel: update.Release | None, err: update.UpdateError | None) -> None:
+        manual, busy = self._check_manual, self._check_busy
+        self._check_manual, self._check_busy = False, None
+        if self._checker is not None:
+            self._checker.deleteLater()
+            self._checker = None
+        if busy is not None and _alive(busy):
+            busy.dismiss()
+        if err is not None:
+            if manual:
+                self._plain_sheet("Could not check for updates", err.message, [("OK", None)])
+            return
+        if update.is_newer(rel):
+            self._offer(rel)
+        elif manual:
+            self._plain_sheet("selamark is up to date", f"You have {engine.ENGINE_VERSION}. The latest release "
+                              f"is {rel.version}.", [("OK", None)])
+
+    def _plain_sheet(self, title: str, text: str, buttons) -> Sheet:
+        """A sheet whose text is shown as written (release notes may hold < and &)."""
+        s = Sheet(self, title, "", buttons)
+        s.text.setTextFormat(Qt.TextFormat.PlainText)
+        s.set_text(text)
+        return s
+
+    def _offer(self, rel: update.Release) -> Sheet:
+        """The new version, its date and notes. Get It opens its page on GitHub in the browser; the app
+        itself downloads nothing."""
+        when = f" Released {rel.published:%d %b %Y}." if rel.published else ""
+        notes = rel.short_notes()
+        text = (f"You have {engine.ENGINE_VERSION}.{when}" + (f"\n\n{notes}" if notes else "") +
+                "\n\nGet It opens the release on GitHub in your browser. Download the installer for this "
+                "computer there; SHA256SUMS.txt beside it lets you check the download (see SECURITY.md on "
+                "GitHub). Your jobs, keys and settings stay as they are.")
+        return self._plain_sheet(f"selamark {rel.version} is available", text,
+                                 [("Later", None), ("Get It", lambda: self._get(rel))])
+
+    def _get(self, rel: update.Release) -> None:
+        try:
+            update.open_page(rel.page)
+        except ValueError:                  # never a page off the repository's releases
+            self._plain_sheet("Could not open the release", f"See {update.RELEASES_PAGE}.", [("OK", None)])
+
+    # ---------- files a stopped render could not remove ----------
+
+    def _name_leftovers(self) -> None:
+        """Files named at the last quit, and those a render killed with the app left behind: each
+        still provably that render's own."""
+        found, records, empty = interrupted_renders(self.store.renders_dir)
+        left = [(p, run) for p, run in dict.fromkeys(self.store.leftovers() + found) if owned(p, run)]
+        self.store.save_leftovers(left)
+        for r in records:           # their files are in the leftovers list now
+            r.unlink(missing_ok=True)
+        paths = [p for p, _ in left]
+        if left:
+            Sheet(self, "Files left from a stopped render", self._leftovers_text(paths) + unproven_words(empty),
+                  [("Not Now", None), ("Show", lambda: (reveal(paths[0]), self._name_leftovers())),
+                   ("Remove Them", self._remove_leftovers)])
+        elif empty:                 # named once, with its record; never removed
+            Sheet(self, "An empty file from a stopped render", unproven_words(empty).strip(),
+                  [("OK", None), ("Show", lambda: reveal(empty[0]))])
+
+    @staticmethod
+    def _leftovers_text(left: list[Path]) -> str:
+        """Each folder once, its files under it: a full path is too long to read in the sheet."""
+        by_folder: dict[Path, list[str]] = {}
+        for p in left:
+            by_folder.setdefault(p.parent, []).append(p.name)
+        listing = "\n".join(f"{folder}\n" + "\n".join(f"    {n}" for n in names) for folder, names in by_folder.items())
+        return ("A render stopped before it could clean up (the system held its files, or selamark or the "
+                "computer quit while it ran). Its partial files are still on disk:\n\n" + listing +
+                "\n\nThey are not finished copies. Remove them now, or delete them yourself later.")
+
+    def _remove_leftovers(self) -> None:
+        """Remove what was offered, each file proved the render's own again right before: one that
+        changed hands since (another run took the job's lock) is no longer offered, and stays."""
+        left = []
+        for p, run in self.store.leftovers():
+            if not owned(p, run):
+                continue
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                left.append((p, run))
+        self.store.save_leftovers(left)
+        if left:
+            Sheet(self, "Some files are still in use", self._leftovers_text([p for p, _ in left]),
+                  [("Not Now", None), ("Try Again", self._remove_leftovers)])
+
+    def _record_leftovers(self) -> None:
+        """Files the last render's hard stop could not remove, with its run id. (A search writes nothing.)"""
+        job = self.mark.job
+        left = [(p, job.run_id) for p in self.mark.driver.run.leftovers if job is not None and owned(p, job.run_id)]
+        if left:
+            self.store.save_leftovers(self.store.leftovers() + left)
+
+    # ---------- window state ----------
+
+    def _restore(self) -> None:
+        geo = self.store.layout("window/geometry")
+        if geo is not None:
+            self.restoreGeometry(geo)
+        else:
+            self.resize(1600, 1000)
+        for p in (self.mark, self.trace, self.jobs):
+            p.restore_layout()
+
+    def save_state(self) -> None:
+        self.store.save_layout("window/geometry", self.saveGeometry())
+        for p in (self.mark, self.trace, self.jobs):
+            p.save_layout()
+        self.store.settings.sync()
+
+    def busy(self) -> bool:
+        return self.mark.driver.busy or self.trace.driver.busy
+
+    def closeEvent(self, e: QCloseEvent) -> None:
+        if self._stopping is not None or self.busy():
+            e.ignore()
+            if self._stopping is None:
+                what = "A render" if self.mark.driver.busy else "A trace"
+                Sheet(self, "Quit selamark?", f"{what} is running. Stop it and quit? A stopped render keeps "
+                      "no copies.", [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")])
+            return
+        self.shutdown()
+        e.accept()
+
+    def _stop_and_quit(self) -> None:
+        """Cancel, and keep the event loop running while the engine stops and its files go."""
+        self._stopping = Sheet(self, "Stopping…", "Stopping the engine and removing its partial files. "
+                               "This can take up to 20 seconds.")
+        for d in (self.mark.driver, self.trace.driver):
+            d.changed.connect(self._quit_when_stopped)
+            d.cancel()
+        self._quit_when_stopped()
+
+    def _quit_when_stopped(self, *_) -> None:
+        if self._stopping is None or self.busy():
+            return
+        self._stopping.dismiss()
+        self._stopping = None
+        QTimer.singleShot(0, self.close)
+
+    def shutdown(self) -> None:
+        self.save_state()
+        self.mark.driver.stop_now()
+        self.trace.driver.stop_now()
+        self._record_leftovers()
+        self.mark.viewer.shutdown()
+        self.trace.shutdown()
+        self.mark.thumbs.stop()
+        self.jobs.thumbs.stop()

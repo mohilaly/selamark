@@ -1,0 +1,60 @@
+"""The release build: its notes come from CHANGELOG.md, and the installers it names are the ones
+the docs name."""
+import importlib.util
+import re
+import sys
+from pathlib import Path
+
+import sela_mark
+
+ROOT = Path(__file__).parents[1]
+spec = importlib.util.spec_from_file_location("release_notes", ROOT / "tools" / "release_notes.py")
+rn = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rn)
+
+
+def test_a_versions_notes_are_its_section_only():
+    text = "# Changelog\n\n## 1.1.0 (2 Jan 2027)\n\n- New\n\n## 1.0.0 (1 Jan 2027)\n\n- Old\n"
+    assert rn.notes("1.1.0", text) == "- New\n"
+    assert rn.notes("1.0.0", text) == "- Old\n"
+    assert rn.notes("1.0", text) is None and rn.notes("2.0.0", text) is None
+
+
+def test_this_version_has_notes_in_the_changelog():
+    assert rn.main(["release_notes.py", sela_mark.__version__]) == 0
+
+
+def test_the_release_build_names_the_installers_the_docs_name():
+    """Setup.exe and the dmg are named the same by the build scripts, the release workflow and the
+    README; SHA256SUMS.txt lists both."""
+    win, mac = "-win64-setup.exe", "-macos-arm64.dmg"
+    flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert f"selamark-$VERSION{win}" in flow and f"selamark-$VERSION{mac}" in flow
+    assert "> SHA256SUMS.txt" in flow
+    assert "selamark-$Version-win64-setup.exe" in (ROOT / "packaging" / "make_installer.ps1").read_text(encoding="utf-8")
+    assert "selamark-$VER-macos-arm64.dmg" in (ROOT / "packaging" / "build_mac.sh").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"selamark-<version>{win}" in readme and f"selamark-<version>{mac}" in readme
+
+
+def test_a_release_is_only_ever_a_draft():
+    flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    creates = re.findall(r"gh release create[^\n]*", flow)
+    assert creates and all("--draft" in c for c in creates)
+    assert "gh release edit" not in flow and "--latest" not in flow
+
+
+def _macos_tags() -> list[tuple[int, int]]:
+    """The macOS versions the Apple silicon wheels in uv.lock were built for (arm64 and universal2)."""
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    return [(int(a), int(b)) for a, b in re.findall(r"-macosx_(\d+)_(\d+)_(?:arm64|universal2)\.whl", lock)]
+
+
+def test_the_mac_app_asks_for_the_macos_its_libraries_need():
+    """The bundle said macOS 13, but the locked OpenCV wheel is built for macOS 15 only: on 13 or 14
+    the app would start and then fail to load it. The floor is at least the newest wheel's."""
+    spec = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
+    floor = tuple(int(x) for x in re.search(r'"LSMinimumSystemVersion": "(\d+)\.(\d+)"', spec).groups())
+    assert floor >= max(_macos_tags()), (floor, max(_macos_tags()))
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert re.search(rf"macOS {floor[0]} \w+ or later, Apple silicon", readme), "README's system requirements"
