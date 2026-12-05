@@ -1029,6 +1029,17 @@ def test_each_job_that_could_not_be_checked_is_told_its_own_way_back(tmp_path, n
     how = words(o, None).how
     assert how.count("damaged") == 2 and "And 1 more." in how, how
 
+    denied = write(tmp_path / "keys" / "jobDenied.manifest.json", b"{}")
+    load = Manifest.load
+
+    def no_reading(path):       # a key file this user may not read
+        if Path(path) == denied:
+            raise PermissionError(13, "Permission denied", str(path))
+        return load(path)
+    monkeypatch.setattr(Manifest, "load", staticmethod(no_reading))
+    how = words(run(tmp_path, found, [denied]), None).how
+    assert "could not be opened" in how and "Permission denied" in how and "write" not in how, how
+
 
 def test_a_failure_is_the_originals_by_the_file_it_carries_never_by_its_message(tmp_path):
     """A failure whose message merely held the original's path was taken for the original's."""
@@ -1063,6 +1074,7 @@ def test_a_key_file_that_is_not_one_is_named_damaged_whatever_is_wrong_with_it(t
     cases = {"not json": b"{ this is not json", "not text": b"\xff\xfe\x00key", "a list": b"[]",
              "no scheme name": json.dumps({**raw, "scheme": None}).encode(),
              "a scheme that is no name": json.dumps({**raw, "scheme": []}).encode(),
+             "an empty scheme": json.dumps({**raw, "scheme": ""}).encode(),
              "no recipients": json.dumps({k: v for k, v in raw.items() if k != "recipients"}).encode(),
              "a field too many": json.dumps({**raw, "colour": "red"}).encode()}
     for what, data in cases.items():

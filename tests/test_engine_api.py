@@ -532,49 +532,56 @@ def contract() -> tuple[dict[str, set[str]], set[str]]:
 def engine_names(source: str) -> set[tuple[str, str]]:
     """Every (engine module, name) a piece of app code imports, or reaches through an engine module
     under any name the code gives it (`import ... as`, `api = film`, `sela_mark.film.look`). An
-    engine module the code names at all is a use of its own: (module, "")."""
+    engine module the code names at all is a use of its own: (module, "").
+
+    A name counts as every engine module it is bound to anywhere in the file, with no regard to
+    scope or order: a name used for two modules, or for a module and something else, can fail
+    here though the code is within the contract, and never passes when it is not."""
     import ast
     tree = ast.parse(source)
     used: set[tuple[str, str]] = set()
-    modules: dict[str, str] = {}           # a local name bound to an engine module, or to the package
+    modules: dict[str, set[str]] = {}      # a local name, and each engine module (or the package) it is bound to
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sela_mark":
             for a in node.names:
                 if node.module == "sela_mark" and not a.name.startswith("__"):
-                    modules[a.asname or a.name] = f"sela_mark.{a.name}"       # from sela_mark import film
+                    modules.setdefault(a.asname or a.name, set()).add(f"sela_mark.{a.name}")   # from sela_mark import film
                     used.add((f"sela_mark.{a.name}", ""))
                 else:
                     used.add((node.module, a.name))
         elif isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[0] == "sela_mark":
-                    modules[a.asname or "sela_mark"] = a.name if a.asname else "sela_mark"
+                    modules.setdefault(a.asname or "sela_mark", set()).add(a.name if a.asname else "sela_mark")
                     if a.name != "sela_mark":
                         used.add((a.name, ""))
 
-    def module_of(node) -> str | None:
-        """The engine module an expression is, if it is one: a bound name, or `sela_mark.<module>`."""
+    def modules_of(node) -> set[str]:
+        """The engine modules an expression may be: a bound name, or `sela_mark.<module>`."""
         if isinstance(node, ast.Name):
-            return modules.get(node.id)
-        if isinstance(node, ast.Attribute) and module_of(node.value) == "sela_mark" and not node.attr.startswith("__"):
-            return f"sela_mark.{node.attr}"
-        return None
+            return modules.get(node.id, set())
+        if isinstance(node, ast.Attribute) and "sela_mark" in modules_of(node.value) and not node.attr.startswith("__"):
+            return {f"sela_mark.{node.attr}"}
+        return set()
     while True:                             # api = film; again = api
-        before = len(modules)
+        before = sum(len(m) for m in modules.values())
         for node in ast.walk(tree):
             value = getattr(node, "value", None)
-            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and value is not None and module_of(value):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                modules.update({t.id: module_of(value) for t in targets if isinstance(t, ast.Name)})
-        if len(modules) == before:
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and value is not None and modules_of(value):
+                for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(t, ast.Name):
+                        modules.setdefault(t.id, set()).update(modules_of(value))
+        if sum(len(m) for m in modules.values()) == before:
             break
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
-            base = module_of(node.value)
-            if base == "sela_mark" and not node.attr.startswith("__"):
-                used.add((f"sela_mark.{node.attr}", ""))
-            elif base is not None:
-                used.add((base, node.attr))
+            for base in modules_of(node.value):
+                if base != "sela_mark":
+                    used.add((base, node.attr))
+                elif not node.attr.startswith("__"):
+                    used.add((f"sela_mark.{node.attr}", ""))
+                else:
+                    used.add(("sela_mark", node.attr))
     return used
 
 
@@ -598,6 +605,8 @@ def test_the_contract_check_sees_an_engine_module_under_any_name():
             {("sela_mark", "__version__"), ("sela_mark.film", ""), ("sela_mark.film", "look")},
         "from sela_mark.video import probe as p\nfrom sela_mark import __version__":
             {("sela_mark.video", "probe"), ("sela_mark", "__version__")},
+        "from sela_mark import detect, video\napi = detect\napi.probe('x')\napi = video":      # either module, whatever the order
+            {("sela_mark.detect", ""), ("sela_mark.video", ""), ("sela_mark.detect", "probe"), ("sela_mark.video", "probe")},
         "import json\nfilm = json\nfilm.loads('1')": set(),
     }
     for source, uses in cases.items():

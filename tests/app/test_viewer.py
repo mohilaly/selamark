@@ -223,6 +223,7 @@ def test_playback_runs_a_pre_filter_where_the_render_does(monkeypatch, tmp_path)
     def no_probe(path):
         raise AssertionError("the file is not probed again as playback starts: it may be gone, and this is the window's thread")
     monkeypatch.setattr(viewer, "probe", no_probe, raising=False)
+    monkeypatch.setattr("sela_mark.video.probe", no_probe)
     facts = ClipFacts(tmp_path / "odd.mp4", 640, 360, Fraction(24), 10.0, 240, False, None, False, 1,
                       source_chain(odd), info=odd)
     pre = "crop=iw-1:ih-1:1:1"

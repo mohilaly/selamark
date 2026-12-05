@@ -581,6 +581,10 @@ def _key_problem(manifest: Path, e: Exception) -> Problem:
     if isinstance(e, FileNotFoundError):
         return Problem(ProblemKind.MISSING_KEY, f"Its key file was not found at {manifest}. Plug in the drive that "
                        "holds it and trace again, or remove the job on the Jobs page.", str(e), manifest)
+    if isinstance(e, OSError):      # there, but not to be read (no permission, a failing drive): never "can't write"
+        return Problem(ProblemKind.INPUT, f"Its key file at {manifest} could not be opened "
+                       f"({e.strerror or type(e).__name__}). Check that you may read it and that its drive is "
+                       "connected, then trace again.", str(e), manifest)
     return engine.explain(e)
 
 
