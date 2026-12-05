@@ -529,29 +529,79 @@ def contract() -> tuple[dict[str, set[str]], set[str]]:
     return names, set(re.findall(r"`([A-Z]\w+)`", errors_said.split("each also")[0]))
 
 
-def app_uses() -> dict[str, set[tuple[str, str]]]:
-    """Every engine name the app's modules import or reach through an imported engine module, by
-    engine module, each with the app file that uses it."""
+def engine_names(source: str) -> set[tuple[str, str]]:
+    """Every (engine module, name) a piece of app code imports, or reaches through an engine module
+    under any name the code gives it (`import ... as`, `api = film`, `sela_mark.film.look`). An
+    engine module the code names at all is a use of its own: (module, "")."""
     import ast
-    used: dict[str, set[tuple[str, str]]] = {}
-    for path in sorted((ROOT / "selamark_app").glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        modules: dict[str, str] = {}           # a local name bound to an engine module
+    tree = ast.parse(source)
+    used: set[tuple[str, str]] = set()
+    modules: dict[str, str] = {}           # a local name bound to an engine module, or to the package
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sela_mark":
+            for a in node.names:
+                if node.module == "sela_mark" and not a.name.startswith("__"):
+                    modules[a.asname or a.name] = f"sela_mark.{a.name}"       # from sela_mark import film
+                    used.add((f"sela_mark.{a.name}", ""))
+                else:
+                    used.add((node.module, a.name))
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name.split(".")[0] == "sela_mark":
+                    modules[a.asname or "sela_mark"] = a.name if a.asname else "sela_mark"
+                    if a.name != "sela_mark":
+                        used.add((a.name, ""))
+
+    def module_of(node) -> str | None:
+        """The engine module an expression is, if it is one: a bound name, or `sela_mark.<module>`."""
+        if isinstance(node, ast.Name):
+            return modules.get(node.id)
+        if isinstance(node, ast.Attribute) and module_of(node.value) == "sela_mark" and not node.attr.startswith("__"):
+            return f"sela_mark.{node.attr}"
+        return None
+    while True:                             # api = film; again = api
+        before = len(modules)
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sela_mark":
-                for a in node.names:
-                    if node.module == "sela_mark" and not a.name.startswith("__"):
-                        modules[a.asname or a.name] = f"sela_mark.{a.name}"       # from sela_mark import film
-                    else:
-                        used.setdefault(node.module, set()).add((a.name, path.name))
-            elif isinstance(node, ast.Import):
-                for a in node.names:
-                    if a.name.split(".")[0] == "sela_mark":
-                        modules[a.asname or a.name.split(".")[0]] = a.name
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
-                used.setdefault(modules[node.value.id], set()).add((node.attr, path.name))
+            value = getattr(node, "value", None)
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and value is not None and module_of(value):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                modules.update({t.id: module_of(value) for t in targets if isinstance(t, ast.Name)})
+        if len(modules) == before:
+            break
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            base = module_of(node.value)
+            if base == "sela_mark" and not node.attr.startswith("__"):
+                used.add((f"sela_mark.{node.attr}", ""))
+            elif base is not None:
+                used.add((base, node.attr))
     return used
+
+
+def app_uses() -> set[tuple[str, str, str]]:
+    """Every engine name the app's modules use, each with the app file that uses it."""
+    return {(module, name, path.name) for path in sorted((ROOT / "selamark_app").rglob("*.py"))
+            for module, name in engine_names(path.read_text(encoding="utf-8"))}
+
+
+def test_the_contract_check_sees_an_engine_module_under_any_name():
+    """The check read only `module.name` on the name a module was imported under: a module given
+    another name, or reached through the package, was used unseen."""
+    cases = {
+        "from sela_mark import keys\napi = keys\nagain = api\nagain.uniform(1)":
+            {("sela_mark.keys", ""), ("sela_mark.keys", "uniform")},
+        "import sela_mark.embed\nsela_mark.embed._secret()":
+            {("sela_mark.embed", ""), ("sela_mark.embed", "_secret")},
+        "import sela_mark.video as v\nw = v\nw.probe('x')":
+            {("sela_mark.video", ""), ("sela_mark.video", "probe")},
+        "import sela_mark\nprint(sela_mark.__version__)\nsela_mark.film.look()":
+            {("sela_mark", "__version__"), ("sela_mark.film", ""), ("sela_mark.film", "look")},
+        "from sela_mark.video import probe as p\nfrom sela_mark import __version__":
+            {("sela_mark.video", "probe"), ("sela_mark", "__version__")},
+        "import json\nfilm = json\nfilm.loads('1')": set(),
+    }
+    for source, uses in cases.items():
+        assert engine_names(source) == uses, source
 
 
 def test_the_app_uses_only_the_engine_names_the_contract_lists():
@@ -566,8 +616,8 @@ def test_the_app_uses_only_the_engine_names_the_contract_lists():
     assert errors_said == named_errors, "docs/APP-PLAN.md names every engine error, and only those"
     allowed = {**names, "sela_mark.errors": names.get("sela_mark.errors", set()) | named_errors,
                "sela_mark": {"__version__", "__file__"}}
-    outside = sorted((module, name, where) for module, uses in app_uses().items() for name, where in uses
-                     if name not in allowed.get(module, set()))
+    outside = sorted((module, name, where) for module, name, where in app_uses()
+                     if (name not in allowed.get(module, set()) if name else module not in allowed))
     assert not outside, f"engine names the app uses but docs/APP-PLAN.md's Engine contract does not list: {outside}"
     private = sorted((m, n) for m, listed in allowed.items() for n in listed if n.startswith("_") and m != "sela_mark")
     assert not private, f"the contract lists private names: {private}"

@@ -116,6 +116,8 @@ class Manifest:
             d = json.loads(Path(path).read_text(encoding="utf-8"))
             if not isinstance(d, dict):
                 raise DamagedKeyFile("it holds no job.")
+            if not isinstance(d.get("scheme", SCHEME), str):
+                raise DamagedKeyFile("its scheme can't be read.")
             if d.get("scheme", SCHEME) != SCHEME:
                 raise OtherScheme(d["scheme"], SCHEME)
             d["recipients"] = [Recipient(**r) for r in d["recipients"]]

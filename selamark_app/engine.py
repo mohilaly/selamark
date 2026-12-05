@@ -28,7 +28,7 @@ def clip_facts(path: Path) -> ClipFacts:
     frames = round(info.duration * float(info.fps))
     return ClipFacts(Path(path), info.width // 2 * 2, info.height // 2 * 2, info.fps, info.duration,
                      frames, info.has_audio, info.audio_codec, info.interlaced, Path(path).stat().st_size,
-                     source_chain(info), info.sar)
+                     source_chain(info), info.sar, info)
 
 
 def settings_for(job: MarkJob) -> Settings:

@@ -448,8 +448,8 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
             try:        # before any work: a filter this ffmpeg lacks is named, and is no fault of the original
                 check_filters(k[1])
             except FilterUnavailable as e:
-                problems[id(j)] = engine.explain(e)
-        if id(j) not in problems and k[1] and memo.known_track(*k) is None and j.original.exists():
+                problems[id(j)], k = engine.explain(e), (k[0], None)    # nor is a track kept earlier used
+        if k[1] and memo.known_track(*k) is None and j.original.exists():
             steps.say("film", f"Checking the original film of {j.m.job}")
             try:
                 actual = memo.sha256(j.original, lambda n: steps.meter.at("film"))

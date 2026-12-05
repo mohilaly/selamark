@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPaintEv
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from sela_mark.embed import Settings, preview_card
-from sela_mark.video import ffmpeg_paths, grab_frame, probe, source_chain
+from sela_mark.video import ffmpeg_paths, grab_frame, source_chain
 
 from . import theme
 from .model import ClipFacts, timecode
@@ -126,9 +126,13 @@ class FrameGrabber(QObject):
 
 def stream_filters(facts: ClipFacts, size: tuple[int, int], pre_filter: str | None) -> str:
     """What playback reads the source through: the engine's own chain, so a Pre-filter sits where a
-    render and a paused frame put it (before the crop to an even size), then the preview size."""
+    render and a paused frame put it (before the crop to an even size), then the preview size.
+    Made from what was read when the clip was loaded: the file is not probed again as playback
+    starts (it may be gone by then, and this is the window's thread)."""
     w, h = size
-    chain = source_chain(probe(facts.path), pre_filter) if pre_filter else facts.chain
+    chain = facts.chain
+    if pre_filter:
+        chain = source_chain(facts.info, pre_filter) if facts.info else ",".join(x for x in (chain, pre_filter) if x)
     return f"{chain},scale={w}:{h}:flags=bilinear,format=rgb24" if chain else f"scale={w}:{h},format=rgb24"
 
 

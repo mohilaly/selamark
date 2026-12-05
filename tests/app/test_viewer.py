@@ -219,9 +219,12 @@ def test_playback_runs_a_pre_filter_where_the_render_does(monkeypatch, tmp_path)
     from sela_mark.video import Info, source_chain
     from selamark_app.model import ClipFacts
     odd = Info(641, 361, Fraction(24), 10.0, False, None, False, {})
-    monkeypatch.setattr(viewer, "probe", lambda path: odd)
+
+    def no_probe(path):
+        raise AssertionError("the file is not probed again as playback starts: it may be gone, and this is the window's thread")
+    monkeypatch.setattr(viewer, "probe", no_probe, raising=False)
     facts = ClipFacts(tmp_path / "odd.mp4", 640, 360, Fraction(24), 10.0, 240, False, None, False, 1,
-                      source_chain(odd))
+                      source_chain(odd), info=odd)
     pre = "crop=iw-1:ih-1:1:1"
     vf = viewer.stream_filters(facts, (320, 180), pre)
     assert vf.startswith(source_chain(odd, pre) + ",scale=320:180"), vf

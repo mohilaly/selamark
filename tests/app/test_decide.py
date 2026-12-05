@@ -960,6 +960,76 @@ def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never
     assert "plug in their drive" not in said, "no drive brings a filter back"
 
 
+def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(tmp_path, no_video, monkeypatch):
+    """A job traced earlier, with an ffmpeg that had the filter, has its film's track kept. The kept
+    track let the job past the filter check: its original was read whole for the mark step, the job
+    counted among those the error chance is split over, and with its original gone it said Relink."""
+    import numpy as np
+
+    from sela_mark import film
+    from selamark_app.answer import words
+    from selamark_app.model import original_gap
+    src = write(tmp_path / "Film.mp4", b"source")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
+    t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
+    made, read = [], []
+
+    def track(path, chain, tick, **kw):
+        made.append(chain)
+        return t
+
+    def detect(manifest, *a, **kw):
+        read.append(Path(manifest))
+        return stand_in_detect({good: "match", bad: "mark not found"})(manifest, *a, **kw)
+    monkeypatch.setattr(S, "activity_track", track)
+    monkeypatch.setattr(film, "look", lambda path, fps, duration, tick: film.Look(fps, (0.0,), (t,)))
+    monkeypatch.setattr(film, "same_picture", lambda *a, **k: True)
+    monkeypatch.setattr(S, "detect", detect)
+    found = write(tmp_path / "found.mp4", b"x" * 64)
+    run(tmp_path, found, [bad])                       # with an ffmpeg that has the filter: its track is kept
+    assert made == ["fps=24/1,nosuchfilter=t=linear"] and read == [bad]
+
+    lacking_all_but_fps(monkeypatch)
+    made.clear(), read.clear()
+    o = run(tmp_path, found, [bad, good])
+    old = next(x for x in o.tried if x.job == "jobOld")
+    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    assert read == [good] and o.tests == 1, "the job is not read, and is no test the error chance is split over"
+    assert o.answer is Answer.MATCH and o.trace.accused == ("Name One",)
+
+    src.unlink()                                      # its original gone too: still the filter, never Relink
+    o = run(tmp_path, found, [bad])
+    old = o.tried[0]
+    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    w = words(o, None)
+    assert o.answer is Answer.INCOMPLETE and "Relink" not in " ".join((w.headline, w.line, w.sure, w.how))
+
+
+def test_each_job_that_could_not_be_checked_is_told_its_own_way_back(tmp_path, no_video, monkeypatch):
+    """A damaged key file was answered with "plug in their drive"; and once one job had a sentence
+    of its own, a job whose key file is on an unplugged drive was told nothing."""
+    from selamark_app.answer import words
+    src = write(tmp_path / "Film.mp4", b"source")
+    damaged = write(tmp_path / "keys" / "jobBad.manifest.json", b"{ this is not json")
+    found = write(tmp_path / "found.mp4", b"x" * 64)
+
+    o = run(tmp_path, found, [damaged])
+    assert o.answer is Answer.INCOMPLETE
+    how = words(o, None).how
+    assert "damaged" in how and "backup" in how and "plug in their drive" not in how, how
+
+    away = tmp_path / "unplugged" / "jobAway.manifest.json"
+    o = run(tmp_path, found, [damaged, away])
+    how = words(o, None).how
+    assert "backup" in how and "plug in their drive" in how, how
+
+    more = [write(tmp_path / "keys" / f"job{i}.manifest.json", b"[]") for i in range(3)]
+    o = run(tmp_path, found, more)
+    how = words(o, None).how
+    assert how.count("damaged") == 2 and "And 1 more." in how, how
+
+
 def test_a_failure_is_the_originals_by_the_file_it_carries_never_by_its_message(tmp_path):
     """A failure whose message merely held the original's path was taken for the original's."""
     from types import SimpleNamespace
@@ -991,6 +1061,8 @@ def test_a_key_file_that_is_not_one_is_named_damaged_whatever_is_wrong_with_it(t
     good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
     raw = json.loads(good.read_text(encoding="utf-8"))
     cases = {"not json": b"{ this is not json", "not text": b"\xff\xfe\x00key", "a list": b"[]",
+             "no scheme name": json.dumps({**raw, "scheme": None}).encode(),
+             "a scheme that is no name": json.dumps({**raw, "scheme": []}).encode(),
              "no recipients": json.dumps({k: v for k, v in raw.items() if k != "recipients"}).encode(),
              "a field too many": json.dumps({**raw, "colour": "red"}).encode()}
     for what, data in cases.items():
