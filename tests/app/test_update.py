@@ -220,6 +220,23 @@ def test_a_redirect_off_the_github_api_is_refused(github, target):
     assert github.hits == ["/repos/owner/selamark/releases/latest"]
 
 
+def test_github_cannot_redirect_the_check_to_this_computer():
+    """The local stand-in's address was allowed as a redirect target from anywhere, so an answer
+    from api.github.com could have sent the check to a plain-HTTP port on this computer."""
+    import urllib.request
+    stay = update._StayOnTheApi()
+    from_github = urllib.request.Request(update.LATEST_URL)
+    with pytest.raises(UpdateError) as e:
+        stay.redirect_request(from_github, None, 302, "Found", {}, "http://127.0.0.1:8080/latest")
+    assert e.value.problem is Problem.SERVER and "redirected" in e.value.detail
+    moved = stay.redirect_request(from_github, None, 301, "Moved", {},
+                                  "https://api.github.com/repositories/1/releases/latest")
+    assert moved.full_url == "https://api.github.com/repositories/1/releases/latest", "a renamed repository"
+    from_stand_in = urllib.request.Request("http://127.0.0.1:8080/old")
+    assert stay.redirect_request(from_stand_in, None, 302, "Found", {}, "/latest").full_url == \
+        "http://127.0.0.1:8080/latest", "the stand-in may still redirect within itself"
+
+
 def test_a_redirect_that_stays_on_the_api_is_followed(github):
     github.publish("v99.0.0")
     github.answer(301, b"", {"Location": github.latest}, path="/repos/owner/old-name/releases/latest")

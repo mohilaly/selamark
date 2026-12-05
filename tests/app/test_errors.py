@@ -16,7 +16,9 @@ NAMED = [errors.KeysInsideCopies(), errors.JobLocked("j", Path("k/j.lock")), err
          errors.NotAVideo(Path("x.mp4"), "no video stream"), errors.TooShort(Path("s.mp4")), errors.WrongDuration(),
          errors.OtherScheme("selamark-v1", "selamark-v2"), errors.BadJobName(), errors.EncoderFailed(["exit 1"]),
          errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")),
-         errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"])]
+         errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"]),
+         errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
+         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json"))]
 
 
 def msg(m) -> str:

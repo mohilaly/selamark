@@ -35,13 +35,13 @@ from sela_mark import film
 from sela_mark.checks import checks_log, checks_of, record_check
 from sela_mark.detect import activity_track, detect, exact_result
 from sela_mark.embed import Manifest, sha256
-from sela_mark.errors import EngineError, OriginalDiffers, TooShort
+from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, TooShort
 from sela_mark.progress import Cancelled, CancelToken, Meter, Progress, Reporter
-from sela_mark.video import probe, source_chain
+from sela_mark.video import check_filters, probe, source_chain
 
 from . import engine
-from .model import (Answer, ByHash, Film, Library, LibraryEntry, Problem, ProblemKind, SearchOutcome, SearchRequest,
-                    Tried, Verdict, not_read, original_gap, size_text, unchecked)
+from .model import (ORIGINAL_GAPS, Answer, ByHash, Film, Library, LibraryEntry, Problem, ProblemKind, SearchOutcome,
+                    SearchRequest, Tried, Verdict, not_read, original_gap, size_text, unchecked)
 
 SHARES = {"exact": 12, "film": 18, "mark": 70}      # rough share of a search's time per step
 
@@ -354,7 +354,7 @@ def search(req: SearchRequest, progress: Reporter | None = None, cancel: CancelT
     # 3. hidden mark
     plan = [j for j in loaded if tried[id(j)].film in (Film.SAME, Film.UNKNOWN)]
     for j in plan:
-        if not j.original.exists():
+        if tried[id(j)].problem is None and not j.original.exists():
             tried[id(j)] = replace(tried[id(j)], problem=engine.check_original(j.job.manifest, j.original))
     plan = [j for j in plan if tried[id(j)].problem is None]
     plan.sort(key=lambda j: (j.job.manifest.resolve() != first, not named_in(suspect.name, j.m.job),
@@ -444,6 +444,11 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
     differs: set[int] = set()
     for j in loaded:
         k = (j.m.source_sha256, j.chain)
+        if k[1]:
+            try:        # before any work: a filter this ffmpeg lacks is named, and is no fault of the original
+                check_filters(k[1])
+            except FilterUnavailable as e:
+                problems[id(j)], k = engine.explain(e), (k[0], None)    # nor is a track kept earlier used
         if k[1] and memo.known_track(*k) is None and j.original.exists():
             steps.say("film", f"Checking the original film of {j.m.job}")
             try:
@@ -484,8 +489,10 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
     for j in loaded:
         base, track = Tried(j.job.manifest, j.m.job, differs=id(j) in differs), tracks.get(keys[id(j)])
         if track is None:
-            out[id(j)] = replace(base, film=Film.NO_ORIGINAL, problem=problems.get(id(j)) or failed.get(keys[id(j)])
-                                 or engine.check_original(j.job.manifest, j.original) or _original_problem(j))
+            p = (problems.get(id(j)) or failed.get(keys[id(j)]) or engine.check_original(j.job.manifest, j.original)
+                 or _original_problem(j))
+            # Only a gap an original fills asks for one; any other reason is said in its own words.
+            out[id(j)] = replace(base, film=Film.NO_ORIGINAL if p.kind in ORIGINAL_GAPS else Film.UNKNOWN, problem=p)
             continue
         seen = looks[Fraction(j.m.fps)]
         if not seen.tracks:
@@ -545,10 +552,19 @@ def _outcome(j: _Loaded, res, req: SearchRequest, suspect: Path, h: str):
 FAILURES = (EngineError, OSError, RuntimeError, ValueError, cv2.error)
 
 
+def _about_original(j: _Loaded, e: BaseException) -> bool:
+    """Whether a failure carries this job's original as the file it is about (never read from its
+    message)."""
+    about = getattr(e, "path", None) or getattr(e, "filename", None)
+    return about is not None and Path(about) == j.original
+
+
 def _original_problem(j: _Loaded, e: BaseException | None = None) -> Problem:
-    """Why this job's original film could not be used."""
+    """Why this job's original film could not be used. A named engine failure that is not about the
+    original (a filter this ffmpeg lacks, no ffmpeg) keeps its own sentence: relinking would not help."""
     p = engine.explain(e, original=j.original) if e is not None else None
-    if p is not None and p.kind in (ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL):
+    if p is not None and (p.kind in (ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL)
+                          or isinstance(e, EngineError) and not _about_original(j, e)):
         return p
     return Problem(ProblemKind.BAD_ORIGINAL, f"The original video at {j.original} can't be read as this job's film. "
                    "Relink it to trace against this job.", p.detail if p else "", j.original)
@@ -556,8 +572,7 @@ def _original_problem(j: _Loaded, e: BaseException | None = None) -> Problem:
 
 def _read_problem(j: _Loaded, e: BaseException) -> Problem:
     """Why reading this job's mark failed: its original, or something else (said in full in the log)."""
-    about = getattr(e, "path", None) or getattr(e, "filename", None)
-    if about is not None and Path(about) == j.original or str(j.original) in str(e):
+    if _about_original(j, e):
         return _original_problem(j, e)
     return engine.explain(e, original=j.original)
 
@@ -566,6 +581,10 @@ def _key_problem(manifest: Path, e: Exception) -> Problem:
     if isinstance(e, FileNotFoundError):
         return Problem(ProblemKind.MISSING_KEY, f"Its key file was not found at {manifest}. Plug in the drive that "
                        "holds it and trace again, or remove the job on the Jobs page.", str(e), manifest)
+    if isinstance(e, OSError):      # there, but not to be read (no permission, a failing drive): never "can't write"
+        return Problem(ProblemKind.INPUT, f"Its key file at {manifest} could not be opened "
+                       f"({e.strerror or type(e).__name__}). Check that you may read it and that its drive is "
+                       "connected, then trace again.", str(e), manifest)
     return engine.explain(e)
 
 

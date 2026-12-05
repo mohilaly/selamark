@@ -826,8 +826,9 @@ class TracePage(QWidget):
         elif run.phase is Phase.CANCELLING:
             self.steps.show_run(run)
             self.bar.show_progress(run.done, "Cancelling…")
-        elif done:
-            self.bar.show_progress(1, "Trace finished", "", "done")
+        elif done:       # green only when a person is named; a finished search that names nobody stays plain
+            named = run.outcome.answer in (Answer.EXACT, Answer.MATCH)
+            self.bar.show_progress(1, "Trace finished", "", "done" if named else "")
         elif run.phase is Phase.FAILED:
             self.bar.show_progress(run.done, "Trace stopped: see the message", "", "failed")
         elif run.phase is Phase.CANCELLED:

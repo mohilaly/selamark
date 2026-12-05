@@ -6,7 +6,7 @@ How the app is put together, the engine surface it may call, and the shape of it
 
 1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `selamark.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
 2. On each system the packaged app (not a development environment) passes its own self-test (`selamark --selftest DIR`): load a source, add recipients, render copies with progress, trace a copy to the right person, trace an unmarked file and another film, reopen the app and find the settings and the jobs, cancel a render and quit mid-render leaving no partial files, and show a clear message for a bad input.
-3. The engine tests pass on both systems.
+3. The engine tests pass on both systems: every test outside `tests/app`, the slow ones too (real films, renders and traces), run by the release workflow on Windows and on an Apple silicon Mac with the pinned ffmpeg (`engine-tests-windows`, `engine-tests-macos`); no release is drafted unless both pass. The app's own slow tests (`tests/app`) run on a developer's machine before a release; the packaged app's self-test (item 2) covers its journey on each system.
 
 ## Architecture
 
@@ -19,15 +19,21 @@ How the app is put together, the engine surface it may call, and the shape of it
 ## Engine contract (`sela_mark`), what the app may call
 
 ```python
-from sela_mark.progress import Progress, Cancelled, CancelToken, Reporter   # exists
-from sela_mark.embed import Settings, embed, preview_card, output_names
+from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
+from sela_mark.embed import Settings, Manifest, embed, preview_card, output_names, sha256
 from sela_mark.detect import detect, Result, Evidence, mark_residual, exact_result, activity_track, Memo
-from sela_mark.film import look, lined_up, enough, same_picture, telling
-from sela_mark.checks import record_check
-from sela_mark.video import probe, Info, grab_frame, available_encoders, ffmpeg_paths
+from sela_mark.film import look, lined_up, enough, partial, same_picture, telling, looked_at, Lineup
+from sela_mark.film import SHORTEST_S, WHOLE_S, EXCERPTS, EXCERPT_S
+from sela_mark.checks import record_check, checks_log, checks_of, checks_made
+from sela_mark.video import probe, Info, grab_frame, available_encoders, ffmpeg_paths, bundle_dirs
+from sela_mark.video import source_chain, check_filters, chain_filters, available_filters
+from sela_mark.errors import EngineError    # and each of its subclasses named below
 
 embed(source, out_dir, names, job, s: Settings, keys_dir, visible=True, key=None,
-      progress: Reporter | None = None, cancel: CancelToken | None = None) -> Path   # manifest path
+      progress: Reporter | None = None, cancel: CancelToken | None = None, run_id=None) -> Path   # manifest path
+                                           # run_id (8 hex digits, else one is drawn) names this run's partial
+                                           # copies and is written in its locks: what a run left is told from
+                                           # anyone else's
 detect(manifest_path, suspect, original=None, frames_per_segment=6, epsilon=1e-6, tests=1,
        force=False, log=print, progress=None, cancel=None, memo=None) -> Result
                                            # memo: sha256(path, tick) and track(path, chain, tick) the caller
@@ -40,7 +46,15 @@ enough(lineup, look) -> bool; same_picture(suspect, original, chain, fps, lineup
 telling(look) -> bool                          # not lining up means another film only if the look lines up with itself
 record_check(manifest, suspect, res, original, force, frames_per_segment, suspect_sha256=None) -> (record, n)
 preview_card(name: str, size: tuple[int, int], s: Settings) -> PIL.Image.Image   # RGBA, exactly what embed overlays
-grab_frame(path, t_seconds: float, size: tuple[int, int]) -> np.ndarray          # RGB uint8 (h, w, 3), source chain applied
+grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
+source_chain(info: Info, pre_filter=None) -> str   # the chain a source is read through before marking, and its original when tracing
+check_filters(chain) -> None               # FilterUnavailable, naming them, if the ffmpeg in use lacks a filter of the chain
+chain_filters(chain) -> list[str]; available_filters() -> frozenset[str]
+bundle_dirs() -> list[Path]                # where a packaged app keeps its own ffmpeg (empty from source)
+Manifest.load(path) -> Manifest            # a job's key file, every field checked: DamagedKeyFile, OtherScheme, or OSError when it is not there
+sha256(path, tick=None) -> str             # a file's SHA-256, as embed records it
+checks_log(manifest) -> Path; checks_of(manifest, suspect_sha256) -> list[dict]; checks_made(manifest) -> int
+looked_at(duration) -> float; partial(lineup) -> bool   # seconds `look` takes of a file; one steady run long enough to read the mark
 mark_residual(manifest_path, suspect, original, suspect_frame, original_frame) -> np.ndarray | None
                                            # what detect reads at one moment: band-passed residual on the mark grid
 Result.evidence: Evidence                  # time map (one pair per second), per-segment coverage, frames read,
@@ -55,7 +69,9 @@ Progress.batch: Batch(first, stop, done) | None   # embed's encode stage: recipi
 
 Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.
 
-Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), never by message text.
+Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
+
+The import block above is every `sela_mark` name the app may use (the package's own `__version__` and `__file__` too). `tests/test_engine_api.py` reads it: an app module that imports or calls any other engine name, or a private one, fails the fast tests, and so does an error class missing from the list.
 
 ## App shape (`selamark_app/`)
 
@@ -70,4 +86,4 @@ Data shapes: typed dataclasses in `selamark_app/model.py` (MarkJob, Recipient ro
 
 ## Style
 
-Dark, quiet, dense, like Resolve, Premiere and Media Composer: charcoal panels (#1b1b1e to #2a2a2e), 1 px separators, small (12 px) UI text in a neutral sans (bundled Inter), uppercase 11 px panel headers, one accent colour for primary actions and focus (warm amber #e8a33d), red only for errors and "Cancel", green only for a positive trace. Flat controls, 4 px radii, compact rows (24 px), monospace timecode. Splitters between panels; panel sizes remembered. Keyboard: Space play, J/K/L, Ctrl/Cmd+R render, Ctrl/Cmd+1/2/3 pages, Ctrl/Cmd+O open source. Every long action shows progress and can be cancelled; every error says what to do next.
+Dark, quiet, dense, like Resolve, Premiere and Media Composer: charcoal panels (#1b1b1e to #2a2a2e), 1 px separators, small (12 px) UI text in a neutral sans (bundled Inter), uppercase 11 px panel headers, one accent colour for primary actions and focus (warm amber #e8a33d). The signal colours each mean one thing: green says a good result (a trace that names a person, evidence that agrees with a recipient, a copy that finished), so the Trace bar turns green only when a person is named and stays plain for every other finished search; red says an error, "Cancel", or evidence against a recipient; blue marks an exact copy, the answer that needs no odds. Flat controls, 3 to 4 px radii on controls and 6 to 8 px on cards and sheets, compact rows (24 px), monospace timecode. Splitters between panels; panel sizes remembered. Keyboard: Space play, J/K/L, Ctrl/Cmd+R render, Ctrl/Cmd+1/2/3 pages, Ctrl/Cmd+O open source. Every long action shows progress and can be cancelled; every error says what to do next.

@@ -115,3 +115,20 @@ class SourceChanged(EngineError, RuntimeError):
     def __init__(self, path: Path):
         self.path = path
         super().__init__(f"{path} changed while its copies were made; nothing was published")
+
+
+class UnreadableVideo(EngineError, RuntimeError):
+    """ffmpeg stopped while decoding `path` (a damaged or cut-short file, or a chain it cannot run)."""
+
+    def __init__(self, path: Path, why: str):
+        self.path = Path(path)
+        super().__init__(f"ffmpeg failed reading {path}: {why}")
+
+
+class DamagedKeyFile(EngineError, ValueError):
+    """A key file (manifest) that is not what selamark wrote: not JSON, or a field a search or a
+    read relies on is missing or of the wrong kind."""
+
+    def __init__(self, what: str, path: Path | None = None):
+        self.what, self.path = what, Path(path) if path is not None else None
+        super().__init__(f"The key file is damaged: {what}")

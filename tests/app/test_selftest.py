@@ -72,16 +72,19 @@ def test_the_self_test_gives_each_job_a_fixed_key(tmp_path, qapp):
 @pytest.mark.slow
 def test_the_self_test_passes_from_source(tmp_path):
     out = tmp_path / "selftest"
-    run = subprocess.run([sys.executable, "-m", "selamark_app", "--selftest", str(out)], cwd=ROOT,
-                         capture_output=True, text=True, timeout=1500,
-                         env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    said = tmp_path / "selftest.out.txt"
+    with open(said, "w", encoding="utf-8") as f:    # a file, never a pipe: an engine left behind would hold a pipe open
+        run = subprocess.run([sys.executable, "-m", "selamark_app", "--selftest", str(out)], cwd=ROOT,
+                             stdout=f, stderr=subprocess.STDOUT, timeout=1500,
+                             env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     report = json.loads((out / "selftest.json").read_text(encoding="utf-8"))
     failed = [c for c in report["checks"] if not c["ok"]]
-    assert run.returncode == 0 and not failed, failed or run.stderr[-2000:]
+    assert run.returncode == 0 and not failed, failed or said.read_text(encoding="utf-8", errors="replace")[-2000:]
     assert report["version"] == sela_mark.__version__ and report["commit"].split()[0] == git("rev-parse", "HEAD")
     names = [c["check"] for c in report["checks"]]
     for check in ("viewer shows the first frame", "second job from the same film rendered",
-                  "trace the second job's copy, nothing chosen"):
+                  "trace the second job's copy, nothing chosen", "restart keeps the library",
+                  "restart keeps the settings", "reopened after that quit: the jobs, the settings, nothing half made"):
         assert check in names
 
 

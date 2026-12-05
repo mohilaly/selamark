@@ -175,11 +175,11 @@ def bundled_ffmpeg() -> tuple[bool, str]:
     """Whether the ffmpeg and ffprobe in use are the app's own. A frozen app must use the ones beside
     it: one found elsewhere (PATH, SELAMARK_FFMPEG_DIR) proves nothing about the build. From source,
     any ffmpeg that is found will do."""
-    from sela_mark.video import _bundle_dirs, ffmpeg_paths
+    from sela_mark.video import bundle_dirs, ffmpeg_paths
     ff, fp = ffmpeg_paths()
     if not getattr(sys, "frozen", False):
         return Path(ff).is_file() and Path(fp).is_file(), f"from source: {ff}, {fp}"
-    homes = {d.resolve() for d in _bundle_dirs()}
+    homes = {d.resolve() for d in bundle_dirs()}
     ok = all(Path(p).resolve().parent in homes for p in (ff, fp))
     return ok, f"{ff}, {fp}" + ("" if ok else f": not the app's own, which are in {sorted(map(str, homes))}")
 
@@ -359,12 +359,17 @@ def _journey(out: Path, record, report: dict) -> None:
     w.show_page(2)
     shot(w, "04-jobs")
 
+    changed = replace(w.prefs, check_updates=not w.prefs.check_updates)
+    w.apply_prefs(changed)              # as Preferences > Save does
     w.shutdown()
 
+    # Reopened: a new window over what the first one saved (its settings file and its library).
     w2 = MainWindow(store(state, out))
     w2.resize(1600, 1000)
     w2.show()
     record("restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest})
+    record("restart keeps the settings", w2.prefs == changed and changed != store(state, out).default_prefs(),
+           f"update check {'on' if w2.prefs.check_updates else 'off'}, copies in {w2.prefs.copies_dir}")
     m2 = w2.mark
     m2.load_source(long)
     m2.add_names(["Cancel One", "Cancel Two"])
@@ -385,8 +390,8 @@ def _journey(out: Path, record, report: dict) -> None:
     record("black source refused with a message", m2.driver.run.phase is Phase.FAILED and bool(msg), msg)
     shot(w2, "05-error")
 
-    def sheet():
-        shown = [s for s in w2.findChildren(QWidget, "Sheet") if s.isVisible()]
+    def sheet(win=None):
+        shown = [s for s in (win or w2).findChildren(QWidget, "Sheet") if s.isVisible()]
         return shown[-1] if shown else None
 
     m2.load_source(long)
@@ -403,3 +408,16 @@ def _journey(out: Path, record, report: dict) -> None:
            asked is not None and closed and after == before,
            f"asked: {asked is not None}; closed: {closed}; new files: {sorted(set(after) - set(before))}; gone: {sorted(set(before) - set(after))}")
     w2.shutdown()
+
+    # Opened again after that quit: the jobs and the settings are there, and nothing is left to clean up.
+    w3 = MainWindow(store(state, out))
+    w3.resize(1600, 1000)
+    w3.show()
+    wait(lambda: False, 0.5)
+    left = sheet(w3)
+    jobs = {e.manifest for e in w3.library.entries}
+    record("reopened after that quit: the jobs, the settings, nothing half made",
+           jobs == {manifest, second.manifest} and w3.prefs == changed and left is None,
+           f"jobs: {len(jobs)}; settings kept: {w3.prefs == changed}; " +
+           (f"a sheet came up: {left.title.text()}" if left is not None else "no leftovers named"))
+    w3.shutdown()

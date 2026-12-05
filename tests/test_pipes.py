@@ -4,11 +4,13 @@ import subprocess
 import sys
 import threading
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
 from sela_mark import video
 from sela_mark.embed import _Feed
+from sela_mark.errors import UnreadableVideo
 from sela_mark.video import Info, open_encoder, read_yuv
 
 CHATTY = r'''
@@ -76,8 +78,9 @@ def test_a_chatty_decoder_still_delivers_its_frames(chatty):
 
 def test_a_failing_decoder_names_its_last_words(chatty):
     chatty("decode-fails")
-    with pytest.raises(RuntimeError, match="moov atom not found"):
+    with pytest.raises(UnreadableVideo, match="moov atom not found") as e:
         within(20, lambda: list(read_yuv("in.mp4", "", (64, 36))))
+    assert isinstance(e.value, RuntimeError) and e.value.path == Path("in.mp4"), "named, and the file it is about"
 
 
 def test_a_chatty_encoder_takes_every_frame_and_its_failure_is_named(chatty, tmp_path):

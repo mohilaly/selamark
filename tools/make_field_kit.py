@@ -7,7 +7,8 @@ app's keys folder, never beside the copies). tools/field_test_trace.py traces wh
 
 The excerpt is cut from SOURCE without re-encoding (from the keyframe at or before --start) into
 STORE/source/, and is the job's source. The copies are made as the Mark page makes them (visible
-name, default quality), with a fixed key, so a trace names the same person every run.
+name, default quality), with a fresh secret key as for any job (it marks real footage): the trace
+reads it from the store's key file.
 """
 from __future__ import annotations
 
@@ -80,7 +81,6 @@ def main() -> int:
     from sela_mark.video import ffmpeg_paths
     from selamark_app.engine import settings_for
     from selamark_app.model import MarkJob
-    from selamark_app.store import fixed_key
 
     kit, store = a.kit.expanduser(), a.store.expanduser()
     if kit.exists() and any(kit.iterdir()):
@@ -93,8 +93,7 @@ def main() -> int:
                     f"{a.seconds:.3f}", "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", str(excerpt)], check=True)
     mj = MarkJob(excerpt, job, NAMES, kit, store / "keys", encoder=a.encoder)
     t0 = time.monotonic()
-    manifest = embed(excerpt, kit, list(NAMES), job, settings_for(mj), store / "keys", visible=True,
-                     key=fixed_key(job))
+    manifest = embed(excerpt, kit, list(NAMES), job, settings_for(mj), store / "keys", visible=True)
     files = dict(zip(NAMES, (f for _, f in output_names(job, list(NAMES)))))
     (kit / "README.txt").write_text(README.format(
         minutes=round(a.seconds / 60), a=f'"{NAMES[0]}"', b=f'"{NAMES[1]}"', c=f'"{NAMES[2]}"',

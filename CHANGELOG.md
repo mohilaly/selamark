@@ -2,6 +2,23 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## Unreleased
+
+Fixes from a review of 0.8.0. Nothing changes how a copy is marked or how a mark is read.
+
+- **A trace says why a job could not be checked.** A job whose key file names a picture filter this ffmpeg lacks now names the filter; before, the answer was "Needs the original film" and asked you to relink it. A damaged key file is named as damaged, and a file ffmpeg cannot read to its end is named as that file. Relink Original is offered only when an original is what is missing.
+- **The Trace bar turns green only when a person is named.** A finished search that names nobody stays plain.
+- **Playback runs a Pre-filter where a render does** (before the crop of an odd-sized picture), so what plays is what a paused frame and the copies show.
+- **The update check cannot be redirected to this computer.** A redirect from GitHub to a local address ends the check, like any other redirect off `api.github.com`.
+- **The Windows installer installs for you only.** It no longer asks "for all users?". If you chose "all users" with 0.8.0, uninstall that copy first (Settings > Apps): the new installer will not replace it.
+
+**For developers**
+- The release workflow runs the engine tests, the slow ones too, on Windows and an Apple silicon Mac before a release is drafted.
+- The self-test also checks that a changed setting is there after reopening, and that the app opens again cleanly after a quit in the middle of a render.
+- `docs/APP-PLAN.md` lists every engine name the app may use, and a fast test holds the app to it. New named errors: `UnreadableVideo`, `DamagedKeyFile`.
+- `tools/make_field_kit.py` draws a fresh secret key for each kit (it used a fixed test key).
+- The bench's lower pass bar for three copies averaged is stated in the README.
+
 ## 0.8.0 (4 December 2026)
 
 The first release for people outside the studio: installers built and checked by GitHub Actions, and updates from inside the app.

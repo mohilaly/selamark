@@ -165,6 +165,12 @@ def allowed_api_url(url: str) -> bool:
     return parts.scheme == "http" and parts.hostname == LOOPBACK and port is not None
 
 
+def _local(url: str) -> bool:
+    """Whether an address is the local stand-in (plain HTTP on the loopback address)."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "http" and parts.hostname == LOOPBACK
+
+
 def tls() -> ssl.SSLContext:
     """The system's trusted roots. A frozen Python may not know where they are on macOS: use the
     system's own bundle there."""
@@ -179,11 +185,12 @@ def tls() -> ssl.SSLContext:
 
 class _StayOnTheApi(urllib.request.HTTPRedirectHandler):
     """A redirect is followed only to another address the check may ask (a renamed repository's
-    API address); anything else ends the check."""
+    API address); anything else ends the check. GitHub's API never sends the check to this
+    computer: the local stand-in is reached only by a request that started on it."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urllib.parse.urljoin(req.full_url, newurl)
-        if not allowed_api_url(target):
+        if not allowed_api_url(target) or (_local(target) and not _local(req.full_url)):
             raise UpdateError(Problem.SERVER, f"redirected off {API_HOST} to {target}")
         return super().redirect_request(req, fp, code, msg, headers, target)
 

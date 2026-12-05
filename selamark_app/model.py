@@ -23,6 +23,8 @@ from sela_mark.detect import Evidence
 from sela_mark.progress import Batch
 
 if TYPE_CHECKING:
+    from sela_mark.video import Info
+
     from .search import Job
 
 # ---------- runs: one state machine for a render and for a trace ----------
@@ -889,6 +891,7 @@ class ClipFacts:
     size_bytes: int
     chain: str = field(default="", compare=False)
     sar: Fraction = Fraction(1)        # pixel shape: 64/45 makes 720 x 576 a 16:9 picture
+    info: Info | None = field(default=None, compare=False)     # the file as probed, its odd size too
 
     @property
     def aspect(self) -> float:

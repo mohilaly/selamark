@@ -58,3 +58,13 @@ def test_the_mac_app_asks_for_the_macos_its_libraries_need():
     assert floor >= max(_macos_tags()), (floor, max(_macos_tags()))
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert re.search(rf"macOS {floor[0]} \w+ or later, Apple silicon", readme), "README's system requirements"
+
+
+def test_the_windows_installer_installs_for_the_user_only():
+    """The wizard asked "for me only, or for all users?" (and for an administrator's password on
+    the second), while the README says it installs for you only, with no administrator rights."""
+    iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
+    assert re.search(r"^PrivilegesRequired=lowest\s*$", iss, re.M), "no administrator rights"
+    assert "PrivilegesRequiredOverridesAllowed" not in iss, "and no question that offers them"
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "It installs for you only (no administrator rights)" in readme
