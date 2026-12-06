@@ -182,6 +182,20 @@ class StatusDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class StepBox(QDoubleSpinBox):
+    """A number box that knows when its value comes from its arrows (or Up, Down, the wheel) and
+    not from typing: `stepping` is true while a step is applied."""
+
+    stepping = False
+
+    def stepBy(self, steps: int) -> None:
+        self.stepping = True
+        try:
+            super().stepBy(steps)
+        finally:
+            self.stepping = False
+
+
 class MarkPage(QWidget):
     job_made = Signal(object)              # LibraryEntry
     card_default_saved = Signal(object)    # Preferences: this card is what new jobs start with
@@ -297,7 +311,7 @@ class MarkPage(QWidget):
         self.card_place.setToolTip("Where the name sits. You can also drag the name in the viewer.")
         self.card_place.activated.connect(self._place_picked)
         percent = (CARD_XY[0] * 100, CARD_XY[1] * 100)
-        self.card_x = spin(QDoubleSpinBox(), percent, 1, " %", 1, "The name's centre, from the left edge")
+        self.card_x = spin(StepBox(), percent, 1, " %", 1, "The name's centre, from the left edge")
         self.card_y = spin(QDoubleSpinBox(), percent, 1, " %", 1, "The name's centre, from the top edge")
         self.card_both = QCheckBox("Also on the opposite side")
         self.card_both.setToolTip("A second name, mirrored on the other side of the picture")
@@ -685,9 +699,10 @@ class MarkPage(QWidget):
         they were the ones typed in, so a named place keeps its exact spot."""
         look, typed = self._look, self.sender()
         x = round(self.card_x.value() / 100, 4) if typed is self.card_x else look.x
-        if typed is self.card_x and look.both and look.x == 0.5 and 0 < round(abs(x - 0.5), 6) < CARD_MEET:
-            # Out of the middle with a name opposite: to the nearest spot with room for the two
-            # (a step short of it would only come back to the middle).
+        if self.card_x.stepping and look.both and look.x == 0.5 and 0 < round(abs(x - 0.5), 6) < CARD_MEET:
+            # An arrow out of the middle with a name opposite: to the nearest spot with room for
+            # the two (a step short of it would only come back to the middle). A typed spot this
+            # near the middle is the middle, like any other.
             x = 0.5 - CARD_MEET if x < 0.5 else 0.5 + CARD_MEET
         y = round(self.card_y.value() / 100, 4) if typed is self.card_y else look.y
         self.set_look(CardLook(x, y, self.card_both.isChecked(), self.card_size.value(), self.card_opacity.value(),

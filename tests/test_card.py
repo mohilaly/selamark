@@ -231,7 +231,8 @@ def test_two_names_brought_to_the_middle_are_one():
 
 @pytest.mark.parametrize("bad", [dict(card_show_s=3, card_every_s=float("nan")), dict(card_show_s=float("inf"), card_every_s=9),
                                  dict(card_show_s=3, card_every_s=9, card_fade_s=float("nan")), dict(card_x=float("nan")),
-                                 dict(card_size=10 ** 400), dict(card_opacity="80")])
+                                 dict(card_size=10 ** 400), dict(card_opacity="80"),
+                                 dict(card_show_s=3, card_every_s=10 ** 400)])
 def test_a_card_setting_that_is_no_number_is_refused(bad):
     with pytest.raises(ValueError, match="card"):
         card_level(0.0, Settings(**bad))

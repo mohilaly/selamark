@@ -82,9 +82,12 @@ def test_a_typed_spot_is_custom_and_a_named_place_keeps_its_exact_spot(window, f
     assert m.look().x == 0.4 and m.look().y == 0.5125 and m.card_place.currentText() == "Custom"
     m.card_x.setValue(50)
     assert m.card_place.currentText() == "Centre"
-    m.card_x.setValue(40)
-    m.card_x.setValue(48)
-    assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, brought near the middle the two are one"
+    for typed in (48, 52):          # typed, from the middle or from outside it, either side
+        m.card_x.setValue(typed)
+        assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, near the middle the two are one"
+        m.card_x.setValue(40)
+        m.card_x.setValue(typed)
+        assert m.look().x == 0.5 and m.card_x.value() == 50, typed
     m.card_both.setChecked(False)
     m.card_x.setValue(48)
     assert m.look().x == 0.48, "one name alone sits where it is put"
