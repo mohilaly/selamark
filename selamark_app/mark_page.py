@@ -339,7 +339,7 @@ class MarkPage(QWidget):
                              self.card_fade, self.card_default_btn, self.card_reset_btn]
         self._look = CardLook()
         vis = form([self.visible, ("Header", self.header), ("Footer", self.footer),
-                    ("Position", self.card_place), ("Across, down", row(self.card_x, self.card_y)), self.card_both,
+                    ("Position", self.card_place), ("Across", self.card_x), ("Down", self.card_y), self.card_both,
                     ("Size", self.card_size), ("Opacity", self.card_opacity),
                     ("Show", self.card_when), ("For", self.card_show), ("Every", self.card_every),
                     ("Fade", self.card_fade), self.card_when_note,
