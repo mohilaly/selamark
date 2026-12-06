@@ -298,9 +298,13 @@ def _journey(out: Path, record, report: dict) -> None:
     m.job_name.setText("Second_Job")
     # Its card is placed, sized and set to come and go: 3 s of every 6 s, fading over 1 s.
     m.set_look(CardLook(0.5, 0.3, False, 150, 80, True, 3.0, 6.0, 1.0))
-    m.render()
-    wait(lambda: not m.driver.busy, 600)
-    ok = m.driver.run.phase is Phase.DONE
+    # It waits in the queue first, and is made from there, as a job set up for later is.
+    queued = m.add_to_queue()
+    record("a job added to the queue waits there, and on disk", queued and not m.driver.busy and
+           [j.job for j in m.queue] == ["Second_Job"] == [j.job for j in w.store.queue()], m.rows_msg.text.text())
+    m.render()                      # Render Queue: the main button, while a job waits
+    wait(lambda: not m.driver.busy and m._queue_run is None, 600)
+    ok = m.driver.run.phase is Phase.DONE and not m.queue and not w.store.queue()
     record("second job from the same film rendered", ok, m.rows_msg.text.text())
     if not ok:
         return

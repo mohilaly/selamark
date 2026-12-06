@@ -13,7 +13,7 @@ from typing import Callable
 
 from PySide6.QtCore import QByteArray, QSettings, QStandardPaths
 
-from .model import Library, Preferences, default_copies_dir
+from .model import Library, MarkJob, Preferences, default_copies_dir, job_from_raw, job_to_raw
 
 
 def fixed_key(job: str) -> bytes:
@@ -66,6 +66,29 @@ class Store:
         tmp = self.library_path.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(lib.dumps(), encoding="utf-8")
         os.replace(tmp, self.library_path)
+
+    @property
+    def queue_path(self) -> Path:
+        return self.data_dir / "queue.json"
+
+    def queue(self) -> list[MarkJob]:
+        """The jobs waiting to be made (Mark page, Add to Queue), in order. A file that cannot be
+        read, or an entry that is no job, is left out."""
+        try:
+            items = json.loads(self.queue_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        jobs = [job_from_raw(i, self.data_dir / "cache") for i in items] if isinstance(items, list) else []
+        return [j for j in jobs if j is not None]
+
+    def save_queue(self, jobs: list[MarkJob]) -> None:
+        if not jobs:
+            self.queue_path.unlink(missing_ok=True)
+            return
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.queue_path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps([job_to_raw(j) for j in jobs], ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.queue_path)
 
     @property
     def renders_dir(self) -> Path:

@@ -142,7 +142,10 @@ class MainWindow(QMainWindow):
         self._act(pb, "Reveal Hidden Mark", pair.reveal_btn.toggle, "R", TRACE)
 
         r = mb.addMenu("&Render")
-        self._act(r, "Render All", self.mark.render, "Ctrl+R", MARK)
+        render = self._act(r, "Render All", self.mark.render, "Ctrl+R", MARK)
+        self.mark.queue_changed.connect(lambda n: render.setText("Render Queue" if n else "Render All"))
+        render.setText("Render Queue" if self.mark.queue else "Render All")
+        self._act(r, "Add to Queue", self.mark.add_to_queue, "Ctrl+Shift+R", MARK)
         self._act(r, "Cancel Render", self.mark.cancel, None, MARK)
         r.addSeparator()
         self._act(r, "Trace", self.trace.trace, "Ctrl+T", TRACE)
@@ -411,6 +414,7 @@ class MainWindow(QMainWindow):
 
     def shutdown(self) -> None:
         self.save_state()
+        self.mark.stop_queue()          # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
         self.trace.driver.stop_now()
         self._record_leftovers()

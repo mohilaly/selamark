@@ -5,36 +5,38 @@ import os
 import shutil
 import subprocess
 import time
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QHBoxLayout, QHeaderView, QLineEdit, QScrollArea, QSpinBox, QSplitter,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox,
+                               QDoubleSpinBox, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu, QScrollArea, QSpinBox, QSplitter,
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView, QVBoxLayout, QWidget)
 
 from sela_mark.embed import Settings
 from sela_mark.errors import NoFfmpeg
 from sela_mark.video import available_filters
 
-from . import engine, thumbs
+from . import engine, theme, thumbs
 from .driver import RunDriver
-from .model import (CARD_EVERY_S, CARD_FADE_S, CARD_MEET, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE, CARD_XY,
+from .model import (CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE, CARD_XY,
                     ENCODER_LABEL, ENCODER_NAME, STAGE_WORDS, CancelledEv, CardLook, ClipFacts, Failed, Finished, Kept,
                     LibraryEntry, MarkJob, Phase, Preferences, ProblemKind, Progressed, RecipientRow, RenderEstimate,
                     RenderOutcome, RowStatus, Run, add_names, clock_text, duration_text, estimate_render,
                     folder_problem, job_problems, kept_words, parse_names, remove, rename, rows_after, rows_for_progress,
-                    pre_filter_problem, size_text, span_text, suggest_job, unproven_words)
+                    pre_filter_problem, quality_words, seconds_text, size_text, span_text, suggest_job,
+                    unproven_words)
 from .runner import EngineProcess, kept_after_stop, record_render, render_leftovers, run_render
 from .store import Store
 from .theme import C
 from .viewer import Viewer
-from .widgets import (REMOVE_KEY, ActionBar, DropZone, EmptyState, FactsGrid, InlineMessage, Panel, PathField,
-                      Section, Sheet, button, eat_wheel, form, label, reveal, set_prop, shortcut, table_header,
-                      tool_button)
+from .widgets import (REMOVE_KEY, ActionBar, AnchorGrid, DropZone, DurationBox, EmptyState, FactsGrid,
+                      InlineMessage, Panel, PathField, QualityBox, Section, Segmented, Sheet, SliderBox, button,
+                      eat_wheel, form, label, reveal, set_prop, shortcut, show_row, table_header, tool_button)
 
 VIDEO_FILTER = "Video files (*.mp4 *.mov *.mxf *.mkv *.avi *.m4v *.webm *.mpg *.ts);;All files (*)"
 STATUS_COLOR = {RowStatus.READY: C["dim"], RowStatus.QUEUED: C["faint"], RowStatus.ENCODING: C["accent"],
@@ -196,9 +198,26 @@ class StepBox(QDoubleSpinBox):
             self.stepping = False
 
 
+@dataclass
+class QueueRun:
+    """The queue being made: what is left of it, and how each job has gone so far."""
+    pending: list[MarkJob]
+    total: int
+    index: int = 0
+    current: MarkJob | None = None
+    stopping: bool = False              # Cancel (or Stop and Quit) was asked for: no further job is started
+    made: list[MarkJob] = field(default_factory=list)
+    failed: list[tuple[MarkJob, str]] = field(default_factory=list)
+
+
+def count(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 class MarkPage(QWidget):
     job_made = Signal(object)              # LibraryEntry
     card_default_saved = Signal(object)    # Preferences: this card is what new jobs start with
+    queue_changed = Signal(int)            # how many jobs wait in the queue
     busy_changed = Signal(bool)
 
     def __init__(self, store: Store, prefs: Preferences):
@@ -210,6 +229,10 @@ class MarkPage(QWidget):
         self._record: Path | None = None    # the running render's record (runner.record_render)
         self._stop_bar: str | None = None   # what the bar says after a hard stop that kept copies
         self._auto_job = ""
+        self.queue: list[MarkJob] = store.queue()       # jobs set up and waiting to be made (Add to Queue)
+        self._queue_run: QueueRun | None = None         # while the queue is being made
+        self._queue_shown = -1                          # the count `queue_changed` last gave
+        self._made_anyway = False       # the run was stopped hard, but its copies and key are all there
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self._build()
@@ -253,11 +276,9 @@ class MarkPage(QWidget):
         self.top.setChildrenCollapsible(False)
         self.top.addWidget(self.source_panel)
         self.top.addWidget(self.viewer)
-        self.top.addWidget(self.inspector)
         self.top.setStretchFactor(0, 0)
         self.top.setStretchFactor(1, 1)
-        self.top.setStretchFactor(2, 0)
-        self.top.setSizes([280, 900, 330])
+        self.top.setSizes([280, 900])
 
         self.recipients = self._build_recipients()
 
@@ -268,17 +289,37 @@ class MarkPage(QWidget):
         self.split.setStretchFactor(0, 1)
         self.split.setStretchFactor(1, 0)
         self.split.setSizes([620, 300])
-        root.addWidget(self.split, 1)
+
+        # The Inspector runs the whole height of the page, beside the viewer and the recipients:
+        # its settings are in sight without scrolling on a window of ordinary height.
+        self.main = QSplitter(Qt.Orientation.Horizontal)
+        self.main.setChildrenCollapsible(False)
+        self.main.addWidget(self.split)
+        self.main.addWidget(self.inspector)
+        self.main.setStretchFactor(0, 1)
+        self.main.setStretchFactor(1, 0)
+        self.main.setSizes([1180, 350])
+        root.addWidget(self.main, 1)
 
         self.render_btn = button("Render All", "primary", "render", self.render, C["on_accent"])
         self.render_btn.setToolTip(f"Make one marked copy per recipient ({shortcut('Ctrl+R')})")
         self.cancel_btn = button("Cancel", "danger", None, self.cancel)
         self.reveal_btn = button("Reveal Copies", None, "reveal", self.reveal_copies)
-        self.bar = ActionBar(self.render_btn, self.cancel_btn, [self.reveal_btn])
+        self.queue_btn = button("Add to Queue", None, "queue-add", self.add_to_queue)
+        self.queue_btn.setToolTip("Keep this job for later and set up the next one. Render Queue makes them one "
+                                  f"after another ({shortcut('Ctrl+Shift+R')})")
+        self.queue_view_btn = button("", "flat", "queue", self.show_queue)
+        self.queue_view_btn.setToolTip("The jobs in the queue: take one out, or clear them")
+        self.bar = ActionBar(self.render_btn, self.cancel_btn, [self.queue_view_btn, self.reveal_btn],
+                             beside=[self.queue_btn])
         root.addWidget(self.bar)
 
     def _build_inspector(self) -> QWidget:
         self.visible = QCheckBox("Show the recipient's name on the picture")
+        # Whose card the viewer shows. Before anyone is added it is a sample name, and says so.
+        self.card_name = eat_wheel(self.viewer.recipient)
+        self.card_name_hint = label("A sample, until you add recipients. Each copy shows its own recipient's "
+                                    "name in this line.", "hint", wrap=True)
         self.header = QLineEdit()
         self.header.setPlaceholderText("Small line above the name (optional)")
         self.footer = QLineEdit()
@@ -306,47 +347,65 @@ class MarkPage(QWidget):
             for x in widgets:
                 lay.addWidget(x, 1)
             return w
-        self.card_place = eat_wheel(QComboBox())
-        self.card_place.addItems([n for n, _, _ in CARD_PLACES] + ["Custom"])
-        self.card_place.setToolTip("Where the name sits. You can also drag the name in the viewer.")
-        self.card_place.activated.connect(self._place_picked)
+
+        # Position: nine spots on a small picture, and the exact spot as X and Y beside it. The
+        # name can also be dragged in the viewer.
+        self.card_place = AnchorGrid(CARD_PLACES, "Click a spot to put the name there. You can also drag the name "
+                                                  "in the viewer, or type where its centre is.")
+        self.card_place.picked.connect(self._place_picked)
         percent = (CARD_XY[0] * 100, CARD_XY[1] * 100)
         self.card_x = spin(StepBox(), percent, 1, " %", 1, "The name's centre, from the left edge")
         self.card_y = spin(QDoubleSpinBox(), percent, 1, " %", 1, "The name's centre, from the top edge")
+        xy = QWidget()
+        g = QGridLayout(xy)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(6)
+        g.setVerticalSpacing(4)
+        for i, (k, box) in enumerate((("X", self.card_x), ("Y", self.card_y))):
+            g.addWidget(label(k, "key"), i, 0)
+            g.addWidget(box, i, 1)
+        g.setColumnStretch(1, 1)
+        place = QWidget()
+        pl = QHBoxLayout(place)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(10)
+        pl.addWidget(self.card_place, 0, Qt.AlignmentFlag.AlignTop)
+        pl.addWidget(xy, 1)
         self.card_both = QCheckBox("Also on the opposite side")
         self.card_both.setToolTip("A second name, mirrored on the other side of the picture")
         self.card_both.toggled.connect(self._look_edited)
-        self.card_size = spin(QSpinBox(), CARD_SIZE, 5, " %", tip="Every line of the card. At 100% the name is "
-                                                                   "11% of the picture's height.")
-        self.card_opacity = spin(QSpinBox(), CARD_OPACITY, 1, " %", tip="How solid the name is. The header and "
-                                                                         "footer stay a little stronger.")
-        self.card_when = eat_wheel(QComboBox())
-        self.card_when.addItems(["All the time", "Now and then"])
-        self.card_when.setToolTip("Whether the card stays on the picture or comes and goes")
+        self.card_size = SliderBox(*CARD_SIZE, 1, " %", tip="Every line of the card. At 100% the name is 11% of "
+                                                              "the picture's height.")
+        self.card_opacity = SliderBox(*CARD_OPACITY, 1, " %", tip="How solid the name is. The header and the "
+                                                                  "footer are a little stronger.")
+        self.card_when = Segmented(["All the time", "Now and then"],
+                                   ["The name is on the picture from the first frame to the last",
+                                    "The name comes and goes: on for a while, off for a while, again and again"])
         self.card_when.currentIndexChanged.connect(self._look_edited)
-        self.card_show = spin(QDoubleSpinBox(), CARD_SHOW_S, 1, " s", 1, "How long the card stays each time")
-        self.card_every = spin(QDoubleSpinBox(), CARD_EVERY_S, 5, " s", 1, "How often it comes: the card shows at "
-                                                                           "the start of every stretch this long")
-        self.card_fade = spin(QDoubleSpinBox(), CARD_FADE_S, 0.5, " s", 1, "How long it takes to fade in, and to "
-                                                                           "fade out. 0 cuts.")
+        self.card_show = DurationBox(*CARD_SHOW_S, tip="How long the name stays on the picture each time. "
+                                                       "Type 5, 1:30 or 2 min.")
+        self.card_off = DurationBox(*CARD_OFF_S, tip="How long the name stays away before it comes back")
+        self.card_fade = SliderBox(*CARD_FADE_S, 0.1, " s", 1, "How long it takes to fade in, and to fade out. "
+                                                               "0 cuts.")
+        for w in (self.card_size, self.card_opacity, self.card_show, self.card_off, self.card_fade):
+            w.valueChanged.connect(self._look_edited)
         self.card_when_note = label("", "hint", wrap=True)
         self.card_default_btn = button("Save as Default", None, None, self._save_card_default)
         self.card_default_btn.setToolTip("New jobs start with this card: its lines, look and timing")
         self.card_reset_btn = button("Reset", None, None, self._reset_card)
         self.card_reset_btn.setToolTip("Back to the look SELAMARK comes with: a name on each side, all the time")
-        self.card_widgets = [self.header, self.footer, self.card_place, self.card_x, self.card_y, self.card_both,
-                             self.card_size, self.card_opacity, self.card_when, self.card_show, self.card_every,
-                             self.card_fade, self.card_default_btn, self.card_reset_btn]
+        self.card_widgets = [self.card_name, self.header, self.footer, self.card_place, self.card_x, self.card_y,
+                             self.card_both, self.card_size, self.card_opacity, self.card_when, self.card_show,
+                             self.card_off, self.card_fade, self.card_default_btn, self.card_reset_btn]
         self._look = CardLook()
-        vis = form([self.visible, ("Header", self.header), ("Footer", self.footer),
-                    ("Position", self.card_place), ("Across", self.card_x), ("Down", self.card_y), self.card_both,
-                    ("Size", self.card_size), ("Opacity", self.card_opacity),
-                    ("Show", self.card_when), ("For", self.card_show), ("Every", self.card_every),
-                    ("Fade", self.card_fade), self.card_when_note,
-                    row(self.card_default_btn, self.card_reset_btn),
-                    label("The same card is drawn on every copy, with each recipient's own name. Drag the name "
-                          "in the viewer to place it. The hidden mark is on every frame, whatever the card does.",
-                          "hint", wrap=True)])
+        self.card_form = vis = form([
+            self.visible, ("Name", self.card_name), self.card_name_hint,
+            ("Header", self.header), ("Footer", self.footer),
+            ("Position", place), self.card_both,
+            ("Size", self.card_size), ("Opacity", self.card_opacity),
+            ("Show", self.card_when), ("On for", self.card_show), ("Off for", self.card_off),
+            ("Fade", self.card_fade), self.card_when_note,
+            row(self.card_default_btn, self.card_reset_btn)])
 
         self.alpha = eat_wheel(QDoubleSpinBox())
         self.alpha.setRange(0.6, 2.4)
@@ -393,18 +452,19 @@ class MarkPage(QWidget):
                           Qt.AlignmentFlag.AlignTop)
         kr.addLayout(tag_row)
         self.encoder = eat_wheel(QComboBox())
-        self.encoder.currentIndexChanged.connect(self._edited)
-        self.crf = eat_wheel(QSpinBox())
-        self.crf.setRange(10, 30)
-        self.crf.valueChanged.connect(self._edited)
-        self.crf.setToolTip("Lower is higher quality and bigger files. 17 looks the same as the source.")
+        self.encoder.currentIndexChanged.connect(self._output_changed)
+        self.crf = QualityBox()
+        self.crf.valueChanged.connect(self._output_changed)
+        self.quality_note = label("", "hint", wrap=True)
         self.parallel = eat_wheel(QSpinBox())
         self.parallel.setRange(1, 16)
-        self.parallel.valueChanged.connect(self._edited)
-        self.parallel.setToolTip("How many copies are encoded together from one read of the source")
+        self.parallel.valueChanged.connect(self._output_changed)
+        self.parallel.setToolTip("How many copies are made at the same time, from one read of the source. More "
+                                 "is faster, until the computer has no more to give.")
         self.folder_msg = InlineMessage()
         out = form([("Job name", self.job_name), ("Copies", self.copies), ("Keys", keys_row), self.folder_msg,
-                    ("Encoder", self.encoder), ("Quality", self.crf), ("Parallel", self.parallel)])
+                    ("Encoder", self.encoder), ("Quality", self.crf), self.quality_note,
+                    ("At once", self.parallel)])
 
         body = QWidget()
         lay = QVBoxLayout(body)
@@ -419,23 +479,35 @@ class MarkPage(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(body)
         panel = Panel("Inspector", scroll)
-        panel.setMinimumWidth(300)
+        panel.setMinimumWidth(320)
         self.inspector_body = body
         return panel
 
     def _build_recipients(self) -> QWidget:
+        """The people who get a copy. Its bar says what can be done, each with its own picture:
+        add one, paste many, import a file, remove."""
         self.add_input = QLineEdit()
-        self.add_input.setPlaceholderText("Type a name and press Enter")
-        self.add_input.setFixedWidth(260)
+        self.add_input.setObjectName("AddName")
+        self.add_input.setPlaceholderText("Add a recipient: type a name and press Enter")
+        self.add_input.addAction(theme.icon("user-add", C["dim"]), QLineEdit.ActionPosition.LeadingPosition)
+        self.add_input.setMinimumWidth(220)
+        self.add_input.setMaximumWidth(420)
         self.add_input.returnPressed.connect(self.add_from_input)
-        self.add_btn = tool_button("Add", "add", "Add the typed name", "tool", self.add_from_input)
         paste = shortcut(QKeySequence.StandardKey.Paste)
-        self.paste_btn = tool_button("Paste List", "paste", f"Add one name per line from the clipboard ({paste})",
-                                     "tool", self.paste_names)
-        self.import_btn = tool_button("Import", "import", "Add names from a CSV or TXT file", "tool",
-                                      self.import_names)
-        self.remove_btn = tool_button("Remove", "remove", f"Remove the selected recipients ({shortcut(REMOVE_KEY)})",
-                                      "tool", self.remove_selected)
+
+        def tool(text, icon_name, tip, slot, kind="bar"):
+            b = button(text, kind, icon_name, slot, C["red"] if kind == "bar-danger" else C["text"])
+            b.setIconSize(QSize(16, 16))
+            b.setToolTip(tip)
+            return b
+        self.add_btn = tool("Add", "add", "Add the typed name", self.add_from_input, "bar-accent")
+        self.add_btn.setIcon(theme.icon("add", C["accent"], C["accent_hi"]))
+        self.paste_btn = tool("Paste List", "paste", f"Add one name per line from the clipboard ({paste})",
+                              self.paste_names)
+        self.import_btn = tool("Import File", "import", "Add names from a CSV or TXT file",
+                               lambda: self.import_names())
+        self.remove_btn = tool("Remove", "trash", f"Remove the selected recipients ({shortcut(REMOVE_KEY)})",
+                               self.remove_selected, "bar-danger")
         self.thumbs = thumbs.Thumbs(self.store.data_dir / "thumbs")
         self.model = RecipientsModel(self.thumbs)
         self.model.rename_requested.connect(self.rename_row)
@@ -462,15 +534,29 @@ class MarkPage(QWidget):
         self.table.selectionModel().selectionChanged.connect(self._selection_changed)
         for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):   # a Mac's delete key
             QShortcut(key, self.table, self.remove_selected, context=Qt.ShortcutContext.WidgetShortcut)
-        self.empty = EmptyState("page-jobs", "No recipients yet",
+        self.empty = EmptyState("users", "No recipients yet",
                                 f"Type a name above and press Enter, paste a list ({paste}),\n"
                                 "or import a CSV or TXT file. Each recipient gets their own copy.")
         self.rows_msg = InlineMessage()
+
+        tools = QFrame()
+        tools.setObjectName("ToolRow")
+        t = QHBoxLayout(tools)
+        t.setContentsMargins(10, 0, 10, 0)
+        t.setSpacing(6)
+        t.addWidget(self.add_input, 1)
+        t.addWidget(self.add_btn)
+        t.addSpacing(10)
+        t.addWidget(self.paste_btn)
+        t.addWidget(self.import_btn)
+        t.addStretch(1)
+        t.addWidget(self.remove_btn)
 
         body = QWidget()
         b = QVBoxLayout(body)
         b.setContentsMargins(0, 0, 0, 0)
         b.setSpacing(0)
+        b.addWidget(tools)
         b.addWidget(self.table, 1)
         b.addWidget(self.empty, 1)
         msg_wrap = QWidget()
@@ -479,8 +565,7 @@ class MarkPage(QWidget):
         mw.addWidget(self.rows_msg)
         self.msg_wrap = msg_wrap
         b.addWidget(msg_wrap)
-        panel = Panel("Recipients", body, [self.add_input, self.add_btn, self.paste_btn, self.import_btn,
-                                          self.remove_btn])
+        panel = Panel("Recipients", body)
         self.recipients_panel = panel
         return panel
 
@@ -504,6 +589,7 @@ class MarkPage(QWidget):
             self.parallel.setValue(p.parallel)
             self.alpha.setValue(1.2)
             self.seg.setValue(1.0)
+            self._output_changed()
         self.set_encoders([p.encoder] if first else [self.encoder.itemData(i) for i in range(self.encoder.count())],
                           p.encoder)
         self._folders_changed()
@@ -543,6 +629,7 @@ class MarkPage(QWidget):
         self.drop.set_text(facts.path.name, "Drop another video to replace it")
         self.viewer.load(facts, self.pre_filter.text().strip() or None)
         self._card_settings_changed()
+        self._output_changed()
         if not self.job_name.text() or self.job_name.text() == self._auto_job:
             self._auto_job = suggest_job(path, date.today().strftime("%Y%m%d"))
             self.job_name.setText(self._auto_job)
@@ -660,6 +747,7 @@ class MarkPage(QWidget):
         self.table.setVisible(has)
         self.empty.setVisible(not has)
         self.recipients_panel.set_count(len(self.rows) or None)
+        self.card_name_hint.setVisible(not has)
         self._refresh_bar(self.driver.run)
 
     # ---------- inspector ----------
@@ -676,11 +764,11 @@ class MarkPage(QWidget):
     def set_look(self, look: CardLook) -> None:
         """Show `look` in the controls and on the viewer's card."""
         self._look = look = look.valid()
-        boxes = (self.card_place, self.card_x, self.card_y, self.card_both, self.card_size, self.card_opacity,
-                 self.card_when, self.card_show, self.card_every, self.card_fade)
+        boxes = (self.card_x, self.card_y, self.card_both, self.card_size, self.card_opacity, self.card_when,
+                 self.card_show, self.card_off, self.card_fade)
         for w in boxes:
             w.blockSignals(True)
-        self.card_place.setCurrentText(look.place)
+        self.card_place.set_spot(look.x, look.y, look.both)
         self.card_x.setValue(look.x * 100)
         self.card_y.setValue(look.y * 100)
         self.card_both.setChecked(look.both)
@@ -688,7 +776,7 @@ class MarkPage(QWidget):
         self.card_opacity.setValue(look.opacity)
         self.card_when.setCurrentIndex(1 if look.timed else 0)
         self.card_show.setValue(look.show_s)
-        self.card_every.setValue(look.every_s)
+        self.card_off.setValue(look.every_s - look.show_s)
         self.card_fade.setValue(look.fade_s)
         for w in boxes:
             w.blockSignals(False)
@@ -705,16 +793,14 @@ class MarkPage(QWidget):
             # near the middle is the middle, like any other.
             x = 0.5 - CARD_MEET if x < 0.5 else 0.5 + CARD_MEET
         y = round(self.card_y.value() / 100, 4) if typed is self.card_y else look.y
+        show = round(self.card_show.value(), 1)
         self.set_look(CardLook(x, y, self.card_both.isChecked(), self.card_size.value(), self.card_opacity.value(),
-                               self.card_when.currentIndex() == 1, self.card_show.value(), self.card_every.value(),
+                               self.card_when.currentIndex() == 1, show, round(show + self.card_off.value(), 1),
                                self.card_fade.value()))
 
-    def _place_picked(self, i: int) -> None:
-        if i < len(CARD_PLACES):
-            _, x, y = CARD_PLACES[i]
-            self.set_look(replace(self._look, x=x, y=y))
-        else:
-            self.card_place.setCurrentText(self._look.place)      # "Custom" is where a drag or a typed spot leaves it
+    def _place_picked(self, name: str) -> None:
+        _, x, y = next(p for p in CARD_PLACES if p[0] == name)
+        self.set_look(replace(self._look, x=x, y=y))
 
     def _card_dragged(self, x: float, y: float) -> None:
         if not self.driver.busy:        # the copies being made have the card they started with
@@ -729,6 +815,7 @@ class MarkPage(QWidget):
                                              header=self.header.text().strip(), footer=self.footer.text().strip(),
                                              card=self._look))
         self.card_when_note.setText("Saved: new jobs start with this card.")
+        self.card_when_note.show()
 
     def _edited(self) -> None:
         self.driver.edited()
@@ -737,13 +824,15 @@ class MarkPage(QWidget):
     def _card_settings_changed(self) -> None:
         on, look = self.visible.isChecked(), self._look
         for w in self.card_widgets:
-            w.setEnabled(on)
-        for w in (self.card_show, self.card_every, self.card_fade):
-            w.setEnabled(on and look.timed)
+            w.setEnabled(on and (w is not self.card_name or bool(self.rows)))
+        for w in (self.card_show, self.card_off, self.card_fade):       # only a card that comes and goes has times
+            show_row(self.card_form, w, look.timed)
+        self.card_name_hint.setVisible(not self.rows)
         self.card_when_note.setText(
-            f"On the picture for {look.show_s:g} s at the start of every {look.every_s:g} s"
-            + (f", fading in and out over {look.fade_s:g} s" if look.fade_s else "")
+            f"On for {seconds_text(look.show_s)}, then off for {seconds_text(look.every_s - look.show_s)}, again "
+            "and again" + (f", fading in and out over {look.fade_s:g} s" if look.fade_s else "")
             + ". Play the viewer to see it come and go." if look.timed else "")
+        self.card_when_note.setVisible(bool(self.card_when_note.text()))
         self.viewer.set_card_settings(self.preview_settings(), on)
         self._edited()
 
@@ -763,6 +852,16 @@ class MarkPage(QWidget):
         else:
             self.pre_filter_msg.clear()
             self.viewer.set_pre_filter(self.pre_filter.text().strip() or None)
+        self._edited()
+
+    def _output_changed(self) -> None:
+        """Encoder, quality or how many at once changed: say what the quality means here."""
+        n = self.parallel.value()
+        self.parallel.setSuffix(" copy" if n == 1 else " copies")
+        crf = self.crf.value()
+        each = (f" About {size_text(estimate_render(self.facts, 1, self.encoder.currentData() or 'x264', crf).bytes)}"
+                " a copy (estimate).") if self.facts else ""
+        self.quality_note.setText(quality_words(crf) + each)
         self._edited()
 
     def _job_changed(self) -> None:
@@ -791,22 +890,29 @@ class MarkPage(QWidget):
                        seg_seconds=round(self.seg.value(), 2), pre_filter=self.pre_filter.text().strip() or None,
                        cache_dir=self.store.data_dir / "cache")
 
-    def render(self) -> bool:
-        if self.driver.busy:
-            return False
+    def _take_typing(self) -> None:
+        """A number is taken when its box is left or Enter is pressed. A shortcut (Ctrl+R) leaves
+        no box: take what is being typed first, so the job is the one on the screen."""
+        w = self.focusWidget()  # the page's own: it is known in a window that is not the active one too
+        if isinstance(w, QAbstractSpinBox):
+            w.interpretText()
+
+    def _job_ready(self) -> MarkJob | None:
+        """The job this page holds, if it can be made now; else None, with why under the recipients."""
+        self._take_typing()
         problems = job_problems(self.facts is not None, self.job_name.text().strip(), self.rows, self.copies.path(),
                                 self.keys.path())
         if why := self._pre_filter_problem():
             problems.append(why)
         if problems:
             self._set_rows(self.rows, problems[0])
-            return False
+            return None
         job = self.current_job()
         clash = [p for p in engine.expected_outputs(job) if p.exists()]
         if clash:
             self._set_rows(self.rows, f"Job “{job.job}” already has copies or a key here ({clash[0].name}). "
                                       "Give the job a new name, or choose other folders.")
-            return False
+            return None
         est = self._estimate()
         free = free_space(job.copies_dir)
         if free is not None and free < est.space_needed:
@@ -814,7 +920,19 @@ class MarkPage(QWidget):
                                       f"{size_text(est.space_needed)} (estimate, with room to spare), and the drive "
                                       f"holding {job.copies_dir} has {size_text(free)} free. Free up space there, "
                                       "or choose another copies folder.")
+            return None
+        return job
+
+    def render(self) -> bool:
+        """Render All: this page's job, now. With jobs in the queue the same button is Render Queue."""
+        if self.driver.busy:
             return False
+        if self.queue:
+            return self.render_queue()
+        job = self._job_ready()
+        if job is None:
+            return False
+        est = self._estimate()
         if est.long:
             f, n = self.facts, len(job.names)
             Sheet(self, "This is a long render",
@@ -830,6 +948,7 @@ class MarkPage(QWidget):
             return False
         self.job = job
         self._stop_bar = None       # what the bar says after a hard stop that kept copies
+        self._made_anyway = False
         self._set_rows(rows_after(self.rows, Phase.IDLE))
         self.viewer.pause()
         target = run_render if self.store.job_key is None else partial(run_render, key=self.store.job_key(job.job))
@@ -841,6 +960,194 @@ class MarkPage(QWidget):
         except OSError:
             self._record = None
         return True
+
+    # ---------- the queue ----------
+    # A job set up on this page can be kept for later (Add to Queue) and the next one set up in
+    # its place. Render Queue makes them in order: each is shown on the page as it is made, the
+    # way a single render is. The queue is kept between launches (store.save_queue); a job leaves
+    # it when its copies are made, so one that failed or was cancelled is still there.
+
+    def _page_job(self) -> MarkJob | None:
+        """The job set up on the page and not yet made, checked for nothing; None while it lacks a
+        part, and None for a job the page shows after making it (or failing to)."""
+        if self.driver.run.phase is not Phase.IDLE:
+            return None
+        if self.facts is None or not self.rows or not self.copies.path() or not self.keys.path():
+            return None
+        return self.current_job()
+
+    def add_to_queue(self) -> bool:
+        if self.driver.busy:
+            return False
+        job = self._job_ready()
+        if job is None:
+            return False
+        mine = set(engine.expected_outputs(job))
+        for q in self.queue:
+            if mine & set(engine.expected_outputs(q)):
+                self._set_rows(self.rows, f"A job named “{q.job}” with these folders is already in the queue. Give "
+                                          "this one another name, or take that one out (the queue's button, right).")
+                return False
+        self.queue.append(job)
+        self.store.save_queue(self.queue)
+        self.rows_msg.show_message(
+            f"“{job.job}” is in the queue ({count(len(job.names), 'copy', 'copies')}). Set up the next job: open "
+            "another source, or change the job name and the recipients. Render Queue makes them one after another.",
+            "info")
+        self._sync_msg_wrap()
+        self._refresh_bar(self.driver.run)
+        return True
+
+    def render_queue(self, page_too: bool | None = None) -> bool:
+        """Make every job in the queue, in order. `page_too`: whether the job on the page, if it
+        is not queued, joins them first (None asks)."""
+        if self.driver.busy or not self.queue:
+            return False
+        self._take_typing()
+        page = self._page_job()
+        if page is not None and page not in self.queue and page_too is None:
+            Sheet(self, "The job on this page is not in the queue",
+                  f"The queue has {count(len(self.queue), 'job')}. “{page.job}” "
+                  f"({count(len(page.names), 'copy', 'copies')}), set up on this page, is not one of them. The "
+                  "page shows each queued job as it is made, so what is set up here now will be replaced.",
+                  [("Cancel", None), ("Render the Queue Only", lambda: self.render_queue(False)),
+                   ("Add It and Render", lambda: self.render_queue(True))])
+            return False
+        if page_too and page is not None and page not in self.queue and not self.add_to_queue():
+            return False
+        self._queue_run = QueueRun(list(self.queue), len(self.queue))
+        self._queue_next()
+        return True
+
+    def stop_queue(self) -> None:
+        """No further queued job is started (the window is closing). The jobs stay in the queue."""
+        self._queue_run = None
+
+    def _queue_next(self) -> None:
+        run = self._queue_run
+        if run is None or self.driver.busy:
+            return
+        while run.pending and not run.stopping:
+            run.current, run.index = run.pending.pop(0), run.index + 1
+            try:
+                why = self._queue_start(run.current)
+            except Exception as e:      # noqa: BLE001 - one job that cannot be prepared must not stop the rest
+                why = f"It could not be prepared ({e})."
+            if why is None:
+                return
+            run.failed.append((run.current, why))
+        self._queue_finish(cancelled=run.stopping)
+
+    def _queue_start(self, job: MarkJob) -> str | None:
+        """Show a queued job on the page and start making it; or say why it cannot be started. It
+        is checked again as a job rendered from the page is (its Pre-filter, its names' files, room
+        on the drive): things may have changed since it was queued, the jobs before it among them."""
+        if not job.source.exists():
+            return f"Its source is not there any more ({job.source})."
+        if not self.show_job(job):
+            return self.source_msg.text.text() or "Its source cannot be read."
+        ready = self._job_ready()
+        if ready is None:
+            return self.rows_msg.text.text()
+        if ready != job:
+            return "It cannot be put on the page as it was queued. Take it out of the queue and set it up again."
+        return None if self._start(job) else "The engine did not start."
+
+    def show_job(self, job: MarkJob) -> bool:
+        """Put a job on the page: its source, recipients and every setting. False if its source
+        cannot be read (the Source panel says why)."""
+        if not self.load_source(job.source):
+            return False
+        self._auto_job = ""
+        self.job_name.setText(job.job)
+        self.copies.set_path(job.copies_dir)
+        self.keys.set_path(job.keys_dir)
+        self._folders_changed()
+        self.visible.setChecked(job.visible)
+        self.header.setText(job.header or "")
+        self.footer.setText(job.footer or "")
+        self.set_look(job.card)
+        if self.encoder.findData(job.encoder) < 0:         # not found on this computer (yet): the render says so
+            self.encoder.addItem(ENCODER_LABEL.get(job.encoder, job.encoder), job.encoder)
+        self.encoder.setCurrentIndex(self.encoder.findData(job.encoder))
+        self.crf.setValue(job.crf)
+        self.parallel.setValue(job.parallel)
+        self.alpha.setValue(job.alpha)
+        self.seg.setValue(job.seg_seconds)
+        self.pre_filter.setText(job.pre_filter or "")
+        self._pre_filter_changed()
+        self._set_rows(tuple(RecipientRow(n) for n in job.names))
+        self.viewer.set_recipients(list(job.names))
+        return True
+
+    def _queue_job_ended(self, ev) -> None:
+        """The job in hand ended. It leaves the queue if its copies are made: it finished, or it
+        was stopped hard with every copy and its key in place. A stop that was asked for holds
+        whatever the job ended as: a render in its last step may finish though Cancel came."""
+        run = self._queue_run
+        if isinstance(ev, Finished) or self._made_anyway:
+            run.made.append(run.current)
+            self.queue = [q for q in self.queue if q != run.current]
+            self.store.save_queue(self.queue)
+        elif isinstance(ev, Failed):
+            run.failed.append((run.current, ev.problem.message))
+        if run.stopping or isinstance(ev, CancelledEv):
+            self._queue_finish(cancelled=True)
+        else:
+            QTimer.singleShot(0, self._queue_next)
+
+    def _queue_finish(self, cancelled: bool = False) -> None:
+        run, self._queue_run = self._queue_run, None
+        made, left = count(len(run.made), "job"), count(len(self.queue), "job")
+        if cancelled:
+            text, tone = (f"Queue stopped: {made} made. " +
+                          (f"{left} still in the queue, starting with “{self.queue[0].job}”. Render Queue goes "
+                           "on from there." if self.queue else "Nothing is left in the queue.")), "warning"
+        elif run.failed:
+            text, tone = (f"Queue finished: {len(run.made)} of {count(run.total, 'job')} made. Still in the queue: "
+                          + " ".join(f"“{j.job}”: {why}" for j, why in run.failed)), "warning"
+        else:
+            text, tone = (f"Queue finished: {made} made. Each job's copies are in its copies folder, and its key "
+                          "in its keys folder: keep the keys private."), "info"
+        self.rows_msg.show_message(text, tone)
+        self._sync_msg_wrap()
+        self._refresh_bar(self.driver.run)
+
+    def show_queue(self) -> QMenu:
+        """The queue as a menu at its button: each job with Edit and Remove, and Clear."""
+        menu = QMenu(self)
+        head = menu.addAction(f"{count(len(self.queue), 'job')} in the queue, made in this order")
+        head.setEnabled(False)
+        for i, job in enumerate(self.queue):
+            sub = menu.addMenu(f"{i + 1}.   {job.job}   ·   {count(len(job.names), 'copy', 'copies')}   ·   "
+                               f"{job.source.name}")
+            sub.addAction("Edit (take it out of the queue)", partial(self.edit_queued, job))
+            sub.addAction("Remove from the Queue", partial(self.remove_queued, job))
+        menu.addSeparator()
+        menu.addAction("Clear the Queue", self.clear_queue)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.popup(self.queue_view_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4)))
+        return menu
+
+    def remove_queued(self, job: MarkJob) -> None:
+        if not self.driver.busy:
+            self.queue = [q for q in self.queue if q != job]
+            self.store.save_queue(self.queue)
+            self._refresh_bar(self.driver.run)
+
+    def edit_queued(self, job: MarkJob) -> None:
+        """Back onto the page, to change it and queue it again."""
+        if not self.driver.busy and self.show_job(job):
+            self.remove_queued(job)
+            self.rows_msg.show_message(f"“{job.job}” is out of the queue and on this page. Change it, then Add to "
+                                       "Queue again" + ("." if self.queue else ", or Render All."), "info")
+            self._sync_msg_wrap()
+
+    def clear_queue(self) -> None:
+        if not self.driver.busy:
+            self.queue = []
+            self.store.save_queue(self.queue)
+            self._refresh_bar(self.driver.run)
 
     def _estimate(self) -> RenderEstimate:
         return estimate_render(self.facts, len(self.rows), self.encoder.currentData() or "x264", self.crf.value())
@@ -864,6 +1171,8 @@ class MarkPage(QWidget):
             reveal(self.copies.path())
 
     def _on_run(self, run: Run, ev) -> None:
+        if run.phase is Phase.CANCELLING and self._queue_run is not None:
+            self._queue_run.stopping = True         # however this job ends, the queue goes no further
         if run.phase is Phase.IDLE:
             self.rows = rows_after(self.rows, Phase.IDLE)
             self._refresh_rows()
@@ -908,6 +1217,8 @@ class MarkPage(QWidget):
             self._record = None
         self._refresh_bar(run)
         self.busy_changed.emit(run.busy)
+        if self._queue_run is not None and isinstance(ev, (Finished, Failed, CancelledEv)):
+            self._queue_job_ended(ev)
 
     def _kept_after(self, ev) -> Kept | None:
         """After a hard stop (killed after Cancel, or crashed: the engine had no last word), what
@@ -934,6 +1245,7 @@ class MarkPage(QWidget):
         shown = kept.copies[0] if kept.copies else kept.key
         self.rows_msg.show_message(text, tone, ("Show", lambda: reveal(shown)))
         self._sync_msg_wrap()
+        self._made_anyway = kept.complete
         if kept.complete:       # a finished job, as after any render that ends normally
             self.job_made.emit(LibraryEntry(kept.key.resolve(), self.job.job,
                                             datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -963,7 +1275,19 @@ class MarkPage(QWidget):
 
     def _refresh_bar(self, run: Run) -> None:
         busy = run.busy
+        queued, making = len(self.queue), self._queue_run
         self.render_btn.setEnabled(not busy)
+        self.render_btn.setText(f"Render Queue ({queued})" if queued else "Render All")
+        self.render_btn.setToolTip(
+            f"Make every job in the queue, one after another ({shortcut('Ctrl+R')})" if queued else
+            f"Make one marked copy per recipient ({shortcut('Ctrl+R')})")
+        self.queue_btn.setEnabled(not busy)
+        self.queue_view_btn.setVisible(bool(queued))
+        self.queue_view_btn.setEnabled(not busy)
+        self.queue_view_btn.setText(f"Queue: {queued}")
+        if queued != self._queue_shown:
+            self._queue_shown = queued
+            self.queue_changed.emit(queued)
         self.cancel_btn.setEnabled(run.phase is Phase.RUNNING)
         self.model.editable = not busy
         self.reveal_btn.setVisible(run.phase is Phase.DONE)
@@ -973,6 +1297,8 @@ class MarkPage(QWidget):
         n = len(self.rows)
         if run.phase is Phase.RUNNING:
             words = STAGE_WORDS.get(run.stage, "Starting the engine")
+            if making is not None:
+                words = f"Job {making.index} of {making.total}   ·   {making.current.job}   ·   {words}"
             self.bar.show_progress(run.done, f"{words}   ·   {run.done:.0%}", duration_text(run.seconds_left(time.monotonic())))
         elif run.phase is Phase.CANCELLING:
             self.bar.show_progress(run.done, "Cancelling: removing partial copies…")
@@ -983,6 +1309,14 @@ class MarkPage(QWidget):
         elif run.phase is Phase.CANCELLED:
             self.bar.show_progress(0, self._stop_bar or ("Cancelled. No copies were kept." if not run.leftovers
                                                          else "Cancelled."))
+        elif queued:
+            copies = sum(len(q.names) for q in self.queue)
+            page = self._page_job()
+            self.bar.show_progress(
+                0, f"{count(queued, 'job')} in the queue   ·   {count(copies, 'copy', 'copies')}", "", "",
+                "Render Queue makes them one after another" +
+                ("   ·   the job on this page is not in the queue" if page is not None and page not in self.queue
+                 else ""))
         elif self.facts and n:
             self.bar.show_progress(0, f"Ready to make {n} {'copy' if n == 1 else 'copies'}", "", "", self._preflight())
         else:
@@ -994,12 +1328,16 @@ class MarkPage(QWidget):
 
     # ---------- layout memory ----------
 
+    # The keys end in 2 since the Inspector left the top row for a column of its own: sizes
+    # stored for the three-panel row would be given to the wrong panels.
+    LAYOUT = (("mark/top2", "top"), ("mark/split2", "split"), ("mark/main2", "main"))
+
     def save_layout(self) -> None:
-        self.store.save_layout("mark/top", self.top.saveState())
-        self.store.save_layout("mark/split", self.split.saveState())
+        for key, name in self.LAYOUT:
+            self.store.save_layout(key, getattr(self, name).saveState())
 
     def restore_layout(self) -> None:
-        for key, sp in (("mark/top", self.top), ("mark/split", self.split)):
+        for key, sp in ((key, getattr(self, name)) for key, name in self.LAYOUT):
             st = self.store.layout(key)
             if st is not None:
                 sp.restoreState(st)

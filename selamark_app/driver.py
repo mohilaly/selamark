@@ -27,9 +27,12 @@ class RunDriver(QObject):
         return self.run.busy
 
     def start(self, proc: EngineProcess) -> None:
-        self.run = self.run.start(time.monotonic())
-        self.proc = proc
+        """Start the engine, then say the run is running. An engine that cannot be started raises
+        here and leaves the run as it was: nothing would ever end a run with no engine behind it."""
+        run = self.run.start(time.monotonic())  # refused while a run is on, before a second engine starts
         proc.start()
+        self.run = run
+        self.proc = proc
         self.timer.start()
         self.changed.emit(self.run, None)
 

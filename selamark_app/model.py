@@ -210,6 +210,51 @@ def size_text(n: float) -> str:
     return "under 1 MB"
 
 
+def seconds_text(seconds: float) -> str:
+    """A length of time as it is typed into a box: "5 s", "2.5 s", "1:30", "1:00:00"."""
+    v = round(max(0.0, seconds), 1)
+    if v < 60:
+        return f"{v:g} s"
+    whole, tenth = divmod(round(v * 10), 10)
+    h, m, s = whole // 3600, whole // 60 % 60, whole % 60
+    text = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+    return text + (f".{tenth}" if tenth else "")
+
+
+def parse_seconds(text: str) -> float | None:
+    """What `seconds_text` writes, and what a person types instead: "90", "90 s", "2 min", "1 h",
+    "1:30", "1:00:00". None if it is none of these."""
+    t = text.strip().lower().replace(",", ".")
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?", t)
+    if m:
+        unit = (m.group(2) or "s")[0]
+        return float(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[unit]
+    m = re.fullmatch(r"(?:(\d+):)?(\d+):(\d{1,2}(?:\.\d+)?)", t)
+    if m and float(m.group(3)) < 60 and (m.group(1) is None or int(m.group(2)) < 60):
+        return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    return None
+
+
+# Quality is the encoder's constant-quality number (CRF: lower is better and bigger). A person
+# reads its name; the number stays in sight for those who know it.
+CRF_RANGE = (10, 30)
+QUALITY_LEVELS = (          # (the highest CRF of the level, its name, what to expect)
+    (14, "Master", "As close to the source as H.264 gets. Very large files."),
+    (18, "High", "Looks the same as the source. The usual choice."),
+    (22, "Standard", "Close to the source; files about half the size of High."),
+    (26, "Small", "Softer in dark and busy scenes. Small files."),
+    (30, "Smallest", "Rough: for a quick look, not for a screening."),
+)
+
+
+def quality_name(crf: int) -> str:
+    return next(name for top, name, _ in QUALITY_LEVELS if crf <= top or top == QUALITY_LEVELS[-1][0])
+
+
+def quality_words(crf: int) -> str:
+    return next(words for top, _, words in QUALITY_LEVELS if crf <= top or top == QUALITY_LEVELS[-1][0])
+
+
 STAGE_WORDS = {
     "prepare": "Preparing", "encode": "Encoding copies", "verify": "Checking copies", "publish": "Publishing",
 }
@@ -236,7 +281,8 @@ CARD_PLACES = (("Left", 0.176, 0.5125), ("Centre", 0.5, 0.5125), ("Right", 0.824
 CARD_XY = (0.05, 0.95)                 # how near an edge the name's centre may go
 CARD_MEET = 0.05                       # two names nearer the middle than this are one, as the engine draws them
 CARD_SIZE, CARD_OPACITY = (50, 200), (10, 100)        # percent
-CARD_SHOW_S, CARD_EVERY_S, CARD_FADE_S = (1.0, 600.0), (2.0, 3600.0), (0.0, 10.0)
+CARD_SHOW_S, CARD_OFF_S, CARD_FADE_S = (1.0, 3600.0), (1.0, 3600.0), (0.0, 10.0)   # on for, off for, each fade
+CARD_EVERY_S = (CARD_SHOW_S[0] + CARD_OFF_S[0], CARD_SHOW_S[1] + CARD_OFF_S[1])       # on and off together
 
 
 @dataclass(frozen=True)
@@ -248,7 +294,7 @@ class CardLook:
     both: bool = True                  # a second name, mirrored on the opposite side
     size: int = 100                    # percent
     opacity: int = 41                  # percent
-    timed: bool = False                # it comes and goes: `show_s` at the start of every `every_s`
+    timed: bool = False                # it comes and goes: on for `show_s`, off for the rest of `every_s`
     show_s: float = 5.0
     every_s: float = 30.0
     fade_s: float = 0.5
@@ -272,7 +318,7 @@ class CardLook:
         x = 0.5 if self.both and round(abs(self.x - 0.5), 6) < CARD_MEET else within(self.x, *CARD_XY)
         return CardLook(x, within(self.y, *CARD_XY), self.both,
                         within(self.size, *CARD_SIZE), within(self.opacity, *CARD_OPACITY), self.timed, show,
-                        within(self.every_s, max(CARD_EVERY_S[0], show + 1), CARD_EVERY_S[1]),
+                        within(self.every_s, show + CARD_OFF_S[0], show + CARD_OFF_S[1]),
                         within(self.fade_s, CARD_FADE_S[0], min(CARD_FADE_S[1], show / 2)))
 
 
@@ -281,7 +327,8 @@ def card_text(c: CardLook) -> str:
     """A look in a few words: "Left and opposite, size 100%, opacity 41%, all the time"."""
     where = c.place.lower() if c.place != "Custom" else f"at {c.x:.0%} across, {c.y:.0%} down"
     twice = " and opposite" if c.both and abs(c.x - 0.5) > 1e-6 else ""
-    when = f"shown {c.show_s:g} s of every {c.every_s:g} s" if c.timed else "all the time"
+    when = (f"on for {seconds_text(c.show_s)}, off for {seconds_text(c.every_s - c.show_s)}" if c.timed
+            else "all the time")
     return f"{where}{twice}, size {c.size}%, opacity {c.opacity}%, {when}"
 
 
@@ -306,6 +353,63 @@ class MarkJob:
     # This render's own mark on what it makes (its partial copies' names, its locks' content),
     # recorded before it starts: crash clean-up offers only files carrying it.
     run_id: str = field(default_factory=lambda: os.urandom(4).hex(), compare=False)
+
+
+def job_to_raw(job: MarkJob) -> dict[str, object]:
+    """A job as plain data, for the queue kept between launches (store.save_queue)."""
+    d = asdict(job)
+    for k in ("source", "copies_dir", "keys_dir"):
+        d[k] = str(d[k])
+    d["names"] = list(job.names)
+    del d["cache_dir"], d["run_id"]         # where searches keep their tracks, and one run's own mark
+    return d
+
+
+def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
+    """The job `job_to_raw` wrote, or None if this is not one: a queue file is data from disk, and
+    may be damaged or changed by hand. Every value must be of its kind and inside what the Mark
+    page itself can make, so a job read here is one the page could have queued."""
+    def number(v, lo, hi, whole=False):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+            raise ValueError(v)
+        if whole and v != int(v):
+            raise ValueError(v)
+        return int(v) if whole else float(v)
+
+    def text(v, needed=False):
+        if v is None and not needed:
+            return None
+        if not isinstance(v, str) or (needed and not v.strip()):
+            raise ValueError(v)
+        return v or None
+
+    def flag(v):
+        if not isinstance(v, bool):
+            raise ValueError(v)
+        return v
+
+    try:
+        c = d["card"]
+        card = CardLook(number(c["x"], 0, 1), number(c["y"], 0, 1), flag(c["both"]),
+                        number(c["size"], *CARD_SIZE, whole=True), number(c["opacity"], *CARD_OPACITY, whole=True),
+                        flag(c["timed"]), number(c["show_s"], *CARD_SHOW_S), number(c["every_s"], *CARD_EVERY_S),
+                        number(c["fade_s"], *CARD_FADE_S))
+        if not isinstance(d["names"], list):
+            return None
+        names = tuple(text(n, needed=True) for n in d["names"])
+        job, encoder = text(d["job"], needed=True), text(d["encoder"], needed=True)
+        taken = all(n == clean_name(n) and name_problem(n, list(names[:i])) is None for i, n in enumerate(names))
+        if card != card.valid() or not names or not taken or encoder not in ENCODERS or not JOB_RE.fullmatch(job):
+            return None
+        return MarkJob(source=Path(text(d["source"], needed=True)), job=job, names=names,
+                       copies_dir=Path(text(d["copies_dir"], needed=True)),
+                       keys_dir=Path(text(d["keys_dir"], needed=True)), visible=flag(d["visible"]),
+                       header=text(d["header"]), footer=text(d["footer"]), card=card, encoder=encoder,
+                       crf=number(d["crf"], *CRF_RANGE, whole=True), parallel=number(d["parallel"], 1, 16, whole=True),
+                       alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
+                       pre_filter=text(d["pre_filter"]), cache_dir=cache_dir)
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return None
 
 
 # Output pixels a render makes per second, all copies together, measured with ten 1080p copies of a
@@ -831,6 +935,8 @@ class Preferences:
     ui_scale: int = 100
     check_updates: bool = True        # ask GitHub for a newer release on launch, at most once a day
     card: CardLook = CardLook()       # the visible card's look for new jobs
+    main_colour: str = ""             # the panels' colour and the accent, as #rrggbb; "" is the one SELAMARK
+    accent_colour: str = ""           # comes with (theme.palette). Read when the app opens.
 
     def to_raw(self) -> dict[str, object]:
         d = asdict(self)
@@ -862,6 +968,10 @@ class Preferences:
                 return d
             return v if math.isfinite(v) else d
 
+        def colour(k):
+            v = str(raw.get(k) or "")
+            return v.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else ""
+
         enc = text("encoder", defaults.encoder)
         scale = num("ui_scale", defaults.ui_scale, 100, 150)
         c = defaults.card
@@ -880,6 +990,7 @@ class Preferences:
                           round(real("card_size", c.size)), round(real("card_opacity", c.opacity)),
                           flag("card_timed", c.timed), real("card_show_s", c.show_s), real("card_every_s", c.every_s),
                           real("card_fade_s", c.fade_s)).valid(),
+            main_colour=colour("main_colour"), accent_colour=colour("accent_colour"),
         )
         if folder_problem(p.copies_dir, p.keys_dir):
             p = replace(p, keys_dir=defaults.keys_dir)

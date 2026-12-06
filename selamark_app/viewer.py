@@ -387,7 +387,7 @@ class Card:
 
 
 class Viewer(QFrame):
-    """Source viewer with transport and the name card of the recipient picked above it."""
+    """Source viewer with transport and the name card of the recipient picked in `recipient`."""
 
     card_changed = Signal(str)
     card_moved = Signal(float, float)   # the name's new centre, dragged in the picture
@@ -432,14 +432,13 @@ class Viewer(QFrame):
         self.clip = label("", "hint")
         t.addWidget(self.title)
         t.addWidget(self.clip, 1)
-        t.addWidget(label("Card for", "hint"))
+        # Whose card is previewed. The Mark page puts this picker in its Inspector, above the
+        # card's other lines; with no recipients it names the sample the picture shows.
         self.recipient = QComboBox()
-        self.recipient.setMinimumWidth(170)
-        self.recipient.setPlaceholderText(f"No recipients: “{SAMPLE_NAME}”")
+        self.recipient.setPlaceholderText(f"{SAMPLE_NAME} (sample)")
         self.recipient.setEnabled(False)
-        self.recipient.setToolTip("Whose name card to preview on the picture")
+        self.recipient.setToolTip("Whose name to preview on the picture")
         self.recipient.currentTextChanged.connect(self._recipient_picked)
-        t.addWidget(self.recipient)
         lay.addWidget(title)
         self.view = FrameView()
         self.view.card_strength = self._card_strength

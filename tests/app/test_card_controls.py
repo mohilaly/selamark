@@ -26,7 +26,7 @@ def test_a_job_starts_with_the_card_every_copy_had_before(window, fake_source, q
     assert m.look() == CardLook()
     assert (m.card_place.currentText(), m.card_both.isChecked()) == ("Left", True)
     assert (m.card_size.value(), m.card_opacity.value(), m.card_when.currentText()) == (100, 41, "All the time")
-    assert not m.card_show.isEnabled() and not m.card_every.isEnabled() and not m.card_fade.isEnabled()
+    assert m.card_show.isHidden() and m.card_off.isHidden() and m.card_fade.isHidden(),         "its times are shown only for a card that comes and goes"
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "no control is cut off at the panel's edge"
     m.add_names(["Name One"])
     s = engine.settings_for(m.current_job())
@@ -49,14 +49,14 @@ def test_the_card_can_be_looked_at_before_anyone_is_added(window, fake_source, q
 def test_each_control_reaches_the_preview_and_the_job(window, fake_source, qtbot):
     m = loaded(window, fake_source, qtbot)
     m.add_names(["Name One"])
-    m.card_place.setCurrentText("Top right")
-    m.card_place.activated.emit(m.card_place.currentIndex())
+    m.card_place.pick("Top right")
     m.card_both.setChecked(False)
     m.card_size.setValue(150)
     m.card_opacity.setValue(80)
     m.card_when.setCurrentIndex(1)
+    assert not m.card_show.isHidden() and not m.card_off.isHidden() and not m.card_fade.isHidden()
     m.card_show.setValue(4)
-    m.card_every.setValue(20)
+    m.card_off.setValue(16)
     m.card_fade.setValue(1)
     want = CardLook(0.824, 0.2, False, 150, 80, True, 4.0, 20.0, 1.0)
     assert m.look() == want and m.current_job().card == want
@@ -66,10 +66,10 @@ def test_each_control_reaches_the_preview_and_the_job(window, fake_source, qtbot
     v = m.viewer
     assert v.card_spec.settings == m.preview_settings() and v.card_spec.settings.card_size == 150
     qtbot.waitUntil(lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000)
-    assert "4 s at the start of every 20 s" in m.card_when_note.text() and "1 s" in m.card_when_note.text()
+    assert "On for 4 s, then off for 16 s" in m.card_when_note.text() and "over 1 s" in m.card_when_note.text()
     m.card_when.setCurrentIndex(0)
     s = engine.settings_for(m.current_job())
-    assert (s.card_show_s, s.card_every_s) == (0.0, 0.0) and m.card_when_note.text() == ""
+    assert (s.card_show_s, s.card_every_s) == (0.0, 0.0) and m.card_when_note.isHidden()
     assert m.look().show_s == 4.0, "its times are kept for when it is turned on again"
 
 
@@ -171,7 +171,7 @@ def test_the_times_always_make_a_card_that_can_be_shown(window, fake_source, qtb
     m = loaded(window, fake_source, qtbot)
     m.card_when.setCurrentIndex(1)
     m.card_show.setValue(60)
-    assert m.look().every_s >= 61 and m.card_every.value() >= 61
+    assert m.look().every_s == 85 and m.card_off.value() == 25, "longer on: as long off as before"
     m.card_show.setValue(2)
     m.card_fade.setValue(5)
     assert m.look().fade_s == 1.0
@@ -221,7 +221,7 @@ def test_preferences_keep_the_card_and_take_any_stored_value(window, make_store)
 def test_a_look_says_itself_in_a_few_words():
     assert card_text(CardLook()) == "left and opposite, size 100%, opacity 41%, all the time"
     assert card_text(CardLook(0.5, 0.2, True, 80, 60, True, 5.0, 30.0, 0.5)) == \
-        "top centre, size 80%, opacity 60%, shown 5 s of every 30 s"
+        "top centre, size 80%, opacity 60%, on for 5 s, off for 25 s"
     assert card_text(CardLook(0.33, 0.4, False)).startswith("at 33% across, 40% down, size")
 
 
