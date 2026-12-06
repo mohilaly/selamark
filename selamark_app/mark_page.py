@@ -204,6 +204,7 @@ class QueueRun:
     total: int
     index: int = 0
     current: MarkJob | None = None
+    stopping: bool = False              # Cancel (or Stop and Quit) was asked for: no further job is started
     made: list[MarkJob] = field(default_factory=list)
     failed: list[tuple[MarkJob, str]] = field(default_factory=list)
 
@@ -215,6 +216,7 @@ def count(n: int, one: str, many: str | None = None) -> str:
 class MarkPage(QWidget):
     job_made = Signal(object)              # LibraryEntry
     card_default_saved = Signal(object)    # Preferences: this card is what new jobs start with
+    queue_changed = Signal(int)            # how many jobs wait in the queue
     busy_changed = Signal(bool)
 
     def __init__(self, store: Store, prefs: Preferences):
@@ -228,6 +230,8 @@ class MarkPage(QWidget):
         self._auto_job = ""
         self.queue: list[MarkJob] = store.queue()       # jobs set up and waiting to be made (Add to Queue)
         self._queue_run: QueueRun | None = None         # while the queue is being made
+        self._queue_shown = -1                          # the count `queue_changed` last gave
+        self._made_anyway = False       # the run was stopped hard, but its copies and key are all there
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self._build()
@@ -935,6 +939,7 @@ class MarkPage(QWidget):
             return False
         self.job = job
         self._stop_bar = None       # what the bar says after a hard stop that kept copies
+        self._made_anyway = False
         self._set_rows(rows_after(self.rows, Phase.IDLE))
         self.viewer.pause()
         target = run_render if self.store.job_key is None else partial(run_render, key=self.store.job_key(job.job))
@@ -954,7 +959,10 @@ class MarkPage(QWidget):
     # it when its copies are made, so one that failed or was cancelled is still there.
 
     def _page_job(self) -> MarkJob | None:
-        """The job on the page as it stands, checked for nothing; None while it lacks a part."""
+        """The job set up on the page and not yet made, checked for nothing; None while it lacks a
+        part, and None for a job the page shows after making it (or failing to)."""
+        if self.driver.run.phase is not Phase.IDLE:
+            return None
         if self.facts is None or not self.rows or not self.copies.path() or not self.keys.path():
             return None
         return self.current_job()
@@ -1009,23 +1017,30 @@ class MarkPage(QWidget):
         run = self._queue_run
         if run is None or self.driver.busy:
             return
-        while run.pending:
+        while run.pending and not run.stopping:
             run.current, run.index = run.pending.pop(0), run.index + 1
-            why = self._queue_start(run.current)
+            try:
+                why = self._queue_start(run.current)
+            except Exception as e:      # noqa: BLE001 - one job that cannot be prepared must not stop the rest
+                why = f"It could not be prepared ({e})."
             if why is None:
                 return
             run.failed.append((run.current, why))
-        self._queue_finish()
+        self._queue_finish(cancelled=run.stopping)
 
     def _queue_start(self, job: MarkJob) -> str | None:
-        """Show a queued job on the page and start making it; or say why it cannot be started."""
+        """Show a queued job on the page and start making it; or say why it cannot be started. It
+        is checked again as a job rendered from the page is (its Pre-filter, its names' files, room
+        on the drive): things may have changed since it was queued, the jobs before it among them."""
         if not job.source.exists():
             return f"Its source is not there any more ({job.source})."
         if not self.show_job(job):
             return self.source_msg.text.text() or "Its source cannot be read."
-        clash = [p for p in engine.expected_outputs(job) if p.exists()]
-        if clash:
-            return f"It already has copies or a key ({clash[0].name})."
+        ready = self._job_ready()
+        if ready is None:
+            return self.rows_msg.text.text()
+        if ready != job:
+            return "It cannot be put on the page as it was queued. Take it out of the queue and set it up again."
         return None if self._start(job) else "The engine did not start."
 
     def show_job(self, job: MarkJob) -> bool:
@@ -1042,8 +1057,9 @@ class MarkPage(QWidget):
         self.header.setText(job.header or "")
         self.footer.setText(job.footer or "")
         self.set_look(job.card)
-        if (i := self.encoder.findData(job.encoder)) >= 0:
-            self.encoder.setCurrentIndex(i)
+        if self.encoder.findData(job.encoder) < 0:         # not found on this computer (yet): the render says so
+            self.encoder.addItem(ENCODER_LABEL.get(job.encoder, job.encoder), job.encoder)
+        self.encoder.setCurrentIndex(self.encoder.findData(job.encoder))
         self.crf.setValue(job.crf)
         self.parallel.setValue(job.parallel)
         self.alpha.setValue(job.alpha)
@@ -1055,24 +1071,28 @@ class MarkPage(QWidget):
         return True
 
     def _queue_job_ended(self, ev) -> None:
+        """The job in hand ended. It leaves the queue if its copies are made: it finished, or it
+        was stopped hard with every copy and its key in place. A stop that was asked for holds
+        whatever the job ended as: a render in its last step may finish though Cancel came."""
         run = self._queue_run
-        if isinstance(ev, Finished):
+        if isinstance(ev, Finished) or self._made_anyway:
             run.made.append(run.current)
             self.queue = [q for q in self.queue if q != run.current]
             self.store.save_queue(self.queue)
-        elif isinstance(ev, CancelledEv):       # Cancel stops the queue; what is left of it stays
-            self._queue_finish(cancelled=True)
-            return
-        else:
+        elif isinstance(ev, Failed):
             run.failed.append((run.current, ev.problem.message))
-        QTimer.singleShot(0, self._queue_next)
+        if run.stopping or isinstance(ev, CancelledEv):
+            self._queue_finish(cancelled=True)
+        else:
+            QTimer.singleShot(0, self._queue_next)
 
     def _queue_finish(self, cancelled: bool = False) -> None:
         run, self._queue_run = self._queue_run, None
         made, left = count(len(run.made), "job"), count(len(self.queue), "job")
         if cancelled:
-            text, tone = (f"Queue stopped: {made} made. {left} still in the queue, starting with "
-                          f"“{run.current.job}”. Render Queue goes on from there."), "warning"
+            text, tone = (f"Queue stopped: {made} made. " +
+                          (f"{left} still in the queue, starting with “{self.queue[0].job}”. Render Queue goes "
+                           "on from there." if self.queue else "Nothing is left in the queue.")), "warning"
         elif run.failed:
             text, tone = (f"Queue finished: {len(run.made)} of {count(run.total, 'job')} made. Still in the queue: "
                           + " ".join(f"“{j.job}”: {why}" for j, why in run.failed)), "warning"
@@ -1110,7 +1130,7 @@ class MarkPage(QWidget):
         if not self.driver.busy and self.show_job(job):
             self.remove_queued(job)
             self.rows_msg.show_message(f"“{job.job}” is out of the queue and on this page. Change it, then Add to "
-                                       "Queue again, or Render All.", "info")
+                                       "Queue again" + ("." if self.queue else ", or Render All."), "info")
             self._sync_msg_wrap()
 
     def clear_queue(self) -> None:
@@ -1141,6 +1161,8 @@ class MarkPage(QWidget):
             reveal(self.copies.path())
 
     def _on_run(self, run: Run, ev) -> None:
+        if run.phase is Phase.CANCELLING and self._queue_run is not None:
+            self._queue_run.stopping = True         # however this job ends, the queue goes no further
         if run.phase is Phase.IDLE:
             self.rows = rows_after(self.rows, Phase.IDLE)
             self._refresh_rows()
@@ -1213,6 +1235,7 @@ class MarkPage(QWidget):
         shown = kept.copies[0] if kept.copies else kept.key
         self.rows_msg.show_message(text, tone, ("Show", lambda: reveal(shown)))
         self._sync_msg_wrap()
+        self._made_anyway = kept.complete
         if kept.complete:       # a finished job, as after any render that ends normally
             self.job_made.emit(LibraryEntry(kept.key.resolve(), self.job.job,
                                             datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -1252,6 +1275,9 @@ class MarkPage(QWidget):
         self.queue_view_btn.setVisible(bool(queued))
         self.queue_view_btn.setEnabled(not busy)
         self.queue_view_btn.setText(f"Queue: {queued}")
+        if queued != self._queue_shown:
+            self._queue_shown = queued
+            self.queue_changed.emit(queued)
         self.cancel_btn.setEnabled(run.phase is Phase.RUNNING)
         self.model.editable = not busy
         self.reveal_btn.setVisible(run.phase is Phase.DONE)

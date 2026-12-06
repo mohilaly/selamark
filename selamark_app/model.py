@@ -366,20 +366,47 @@ def job_to_raw(job: MarkJob) -> dict[str, object]:
 
 
 def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
-    """The job `job_to_raw` wrote, or None if this is not one (a damaged or foreign queue file)."""
-    try:
-        card = CardLook(**{k: d["card"][k] for k in CardLook.__dataclass_fields__ if k in d["card"]}).valid()
-        names = tuple(str(n) for n in d["names"])
-        if not names or not str(d["job"]):
+    """The job `job_to_raw` wrote, or None if this is not one: a queue file is data from disk, and
+    may be damaged or changed by hand. Every value must be of its kind and inside what the Mark
+    page itself can make, so a job read here is one the page could have queued."""
+    def number(v, lo, hi, whole=False):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+            raise ValueError(v)
+        if whole and v != int(v):
+            raise ValueError(v)
+        return int(v) if whole else float(v)
+
+    def text(v, needed=False):
+        if v is None and not needed:
             return None
-        return MarkJob(source=Path(d["source"]), job=str(d["job"]), names=names, copies_dir=Path(d["copies_dir"]),
-                       keys_dir=Path(d["keys_dir"]), visible=bool(d.get("visible", True)),
-                       header=d.get("header") or None, footer=d.get("footer") or None, card=card,
-                       encoder=str(d.get("encoder", "x264")), crf=int(d.get("crf", 17)),
-                       parallel=int(d.get("parallel", 8)), alpha=float(d.get("alpha", 1.2)),
-                       seg_seconds=float(d.get("seg_seconds", 1.0)), pre_filter=d.get("pre_filter") or None,
-                       cache_dir=cache_dir)
-    except (KeyError, TypeError, ValueError, AttributeError):
+        if not isinstance(v, str) or (needed and not v.strip()):
+            raise ValueError(v)
+        return v or None
+
+    def flag(v):
+        if not isinstance(v, bool):
+            raise ValueError(v)
+        return v
+
+    try:
+        c = d["card"]
+        card = CardLook(number(c["x"], 0, 1), number(c["y"], 0, 1), flag(c["both"]),
+                        number(c["size"], *CARD_SIZE, whole=True), number(c["opacity"], *CARD_OPACITY, whole=True),
+                        flag(c["timed"]), number(c["show_s"], *CARD_SHOW_S), number(c["every_s"], *CARD_EVERY_S),
+                        number(c["fade_s"], *CARD_FADE_S))
+        names = tuple(text(n, needed=True) for n in d["names"])
+        job, encoder = text(d["job"], needed=True), text(d["encoder"], needed=True)
+        if (card != card.valid() or not names or len(set(names)) != len(names) or encoder not in ENCODERS
+                or any(n != clean_name(n) for n in names) or not JOB_RE.fullmatch(job)):
+            return None
+        return MarkJob(source=Path(text(d["source"], needed=True)), job=job, names=names,
+                       copies_dir=Path(text(d["copies_dir"], needed=True)),
+                       keys_dir=Path(text(d["keys_dir"], needed=True)), visible=flag(d["visible"]),
+                       header=text(d["header"]), footer=text(d["footer"]), card=card, encoder=encoder,
+                       crf=number(d["crf"], *CRF_RANGE, whole=True), parallel=number(d["parallel"], 1, 16, whole=True),
+                       alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
+                       pre_filter=text(d["pre_filter"]), cache_dir=cache_dir)
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
 

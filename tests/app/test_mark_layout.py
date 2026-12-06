@@ -193,3 +193,28 @@ def test_import_file_asks_for_a_file(window, monkeypatch, tmp_path):
 def test_the_default_look_is_still_the_card_every_copy_had(window):
     w, m = shown(window)
     assert m.look() == CardLook()
+
+
+# ---- found in review ----
+
+def test_a_time_is_typed_key_by_key_and_taken_when_it_is_whole(window, fake_source, qtbot):
+    """Each key was taken as it came: the "1" of "1:30" made the card one second long, and the box
+    was rewritten under the typing."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.card_when.buttons[1].click()
+    for typed, want in (("1:30", 90.0), ("2 min", 120.0), ("45", 45.0)):
+        box = m.card_show
+        box.setFocus()
+        box.selectAll()
+        QTest.keyClicks(box, typed)
+        assert box.lineEdit().text() == typed, "nothing rewrites the box while it is typed in"
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        assert m.look().show_s == want, typed
+    m.card_size.box.setFocus()
+    m.card_size.box.selectAll()
+    QTest.keyClicks(m.card_size.box, "15")
+    assert m.look().size == 100, "a number is taken when it is whole, not digit by digit"
+    QTest.keyClicks(m.card_size.box, "0")
+    QTest.keyClick(m.card_size.box, Qt.Key.Key_Return)
+    assert m.look().size == 150 and m.card_size.slider.value() == 150

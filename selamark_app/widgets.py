@@ -651,6 +651,7 @@ class SliderBox(QWidget):
         self.box.setSingleStep(step)
         self.box.setSuffix(suffix)
         self.box.setFixedWidth(box_w)
+        self.box.setKeyboardTracking(False)     # taken when it is whole: "15" on the way to "150" is nothing yet
         for w in (self.slider, self.box):
             w.setToolTip(tip)
         self.slider.valueChanged.connect(lambda n: self._set(n * self._step))
@@ -874,6 +875,7 @@ class DurationBox(QDoubleSpinBox):
         self.setRange(lo, hi)
         self.setSingleStep(step)
         self.setToolTip(tip)
+        self.setKeyboardTracking(False)         # "1:30" is taken at Enter or on leaving, not at its "1"
         eat_wheel(self)
 
     def textFromValue(self, v: float) -> str:

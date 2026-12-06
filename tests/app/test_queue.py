@@ -210,3 +210,143 @@ def test_nothing_queued_starts_in_a_window_that_is_closing(window, make_store, f
     qtbot.wait(300)
     assert len(seen) <= 1 and not m.driver.busy, "the second job was not started after the window went"
     assert len(store.queue()) >= 1, "and it is still in the queue"
+
+
+# ---- found in review ----
+
+def test_cancel_stops_the_queue_even_if_the_job_in_hand_finishes(window, make_store, fake_source, fake_render,
+                                                               monkeypatch, qtbot):
+    """A render in its last step when Cancel came ends as finished: the next job was started anyway."""
+    seen = []
+
+    def render(job, q, cancel, key=None):
+        seen.append(job)
+        fake_engine.finishes_though_cancelled(job, q, cancel, key)
+    monkeypatch.setattr(mark_page, "run_render", render)
+    store = make_store()
+    w, m = page(window, fake_source, store)
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    assert m.render_queue()
+    qtbot.waitUntil(lambda: m.driver.run.phase is Phase.RUNNING, timeout=10_000)
+    m.driver.cancel()                       # as Cancel does, and as Stop and Quit does
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    qtbot.wait(200)
+    assert [j.source.name for j in seen] == ["Fake Clip.mp4"], "the second job was not started"
+    assert [j.source.name for j in m.queue] == ["Second Film.mp4"] == [j.source.name for j in store.queue()], \
+        "the one that finished is out of the queue; the other waits"
+    assert "Queue stopped: 1 job made. 1 job still in the queue" in m.rows_msg.text.text()
+
+
+def test_a_job_stopped_hard_with_all_its_copies_made_leaves_the_queue(window, make_store, fake_source, fake_render,
+                                                                    monkeypatch, qtbot):
+    """It went into the library but stayed in the queue, where the next try refused it: its copies
+    were already there."""
+    seen = []
+
+    def render(job, q, cancel, key=None):
+        seen.append(job)
+        (fake_engine.publishes_then_crashes if len(seen) == 1 else fake_engine.renders)(job, q, cancel, key)
+    monkeypatch.setattr(mark_page, "run_render", render)
+    store = make_store()
+    w, m = page(window, fake_source, store)
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    assert m.render_queue()
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy and len(seen) == 2, timeout=30_000)
+    assert m.queue == [] and store.queue() == [], m.rows_msg.text.text()
+    assert len(w.library.entries) == 2 and "Queue finished: 2 jobs made" in m.rows_msg.text.text()
+
+
+def test_a_queue_file_that_was_damaged_or_changed_by_hand_stops_nothing(window, make_store, fake_source, fake_render,
+                                                                       monkeypatch, qtbot, tmp_path):
+    import json
+    good = job_to_raw(MarkJob(fake_source(), "good_job", ("Name One",), tmp_path / "copies", tmp_path / "keys"))
+    bad = [{**good, "header": 7}, {**good, "job": "no good/name"}, {**good, "job": ""}, {**good, "crf": 1e400},
+           {**good, "crf": 99}, {**good, "parallel": 0}, {**good, "alpha": float("nan")}, {**good, "names": ["  "]},
+           {**good, "names": ["Name One", "Name One"]}, {**good, "source": ""}, {**good, "copies_dir": 5},
+           {**good, "encoder": "magic"}, {**good, "card": {"x": float("inf")}}, {**good, "pre_filter": ["x"]},
+           {**good, "visible": "yes"}]
+    for raw in bad:
+        assert job_from_raw(json.loads(json.dumps(raw))) is None, raw
+    assert job_from_raw(json.loads(json.dumps(good))) is not None
+    store = make_store()
+    store.data_dir.mkdir(parents=True, exist_ok=True)
+    store.queue_path.write_text(json.dumps([*bad, good]), encoding="utf-8")
+    assert [j.job for j in store.queue()] == ["good_job"], "what is no job is left out; the rest stays"
+    m = window(store).mark
+    assert m.render_btn.text() == "Render Queue (1)", "and the app opens"
+
+
+def test_a_queued_job_is_checked_again_when_its_turn_comes(window, make_store, fake_source, fake_render, monkeypatch,
+                                                         qtbot):
+    """Room on the drive and the Pre-filter were checked when it was queued, not when it was made:
+    jobs before it may have used the room, and a filter this ffmpeg lacks went to the engine."""
+    seen = made(monkeypatch)
+    store = make_store()
+    w, m = page(window, fake_source, store)
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    queue_up(m, fake_source, "Third Film.mp4", ["Name Four"])
+    from dataclasses import replace
+    m.queue[1] = replace(m.queue[1], pre_filter="nosuchfilter=1")
+    monkeypatch.setattr(mark_page, "available_filters", lambda: {"delogo", "scale"})
+    room = iter([10 ** 12])         # plenty for the first; the second is stopped at its filter; none for the third
+    monkeypatch.setattr(mark_page, "free_space", lambda folder: next(room, 1))
+    assert m.render_queue(False)
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    assert [j.source.name for j in seen] == ["Fake Clip.mp4"], "neither was sent to the engine"
+    text = m.rows_msg.text.text()
+    assert "1 of 3 jobs made" in text and "nosuchfilter" in text and "Not enough free space" in text
+    assert [j.source.name for j in m.queue] == ["Second Film.mp4", "Third Film.mp4"]
+
+
+def test_a_job_that_cannot_even_be_prepared_does_not_stop_the_ones_after_it(window, make_store, fake_source,
+                                                                           fake_render, monkeypatch, qtbot):
+    seen = made(monkeypatch)
+    w, m = page(window, fake_source, make_store())
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    real = m.show_job
+
+    def show(job):
+        if job.source.name == "Fake Clip.mp4":
+            raise RuntimeError("no such thing")
+        return real(job)
+    monkeypatch.setattr(m, "show_job", show)
+    assert m.render_queue(False)
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    assert [j.source.name for j in seen] == ["Second Film.mp4"]
+    assert "1 of 2 jobs made" in m.rows_msg.text.text() and "no such thing" in m.rows_msg.text.text()
+
+
+def test_the_job_made_last_is_not_taken_for_a_new_one_when_the_queue_is_tried_again(window, make_store, fake_source,
+                                                                                   fake_render, monkeypatch, qtbot):
+    """After a queue with a failure, the page shows the last job made. Render Queue asked whether to
+    add "the job on this page", and adding it failed: its copies were there."""
+    seen = made(monkeypatch)
+    w, m = page(window, fake_source, make_store(), name="A black film.mp4")       # the fake engine refuses it
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    assert m.render_queue(False)
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    assert m.facts.path.name == "Second Film.mp4" and len(m.queue) == 1
+    assert "not in the queue" not in m.bar.detail.text()
+    assert m.render_queue(), "it goes straight on with what is left"
+    assert open_sheet(w) is None
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    assert [j.source.name for j in seen] == ["A black film.mp4", "Second Film.mp4", "A black film.mp4"]
+
+
+def test_the_menu_and_the_messages_name_the_button_as_it_reads(window, make_store, fake_source, fake_render):
+    from PySide6.QtGui import QAction
+    w, m = page(window, fake_source, make_store())
+    act = next(a for a in w.findChildren(QAction) if a.text() in ("Render All", "Render Queue"))
+    assert act.text() == "Render All"
+    assert m.add_to_queue()
+    assert act.text() == "Render Queue" == m.render_btn.text().split(" (")[0]
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    m.edit_queued(m.queue[1])
+    assert "Render All" not in m.rows_msg.text.text(), "one job still waits: the button is Render Queue"
+    m.clear_queue()
+    assert act.text() == "Render All"
