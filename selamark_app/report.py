@@ -191,8 +191,8 @@ td.tag {{ font-weight: 700; font-size: 8pt; }}
 .note {{ color: #5f5f68; }}
 h3 {{ font-size: 11pt; font-weight: 600; margin-top: 14px; }}
 </style></head><body>
-<h1>selamark trace report</h1>
-<p class='sub'>Made {datetime.now().strftime('%d %b %Y, %H:%M')} with selamark {engine.ENGINE_VERSION}</p>
+<h1>SELAMARK trace report</h1>
+<p class='sub'>Made {datetime.now().strftime('%d %b %Y, %H:%M')} with SELAMARK {engine.ENGINE_VERSION}</p>
 <p><span class='badge'>{w.badge}</span><br><span class='head'>{esc(w.headline)}</span></p>
 <p>{esc(w.line)}</p>
 {warned}
@@ -205,7 +205,7 @@ h3 {{ font-size: 11pt; font-weight: 600; margin-top: 14px; }}
 <h3>Facts</h3>
 <table class='facts'>{fact_rows}</table>
 {scores}
-<p class='foot'>selamark searched every job on this computer: first for an exact copy (the file's SHA-256), then
+<p class='foot'>SELAMARK searched every job on this computer: first for an exact copy (the file's SHA-256), then
 for the same film (its motion and picture), then for the hidden mark. {how} Each check is also recorded in that job's checks
 log beside its key.</p>
 </body></html>"""
@@ -269,8 +269,8 @@ def write_pdf(path: Path, r: Report) -> Path:
     w.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
                                 QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter))
     w.setResolution(300)
-    w.setTitle(f"selamark trace report: {r.suspect.path.name}")
-    w.setCreator(f"selamark {engine.ENGINE_VERSION}")
+    w.setTitle(f"SELAMARK trace report: {r.suspect.path.name}")
+    w.setCreator(f"SELAMARK {engine.ENGINE_VERSION}")
     p = QPainter()
     try:
         if not p.begin(w):

@@ -34,7 +34,7 @@ def clip_facts(path: Path) -> ClipFacts:
 def settings_for(job: MarkJob) -> Settings:
     return Settings(seg_seconds=job.seg_seconds, alpha=job.alpha, pre_filter=job.pre_filter or None,
                     header=job.header or None, footer=job.footer or None, encoder=job.encoder,
-                    crf=job.crf, parallel=job.parallel)
+                    crf=job.crf, parallel=job.parallel, **job.card.settings())
 
 
 def expected_outputs(job: MarkJob) -> list[Path]:
@@ -107,7 +107,8 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                            "copies came out identical. Use a source with more picture in it.", detail)
         case TextDoesNotFit(text=text, size=(w, h)):
             return Problem(ProblemKind.NAME_TOO_LONG, f"“{text}” is too long to fit a {w}x{h} picture. "
-                           "Shorten it.", detail, text=text)
+                           "Shorten it, or make the card smaller, or move the name away from the edge.", detail,
+                           text=text)
         case OriginalDiffers():
             return Problem(ProblemKind.WRONG_ORIGINAL, "This original is not the file the copies were made from. "
                            "Relink the right original, or tick “Use originals that differ” under Advanced.",
@@ -121,7 +122,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
             return Problem(ProblemKind.INPUT, "This source reports the wrong length. Re-save it (re-mux) in your "
                            "editor and try again.", detail)
         case OtherScheme():
-            return Problem(ProblemKind.INPUT, "This job was made by another version of selamark, so this version "
+            return Problem(ProblemKind.INPUT, "This job was made by another version of SELAMARK, so this version "
                            "can't read its key.", detail)
         case BadJobName():
             return Problem(ProblemKind.INPUT, "The job name can use only letters, digits and _ . - (no spaces).",
@@ -131,7 +132,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                            "copies did not fit. Free up space there, or choose another copies folder, then render "
                            "again.", detail, folder)
         case OSError(errno=errno.ENOSPC, filename=name):
-            where = f"The drive holding {Path(name).parent}" if name else "A drive selamark writes to"
+            where = f"The drive holding {Path(name).parent}" if name else "A drive SELAMARK writes to"
             return Problem(ProblemKind.INPUT, f"{where} is full. Free up space there, or choose another folder, then "
                            "try again.", detail, Path(name).parent if name else None)
         case EncoderFailed(encoder="nvenc"):
@@ -146,15 +147,15 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                            "none were kept. Leave the source as it is while rendering, then render again.", detail,
                            path)
         case NoFfmpeg():
-            return Problem(ProblemKind.GENERAL, "selamark can't find its ffmpeg. Reinstall selamark, or set "
+            return Problem(ProblemKind.GENERAL, "SELAMARK can't find its ffmpeg. Reinstall SELAMARK, or set "
                            "SELAMARK_FFMPEG_DIR to a folder holding ffmpeg and ffprobe.", detail)
         case FilterUnavailable(names=names):
             which = ", ".join(f"“{n}”" for n in names)
-            return Problem(ProblemKind.INPUT, f"The picture filters of this job use {which}, which selamark's ffmpeg "
+            return Problem(ProblemKind.INPUT, f"The picture filters of this job use {which}, which SELAMARK's ffmpeg "
                            "does not have. For a new job, change or clear the Pre-filter; a job made with another "
                            "ffmpeg is traced with an ffmpeg that has it (SELAMARK_FFMPEG_DIR).", detail)
         case UnreadableVideo(path=path):
-            return Problem(ProblemKind.INPUT, f"selamark could not read {path.name} to its end: the file may be "
+            return Problem(ProblemKind.INPUT, f"SELAMARK could not read {path.name} to its end: the file may be "
                            "damaged or cut short. Try another copy of the file.", detail, path)
         case DamagedKeyFile(what=what, path=path):
             return Problem(ProblemKind.INPUT, f"This job's key file is damaged: {what} Put back the copy from your "
@@ -169,7 +170,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                            f"A file is missing: {missing or exc}. Check it was not moved or renamed.", detail, missing)
         case PermissionError(filename=name):
             return Problem(ProblemKind.INPUT,
-                           f"selamark can't write to {name or 'that folder'}. Choose a folder you can write to.",
+                           f"SELAMARK can't write to {name or 'that folder'}. Choose a folder you can write to.",
                            detail, Path(name) if name else None)
     text = str(exc).strip()
     first = text.splitlines()[0] if text else type(exc).__name__

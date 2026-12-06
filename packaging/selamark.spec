@@ -60,12 +60,13 @@ coll = COLLECT(exe, a.binaries, a.datas, name="selamark")
 if MAC:
     app = BUNDLE(
         coll,
-        name="selamark.app",
+        name="SELAMARK.app",       # the name Finder, the Dock and Launchpad show
         icon=str(icon_icns) if icon_icns.exists() else None,
         bundle_identifier="sa.sela.selamark",
         version=VERSION,
         info_plist={
-            "CFBundleDisplayName": "selamark",
+            "CFBundleDisplayName": "SELAMARK",
+            "CFBundleName": "SELAMARK",
             "CFBundleShortVersionString": VERSION,
             "CFBundleVersion": VERSION,
             "NSHighResolutionCapable": True,

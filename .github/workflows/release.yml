@@ -228,11 +228,11 @@ jobs:
           MNT="$RUNNER_TEMP/dmg"; APP="$RUNNER_TEMP/app"; OUT="$RUNNER_TEMP/selftest-macos"
           mkdir -p "$MNT" "$APP"
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
-          ditto "$MNT/selamark.app" "$APP/selamark.app"
+          ditto "$MNT/SELAMARK.app" "$APP/SELAMARK.app"
           hdiutil detach "$MNT" >/dev/null
-          codesign --verify --deep "$APP/selamark.app"
+          codesign --verify --deep "$APP/SELAMARK.app"
           set +e
-          "$APP/selamark.app/Contents/MacOS/selamark" --selftest "$OUT"
+          "$APP/SELAMARK.app/Contents/MacOS/selamark" --selftest "$OUT"
           CODE=$?
           set -e
           python3 - "$OUT/selftest.json" "$VERSION" "$CODE" "$GITHUB_SHA" <<'EOF'
@@ -419,7 +419,7 @@ jobs:
           mkdir -p "$MNT"
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "dmg/selamark-$VERSION-macos-arm64.dmg" >/dev/null
           for tool in ffmpeg ffprobe; do
-            IN_APP=$(find "$MNT/selamark.app" -type f -name "$tool" | head -1)
+            IN_APP=$(find "$MNT/SELAMARK.app" -type f -name "$tool" | head -1)
             test -n "$IN_APP" || { echo "::error::no $tool inside the app"; exit 1; }
             shasum -a 256 "rebuilt/$tool" "$IN_APP"
             python3 release/selamark-ffmpeg-build.py --compare-macho "rebuilt/$tool" "$IN_APP"

@@ -8,7 +8,7 @@ It is a desktop app for Windows and Apple silicon Macs. Everything happens on yo
 
 ## What it does
 
-- **Mark.** Drop a film, add the people (type, paste a list, or import a CSV), check each person's name card in the viewer, and press Render All. You get one MP4 per person, named after them, and a key file for the job.
+- **Mark.** Drop a film, add the people (type, paste a list, or import a CSV), check each person's name card in the viewer (set where it sits, its size, its opacity, and whether it stays on the picture or comes and goes), and press Render All. You get one MP4 per person, named after them, and a key file for the job.
 - **Trace.** Drop a file you found online. selamark searches every job on your computer by itself: first whether the file is a copy someone was given, byte for byte; then whether it is one of your films at all; then the hidden mark. It names the person, or says plainly why it cannot: not your film, your film but no mark found, too damaged to tell, or which job it could not check.
 - **Show the evidence.** The leaked file and your original side by side at the same moment, the hidden mark made visible, where the file sits in the film, and every person against the bar for naming. Export it all as a PDF report.
 - **Jobs.** Every job made on this computer: who got a copy, where the copies and the key are, and every trace made against it.
@@ -28,7 +28,7 @@ Download the installer for your computer from the [Releases page](https://github
 
 ### Mac (Apple silicon)
 
-1. Open `selamark-<version>-macos-arm64.dmg` and drag **selamark** onto **Applications**.
+1. Open `selamark-<version>-macos-arm64.dmg` and drag **SELAMARK** onto **Applications**.
 2. The app is not signed with an Apple Developer ID yet, so the first time you open it macOS says it cannot check it. Click **Done** (or **Cancel**), open **System Settings > Privacy & Security**, scroll down to "selamark was blocked", click **Open Anyway** and confirm. You do this once; after that selamark opens normally.
 
 ffmpeg is built in: there is nothing else to install.
@@ -152,13 +152,15 @@ The engine also runs without the app, from a checkout (see `CONTRIBUTING.md` to 
 uv run python -m sela_mark.cli embed "<source.mp4>" --names "Name One" "Name Two" --job Demo `
     --out "<copies folder>" --keys "<private keys folder>" `
     --header "نسخة خاصة لعناية الفنان" --footer "نسخة خاصة لعناية الفنان {name} · يمنع النشر أو التداول" `
-    [--pre-filter "delogo=x=..:y=..:w=..:h=.."] [--no-visible] [--encoder nvenc|videotoolbox] [--parallel 8]
+    [--pre-filter "delogo=x=..:y=..:w=..:h=.."] [--no-visible] [--encoder nvenc|videotoolbox] [--parallel 8] `
+    [--card-position 50 20] [--card-one-side] [--card-size 100] [--card-opacity 41] [--card-show 5 30] [--card-fade 0.5]
 
 uv run python -m sela_mark.cli detect "<keys folder>\Demo.manifest.json" "<leaked file>" [--original "<source.mp4>"] [--tests N]
 ```
 
 - Copies are named `<job>_r001_<name>.mp4`, so two names never share a file. Nothing is overwritten; one run per job at a time (a lock in the keys folder and one in the copies folder); copies appear only when all of them are encoded, frame-counted and found distinct, and a failed publish removes what that run made. A source that leaves no room for the hidden mark (black, flat or near-white for most of its length: fewer than 8 seconds, or 25%, strong enough) is refused, with names on or off.
 - **The manifest holds the secret key and the names.** It goes to `--keys`, which may not be the copies folder: keep it private, never in this repo, never sent with the copies.
+- The visible card's look: `--card-position X Y` is the name's centre in percent of the width and height (17.6 51.25 as it comes, with a second name mirrored opposite unless `--card-one-side`); `--card-size` and `--card-opacity` are percent; `--card-show 5 30` shows the card for 5 s at the start of every 30 s, fading over `--card-fade` seconds (without it the card is on all the time). A card that is always on is laid by ffmpeg; one that comes and goes is laid by the engine frame by frame, and the two look the same at full strength (`tests/test_card.py`). The hidden mark is kept out from under the card in both cases.
 - The visible card is drawn with Qt from the bundled IBM Plex Sans Arabic (SIL OFL, `sela_mark/fonts`), so Arabic and Latin names are shaped the same on Windows and macOS (`Settings.font_bold` / `font_regular` take other font files). Same picture on both: card pixels agree within 5/255 at letter edges and the excluded areas within 1e-5.
 - Both commands print progress lines; Ctrl+C cancels at the next frame, removes what the run made, and exits 130.
 - ffmpeg and ffprobe are taken from `SELAMARK_FFMPEG_DIR`, then from beside a packaged app, then from PATH. Encoders: `x264` everywhere, `nvenc` on NVIDIA (driver 610.0 or later), `videotoolbox` on a Mac (q:v mapped from `--crf`; q:v 75 matched x264 crf 17 in PSNR on a 720p test clip).

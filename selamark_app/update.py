@@ -61,8 +61,8 @@ class UpdateError(Exception):
     def message(self) -> str:
         """What the user is told on a check they asked for."""
         return {
-            Problem.OFFLINE: "selamark could not reach GitHub. Check the internet connection and try again.",
-            Problem.NOT_FOUND: "No release of selamark is published on GitHub yet, or its page is not public. "
+            Problem.OFFLINE: "SELAMARK could not reach GitHub. Check the internet connection and try again.",
+            Problem.NOT_FOUND: "No release of SELAMARK is published on GitHub yet, or its page is not public. "
                                f"Releases appear at {RELEASES_PAGE}.",
             Problem.RATE_LIMITED: "GitHub is limiting requests from this network for now. " + self._later(),
             Problem.SERVER: "GitHub answered with an error. Try again later.",

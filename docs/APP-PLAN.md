@@ -4,7 +4,7 @@ How the app is put together, the engine surface it may call, and the shape of it
 
 ## What a release must pass
 
-1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `selamark.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
+1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `SELAMARK.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
 2. On each system the packaged app (not a development environment) passes its own self-test (`selamark --selftest DIR`): load a source, add recipients, render copies with progress, trace a copy to the right person, trace an unmarked file and another film, reopen the app and find the settings and the jobs, cancel a render and quit mid-render leaving no partial files, and show a clear message for a bad input.
 3. The engine tests pass on both systems: every test outside `tests/app`, the slow ones too (real films, renders and traces), run by the release workflow on Windows and on an Apple silicon Mac with the pinned ffmpeg (`engine-tests-windows`, `engine-tests-macos`); no release is drafted unless both pass. The app's own slow tests (`tests/app`) run on a developer's machine before a release; the packaged app's self-test (item 2) covers its journey on each system.
 
@@ -20,7 +20,7 @@ How the app is put together, the engine surface it may call, and the shape of it
 
 ```python
 from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
-from sela_mark.embed import Settings, Manifest, embed, preview_card, output_names, sha256
+from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256
 from sela_mark.detect import detect, Result, Evidence, mark_residual, exact_result, activity_track, Memo
 from sela_mark.film import look, lined_up, enough, partial, same_picture, telling, looked_at, Lineup
 from sela_mark.film import SHORTEST_S, WHOLE_S, EXCERPTS, EXCERPT_S
@@ -46,6 +46,11 @@ enough(lineup, look) -> bool; same_picture(suspect, original, chain, fps, lineup
 telling(look) -> bool                          # not lining up means another film only if the look lines up with itself
 record_check(manifest, suspect, res, original, force, frames_per_segment, suspect_sha256=None) -> (record, n)
 preview_card(name: str, size: tuple[int, int], s: Settings) -> PIL.Image.Image   # RGBA, exactly what embed overlays
+card_level(t: float, s: Settings) -> float   # how strongly the card shows t seconds in: 1 always, unless it comes and goes
+# The card's look is Settings' own: card_x, card_y (the name's centre, 0 to 1), card_both (a second name mirrored
+# opposite), card_size and card_opacity (percent), card_show_s / card_every_s / card_fade_s (0 / 0: all the time;
+# else shown card_show_s at the start of every card_every_s, fading over card_fade_s). As they come they draw the
+# card of 0.8.0. A value out of range is a ValueError before any work.
 grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
 source_chain(info: Info, pre_filter=None) -> str   # the chain a source is read through before marking, and its original when tracing
 check_filters(chain) -> None               # FilterUnavailable, naming them, if the ffmpeg in use lacks a filter of the chain
@@ -77,7 +82,7 @@ The import block above is every `sela_mark` name the app may use (the package's 
 
 Pages on a bottom page bar, as in Resolve: **Mark**, **Trace**, **Jobs**.
 
-- **Mark.** Left: Source panel (drop or browse, clip facts). Centre: Viewer (frame with the exact name card, scrubber, timecode, play, a recipient picker to preview each card). Right: Inspector with collapsible sections (Visible watermark, Forensic mark, Output). Bottom: Recipients table (add, paste many, import CSV/TXT, remove; per-row status and progress) and a Render bar (Render all, Cancel, overall progress, time left).
+- **Mark.** Left: Source panel (drop or browse, clip facts). Centre: Viewer (frame with the exact name card, scrubber, timecode, play, a recipient picker to preview each card; with no recipients the card of a sample name; the name can be dragged to place it; while playing, a card that comes and goes does so as on the copies). Right: Inspector with collapsible sections (Visible watermark, Forensic mark, Output). Bottom: Recipients table (add, paste many, import CSV/TXT, remove; per-row status and progress) and a Render bar (Render all, Cancel, overall progress, time left).
 - **Trace** (one input). Left: drop or open the suspect file; the search starts at once over every job this computer knows (the library, plus manifests in the keys folder), fastest first: exact copy by SHA-256 against every issued copy (`selamark_app/search.py`; the suspect is read whole every search; an original's hash is kept by path, size and modified time in the app's data folder `cache/hashes`, with a SHA-256 of its size and first, middle and last 4 MB, and trusted only while that sample still matches; before a mark is read against an original, the original is read whole once in that search), same film by motion and picture (each job's activity track, kept by the source's SHA-256 and chain in `cache/tracks-v2`, only once the original it was made from was checked to be the job's, made while its copies render or on its first search; the suspect's stretches lined up by detect's own `align`, then checked as pictures by `register`), then the hidden mark for the jobs of that film, the file name's job first, the error chance split over them (Bonferroni) and each read recorded in that job's checks log. Advanced, collapsed: error chance, frames read, use originals that differ. Centre while searching: the three steps (done, under way with what it is doing, to come), cancellable. Centre after: the answer card (badge; who or why nobody, large; which copy: job, date made, file; how sure in words; how found; every job searched and what was found there; Relink Original only when the answer needs a missing original); Show Evidence opens the pictures below it: a dual viewer, suspect and original at the same moment with timecodes, one scrubber over the suspect that moves both through the engine's time map, frame steps, the engine's example frames, and Reveal Hidden Mark (the residual detect reads, in false colour over the dimmed picture, labelled as amplified 100x with compression noise); the evidence timeline over the film's duration (where the suspect sits, per second how it agrees with the shown recipient, a running total; a whole-film overview when the suspect covers a short stretch; click to move the viewer); every recipient as a bar against the bar for naming (click to show their agreement on the timeline); the facts. The evidence lane sums blocks (about 90 across: a second each for a short clip, a minute each for a feature) and stays grey up to z 1.5. Reveal starts off for each answer. Frames and the mark are decoded on a loader thread and cached. Details shows z, bits agree, mark presence, bits read and the full table. Export a PDF report: the answer, every job searched, the same pictures.
 - **Jobs.** The library of every job made on this machine: date, job, source, recipients, copies folder, keys folder, checks made. Actions: reveal copies, trace a file against this job, open keys folder, remove from library (never deletes files).
 - **Preferences.** Default folders, default encoder, default visible lines, UI scale.

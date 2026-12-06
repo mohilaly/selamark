@@ -106,7 +106,7 @@ def test_export_says_what_to_do_when_its_folder_is_a_file(window, tmp_path, monk
     should be stopped it with an error, and no message."""
     from selamark_app import trace_page
     from selamark_app.model import Phase, Run, SearchRequest
-    blocked = tmp_path / "selamark Reports"
+    blocked = tmp_path / "SELAMARK Reports"
     blocked.write_text("a file, not a folder", encoding="utf-8")
     monkeypatch.setattr(trace_page, "reports_folder", lambda store: blocked)
     t = window().trace

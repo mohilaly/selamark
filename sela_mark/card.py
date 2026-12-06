@@ -109,9 +109,12 @@ def _fit(text: str, path: str, px: float, max_w: float, size: tuple[int, int]) -
 def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, list[list[float]]]:
     """The RGBA card and the rectangles it covers (normalised x0, y0, x1, y1, with a margin).
 
-    A name in each side third, the header above it, the footer across the bottom; each text is
-    shrunk until it fits its space.
+    The name sits where the settings put it (as they come: one in each side third, at mid-height),
+    the header above it, the footer across the bottom; each text is shrunk until it fits its space.
+    Size scales every line, opacity is the name's own (header and footer stay a little stronger).
     """
+    from .embed import check_card
+    check_card(s)
     w, h = size
     bold, regular = s.font_bold or str(BOLD), s.font_regular or str(REGULAR)
     img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
@@ -119,31 +122,43 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     boxes = []
+    scale = s.card_size / 100
+    strength = round(s.card_opacity * 255 / 100)       # the name's alpha: 105 as it comes
 
-    def put(outline: QPainterPath, x: float, y: float, alpha: int, edge: bool) -> None:
+    def alpha(of_105: int) -> int:
+        return min(255, round(strength * of_105 / 105))
+
+    def put(outline: QPainterPath, x: float, y: float, alpha_: int, edge: bool) -> None:
         outline = outline.translated(QPointF(x, y))
         if edge:                  # a faint dark edge, outside the letters only
-            p.strokePath(outline, QPen(QColor(0, 0, 0, 70), 2.0))
+            p.strokePath(outline, QPen(QColor(0, 0, 0, alpha(70)), 2.0))
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-        p.fillPath(outline, QColor(255, 255, 255, alpha))
+        p.fillPath(outline, QColor(255, 255, 255, alpha_))
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         r = outline.boundingRect().adjusted(-1, -1, 1, 1)
         boxes.append((r.left(), r.top(), r.right(), r.bottom()))
 
     try:
-        side = 0.30 * w           # each name card stays inside its third, with a margin
-        big = _fit(name, bold, h * 0.1125, side, size)
-        small = _fit(s.header, regular, min(h * 0.044, w * 0.044), side, size) if s.header else None
-        for cx in (0.176 * w, 0.824 * w):
+        # Each name keeps a margin from the edge it is nearest (as it comes, it stays inside its
+        # third); two names keep clear of each other.
+        x = s.card_x
+        twice = s.card_both and abs(x - 0.5) > 1e-6
+        side = round(2 * (min(x, 1 - x) - 0.026), 6) * w
+        if twice:
+            side = min(side, round(2 * abs(0.5 - x) - 0.02, 6) * w)
+        big = _fit(name, bold, h * 0.1125 * scale, side, size)
+        small = _fit(s.header, regular, min(h * 0.044, w * 0.044) * scale, side, size) if s.header else None
+        for cx in (x, round(1 - x, 6)) if twice else (x,):
             if small is not None:
-                put(small, cx, 0.423 * h, 120, True)
-            put(big, cx, 0.5125 * h, 105, True)
+                put(small, cx * w, round(s.card_y - 0.0895 * scale, 6) * h, alpha(120), True)
+            put(big, cx * w, s.card_y * h, alpha(105), True)
         if s.footer:
             # The name is isolated (FSI ... PDI): it keeps its own order, and the footer's own
             # words, not the name, set the line's direction. Only "{name}" is replaced: any other
             # brace (a year in braces, a half-typed field) is drawn as typed.
-            text = s.footer.replace("{name}", f"\u2068{name}\u2069")
-            put(_fit(text, regular, min(h * 0.044, w * 0.044), 0.94 * w, size), w / 2, 0.9 * h, 150, False)
+            text = s.footer.replace("{name}", f"⁨{name}⁩")
+            put(_fit(text, regular, min(h * 0.044, w * 0.044) * scale, 0.94 * w, size), w / 2, 0.9 * h, alpha(150),
+                False)
     finally:
         p.end()
     rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)

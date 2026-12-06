@@ -177,7 +177,7 @@ class EngineProcess:
             where = f" What it said last is in {said}." if said else ""
             return events + self._begin_cleanup(now, lambda left: Failed(Problem(
                 ProblemKind.ENGINE_CRASHED,
-                f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart selamark"
+                f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart SELAMARK"
                 + (" and keep that file." if said else "."), f"exit code {code}", said), left))
         if self._cancel_deadline is not None and now >= self._cancel_deadline:
             self._proc.kill()

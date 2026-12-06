@@ -68,3 +68,22 @@ def test_the_windows_installer_installs_for_the_user_only():
     assert "PrivilegesRequiredOverridesAllowed" not in iss, "and no question that offers them"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "It installs for you only (no administrator rights)" in readme
+
+
+def test_the_installers_name_the_app_in_capitals():
+    """The Start menu, the installer and the Mac's Applications folder said "selamark". The name a
+    person reads is in capitals; file names and the program's own name keep lower case."""
+    iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
+    assert '#define AppName "SELAMARK"' in iss and "AppName={#AppName}" in iss
+    assert re.search(r'^Name: "\{group\}\\{#AppName\}"', iss, re.M), "the Start menu entry"
+    assert "UsePreviousGroup=no" in iss and re.search(r'^Type: filesandordirs; Name: "\{group\}"', iss, re.M), \
+        "an upgrade replaces the entry an earlier version made in lower case"
+    assert "AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}" in iss, "the same app to Windows: it upgrades in place"
+    spec = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
+    assert 'name="SELAMARK.app"' in spec and '"CFBundleDisplayName": "SELAMARK"' in spec and '"CFBundleName": "SELAMARK"' in spec
+    assert 'bundle_identifier="sa.sela.selamark"' in spec, "the same app to macOS: its settings stay"
+    for script in ("build_mac.sh", "build_win.ps1"):
+        text = (ROOT / "packaging" / script).read_text(encoding="utf-8")
+        assert "selamark.app" not in text and "'selamark'" not in text, script
+    flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "selamark.app" not in flow and flow.count("SELAMARK.app") >= 4, "the release tests the app under its name"

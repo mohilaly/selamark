@@ -63,6 +63,52 @@ class Settings:
     parallel: int = 8               # encoders fed by one decode
     font_bold: str | None = None    # font files for the name, and for header and footer;
     font_regular: str | None = None  # None: the bundled IBM Plex Sans Arabic
+    # The visible card: where the name sits, how big, how strong, and when it shows.
+    card_x: float = 0.176           # the name's centre, as a share of the width (0 left, 1 right)
+    card_y: float = 0.5125          # and of the height (0 top, 1 bottom); the header sits above it
+    card_both: bool = True          # a second name, mirrored on the opposite side
+    card_size: int = 100            # percent: at 100 the name is 11% of the picture's height
+    card_opacity: int = 41          # percent, the name's; header and footer stay a little stronger
+    card_show_s: float = 0.0        # 0: all the time. Else it shows for this long ...
+    card_every_s: float = 0.0       # ... at the start of every stretch this long,
+    card_fade_s: float = 0.5        # fading in and out over this long (0: it cuts)
+
+
+CARD_SIZES, CARD_OPACITIES = (25, 400), (5, 100)       # percent
+
+
+def check_card(s: Settings) -> None:
+    """Refuse a card setting out of range, by name, before anything is drawn or encoded."""
+    bad = []
+    if not (0 <= s.card_x <= 1 and 0 <= s.card_y <= 1):
+        bad.append("card_x and card_y run from 0 to 1")
+    if not CARD_SIZES[0] <= s.card_size <= CARD_SIZES[1]:
+        bad.append(f"card_size runs from {CARD_SIZES[0]} to {CARD_SIZES[1]} percent")
+    if not CARD_OPACITIES[0] <= s.card_opacity <= CARD_OPACITIES[1]:
+        bad.append(f"card_opacity runs from {CARD_OPACITIES[0]} to {CARD_OPACITIES[1]} percent")
+    if s.card_show_s < 0 or s.card_fade_s < 0:
+        bad.append("card_show_s and card_fade_s cannot be negative")
+    elif s.card_show_s > 0:
+        if s.card_every_s <= s.card_show_s:
+            bad.append("card_every_s must be longer than card_show_s (or card_show_s 0: all the time)")
+        if 2 * s.card_fade_s > s.card_show_s:
+            bad.append("card_fade_s can be at most half of card_show_s")
+    if bad:
+        raise ValueError("the visible card's settings: " + "; ".join(bad))
+
+
+def card_level(t: float, s: Settings) -> float:
+    """How strongly the visible card shows `t` seconds into the film: 1 all the time, unless it is
+    set to come and go; then 0 while it is away and in between while it fades."""
+    check_card(s)
+    if s.card_show_s <= 0:
+        return 1.0
+    u = t % s.card_every_s
+    if u >= s.card_show_s:
+        return 0.0
+    if s.card_fade_s <= 0:
+        return 1.0
+    return max(0.0, min(1.0, u / s.card_fade_s, (s.card_show_s - u) / s.card_fade_s))
 
 
 @dataclass
@@ -316,6 +362,52 @@ def render_visible(name: str, size: tuple[int, int], s: Settings, out: Path) -> 
     return boxes
 
 
+def _runs(used: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """The stretches of `used` (rows or columns holding ink), each widened to even bounds; those
+    nearer than `gap` to each other are one."""
+    at = np.flatnonzero(used)
+    out: list[list[int]] = []
+    for i in at:
+        a, b = int(i) // 2 * 2, int(i) // 2 * 2 + 2
+        if out and a - out[-1][1] < gap:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return [(a, min(b, len(used) // 2 * 2)) for a, b in out]
+
+
+class _Stamp:
+    """One recipient's card, ready to be laid over a frame at any strength: a card that comes and
+    goes is put on by the engine itself, frame by frame (one that is always on is ffmpeg's to lay).
+
+    Kept as the patches that hold ink: the card's luma and its alpha at full and at half size, as
+    ffmpeg's own overlay sees a card on a yuv420p picture (limited range, neutral chroma)."""
+
+    def __init__(self, card: Image.Image):
+        rgba = np.asarray(card.convert("RGBA"), dtype=np.float32)
+        a = rgba[..., 3] / 255
+        luma = 16 + 219 / 255 * (0.299 * rgba[..., 0] + 0.587 * rgba[..., 1] + 0.114 * rgba[..., 2])
+        self.patches = []
+        for y0, y1 in _runs(a.any(1), 2):
+            for x0, x1 in _runs(a[y0:y1].any(0), 32):
+                ay = np.ascontiguousarray(a[y0:y1, x0:x1])
+                ac = ay.reshape((y1 - y0) // 2, 2, (x1 - x0) // 2, 2).mean((1, 3))
+                self.patches.append((y0, y1, x0, x1, ay, np.ascontiguousarray(luma[y0:y1, x0:x1]), ac))
+
+    def over(self, planes: tuple, level: float) -> tuple:
+        """The frame's planes with the card on them at `level` (0 to 1). The planes given are left
+        as they are: copies share them."""
+        y, u, v = (np.array(p) for p in planes)
+        for y0, y1, x0, x1, ay, luma, ac in self.patches:
+            part = y[y0:y1, x0:x1]
+            part[...] = np.rint(part + (luma - part) * (ay * level))
+            for plane in (u, v):
+                part = plane[y0 // 2:y1 // 2, x0 // 2:x1 // 2]
+                was = part.astype(np.float32)           # not uint8: 128 less a bigger value would wrap
+                part[...] = np.rint(was + (128 - was) * (ac * level))
+        return y, u, v
+
+
 class _Stopped(Exception):
     """An encoder stopped taking frames (its pipe broke); its own words say why."""
 
@@ -324,26 +416,30 @@ class _Feed:
     """One encoder and the thread that writes its frames, so the encoders take frames side by
     side instead of one after another."""
 
-    def __init__(self, proc):
-        self.proc, self.failed = proc, None
+    def __init__(self, proc, stamp: _Stamp | None = None):
+        self.proc, self.failed, self.stamp = proc, None, stamp
         self.err = StderrTail(proc.stderr)     # drained as it comes, so a chatty encoder never stalls
         self._q: queue.Queue = queue.Queue(maxsize=4)
         self._thread = threading.Thread(target=self._write, daemon=True)
         self._thread.start()
 
     def _write(self) -> None:
-        while (planes := self._q.get()) is not None:
+        while (item := self._q.get()) is not None:
             if self.failed is None:
+                planes, level = item
                 try:
+                    if self.stamp is not None and level > 0:
+                        planes = self.stamp.over(planes, level)
                     for p in planes:
                         self.proc.stdin.write(p)
                 except OSError as e:
                     self.failed = e           # keep taking frames, so the decode never waits on a dead encoder
 
-    def put(self, planes: tuple) -> None:
+    def put(self, planes: tuple, level: float = 0.0) -> None:
+        """One frame; `level` is how strongly this copy's own card (if the engine lays it) shows on it."""
         if self.failed is not None:
             raise _Stopped() from self.failed
-        self._q.put(planes)
+        self._q.put((planes, level))
 
     def close(self, kill: bool) -> None:
         if kill:
@@ -388,20 +484,21 @@ def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, 
     pending: deque = deque()
 
     def hand_over() -> None:
-        seg, which, marking, u, v = pending.popleft()
+        seg, which, marking, u, v, level = pending.popleft()
         e, marked = marking.result()
         energy[seg] += e
         counted[seg] += 1
         for feed, k in zip(feeds, which):
-            feed.put((marked[k], u, v))
+            feed.put((marked[k], u, v), level)
 
     frames = read_yuv(source, chain, size)
+    fps, timed = float(info.fps), any(stamp is not None for _, _, stamp in batch)
     broken: _Stopped | None = None
     try:
         try:
-            for part, png in batch:
+            for part, png, stamp in batch:
                 feeds.append(_Feed(open_encoder(part, size, info, source if info.has_audio else None, png,
-                                                s.encoder, s.crf)))
+                                                s.encoder, s.crf), stamp))
             cur_seg = -1
             for y, u, v in frames:
                 tick()
@@ -416,7 +513,8 @@ def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, 
                     windows = [np.tensordot(sg, tiles, axes=1) for sg in signs]
                     which = which.reshape(-1)
                 gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames)
-                pending.append((seg, which, pool.submit(_mark_frame, y, gain, keep, pat, windows, size), u, v))
+                pending.append((seg, which, pool.submit(_mark_frame, y, gain, keep, pat, windows, size), u, v,
+                                card_level(n / fps, s) if timed else 0.0))
                 if len(pending) > workers + 2:
                     hand_over()
                 n += 1
@@ -501,6 +599,7 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     source_hash = sha256(source, meter.counter("prepare", source.stat().st_size, 0, 0.8))
     chain = source_chain(info, s.pre_filter)
     check_filters(chain)            # before any work: a filter this ffmpeg lacks stops here, by its name
+    check_card(s)                   # and a card setting out of range, by its own
     w, h = even_size(info)
     seg_frames = max(2 * s.ramp_frames + 2, round(s.seg_seconds * float(info.fps)))
     key = key or new_key()
@@ -518,15 +617,20 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
         tick = meter.counter("prepare", len(names), 0.8, 1.0)
         for (rid, fname), name in zip(files, names):
             tick()
-            png = None
-            if visible:
+            png = stamp = None
+            if visible and s.card_show_s > 0:
+                # A card that comes and goes: the engine lays it on each frame at that moment's strength.
+                from .card import draw
+                card, boxes = draw(name, (w, h), s)
+                stamp, exclude = _Stamp(card), exclude + boxes
+            elif visible:
                 png = Path(tmp) / f"{rid}.png"
                 exclude += render_visible(name, (w, h), s, png)
             part = out_dir / f"{fname}.{token}.partial"
             parts.append(part)
             recipients.append(Recipient(rid, name, fname))
             codes.append(np.where(codeword(key, rid, p), 1.0, -1.0).astype(np.float32).reshape(max_segs, n_tiles))
-            jobs.append((part, png))
+            jobs.append((part, png, stamp))
         # All copies share the exclusion union, so no copy's mark sits under any name card.
         keep = pt.keep_mask(gw, gh, exclude)
         published: list[Path] = []

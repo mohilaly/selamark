@@ -84,7 +84,9 @@ def test_the_self_test_passes_from_source(tmp_path):
     names = [c["check"] for c in report["checks"]]
     for check in ("viewer shows the first frame", "second job from the same film rendered",
                   "trace the second job's copy, nothing chosen", "restart keeps the library",
-                  "restart keeps the settings", "reopened after that quit: the jobs, the settings, nothing half made"):
+                  "restart keeps the settings", "reopened after that quit: the jobs, the settings, nothing half made",
+                  "the window says its name in capitals and its version",
+                  "a card set to come and go is on the copy when it shows and off when it does not"):
         assert check in names
 
 

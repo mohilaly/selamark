@@ -2,9 +2,29 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
-## Unreleased
+## 0.9.0 (6 December 2026)
 
-Fixes from a review of 0.8.0. Nothing changes how a copy is marked or how a mark is read.
+The visible watermark gets its own controls, and the app says its name in capitals with its version. Nothing changes how the hidden mark is made or read.
+
+**New: the visible watermark's look (Mark page, Inspector > Visible watermark)**
+- **Position.** Put the name left, centre or right, at the top, the middle or the bottom; type how far across and down it sits; or drag the name in the viewer. "Also on the opposite side" keeps a second name mirrored across the picture, as every copy had until now.
+- **Size**, from 50% to 200%: it scales the name, the header and the footer together.
+- **Opacity**, from 10% to 100% (41% is what every copy had until now).
+- **Show: all the time, or now and then.** A card that comes and goes shows for the seconds you choose at the start of every stretch you choose (5 s of every 30 s, say) and fades in and out over the time you set; 0 makes it cut. Play the viewer to see it come and go. The hidden mark is on every frame either way.
+- **Save as Default** makes this card (its lines, look and timing) what new jobs start with; **Reset** brings back the look SELAMARK comes with. Preferences > Watermark says which default is saved.
+- **The card can be seen before anyone is added:** with no recipients yet, the viewer shows it with a sample name.
+- A job that touches none of these makes exactly the card 0.8.0 made (the same pixels, checked for 56 cards of four names at seven picture sizes).
+- From the command line: `--card-position X Y`, `--card-one-side`, `--card-size`, `--card-opacity`, `--card-show SECONDS EVERY`, `--card-fade`.
+
+**New: SELAMARK, in capitals, with its version**
+- The window's title bar and the bottom-left corner say **SELAMARK 0.9.0**, so the version in use is always in sight.
+- The name is in capitals wherever the app, the installer, the Start menu and the Mac's Applications folder show it. On a Mac the app is now `SELAMARK.app`: drag it onto Applications and let it replace the old one.
+- Your settings, jobs and key files stay where they are: only the name shown changed.
+
+**Not in this version, and why**
+- A card that moves around, a diagonal or tiled card, and a card in colour are left out. The hidden mark is kept out from under the visible card, so a card that covers much of the picture would leave too little room for the mark that names a leaker.
+
+**Fixes from a review of 0.8.0**
 
 - **A trace says why a job could not be checked.** A job whose key file names a picture filter this ffmpeg lacks now names the filter; before, the answer was "Needs the original film" and asked you to relink it. A damaged key file is named as damaged, and a file ffmpeg cannot read to its end is named as that file. Relink Original is offered only when an original is what is missing.
 - **The Trace bar turns green only when a person is named.** A finished search that names nobody stays plain.

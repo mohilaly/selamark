@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -20,11 +20,11 @@ from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from sela_mark.embed import Settings, preview_card
+from sela_mark.embed import Settings, card_level, preview_card
 from sela_mark.video import ffmpeg_paths, grab_frame, source_chain
 
 from . import theme
-from .model import ClipFacts, timecode
+from .model import CARD_XY, ClipFacts, timecode
 from .theme import C
 from .widgets import label, shortcut, tool_button
 
@@ -190,6 +190,9 @@ class FrameView(QWidget):
     """Draws the frame letterboxed, with the name card scaled into exactly the same rectangle."""
 
     resized = Signal()
+    pressed = Signal(float, float)      # where in the picture (0 to 1 across and down) a drag began,
+    dragged = Signal(float, float)      # where it is now,
+    released = Signal()                 # and that it ended
 
     def __init__(self):
         super().__init__()
@@ -199,6 +202,9 @@ class FrameView(QWidget):
         self.setMinimumSize(320, 180)
         self.frame: QImage | None = None
         self.card: QImage | None = None
+        self.card_strength = lambda: 1.0    # how strongly the card shows now (a card that comes and goes)
+        self._press: QPointF | None = None  # where a press landed; it becomes a drag once it has moved
+        self._dragging = self._movable = False
         self.aspect = 16 / 9
         self.empty_text, self.empty_hint = no_source()    # shown while there is no frame
         self.notice = ""
@@ -212,6 +218,36 @@ class FrameView(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self.resized.emit()
+
+    def set_movable(self, on: bool) -> None:
+        """Whether the card can be dragged here (there is one to drag)."""
+        self.setCursor(Qt.CursorShape.OpenHandCursor if on else Qt.CursorShape.ArrowCursor)
+        self._movable = on
+
+    def _at(self, pos: QPointF) -> tuple[float, float]:
+        fr = self.frame_rect()
+        return (pos.x() - fr.left()) / max(1.0, fr.width()), (pos.y() - fr.top()) / max(1.0, fr.height())
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:
+        if self._movable and e.button() == Qt.MouseButton.LeftButton \
+                and self.frame_rect().contains(e.position()):
+            self._press = e.position()
+
+    def mouseMoveEvent(self, e: QMouseEvent) -> None:
+        if self._press is None:
+            return
+        if not self._dragging and (e.position() - self._press).manhattanLength() >= DRAG_PX:
+            self._dragging = True           # a click alone moves nothing
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.pressed.emit(*self._at(self._press))
+        if self._dragging:
+            self.dragged.emit(*self._at(e.position()))
+
+    def mouseReleaseEvent(self, e: QMouseEvent) -> None:
+        if self._dragging:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self.released.emit()
+        self._press, self._dragging = None, False
 
     def paintEvent(self, e: QPaintEvent) -> None:
         p = QPainter(self)
@@ -227,8 +263,10 @@ class FrameView(QWidget):
             p.drawText(r.adjusted(0, 14, 0, 14), Qt.AlignmentFlag.AlignCenter, self.empty_hint)
         else:
             p.drawImage(fr, self.frame)
-            if self.card is not None:
+            if self.card is not None and (strength := self.card_strength()) > 0:
+                p.setOpacity(strength)
                 p.drawImage(fr, self.card)
+                p.setOpacity(1.0)
             p.setPen(QPen(QColor("#26262b"), 1))
             p.drawRect(fr.adjusted(-0.5, -0.5, 0.5, 0.5))
         if self.notice:
@@ -337,6 +375,11 @@ class Scrubber(QWidget):
         p.drawPolygon([QPointF(x - 5, 2), QPointF(x + 5, 2), QPointF(x, 8)])
 
 
+SAMPLE_NAME = "Recipient Name"     # the card previewed before there is a recipient
+DRAG_PX = 4                        # a press must move this far before it drags the card
+MEET = 0.05                        # how near the middle a dragged name and its twin become one
+
+
 @dataclass
 class Card:
     name: str | None
@@ -348,6 +391,7 @@ class Viewer(QFrame):
     """Source viewer with transport and the name card of the recipient picked above it."""
 
     card_changed = Signal(str)
+    card_moved = Signal(float, float)   # the name's new centre, dragged in the picture
 
     def __init__(self):
         super().__init__()
@@ -356,6 +400,7 @@ class Viewer(QFrame):
         self.rate = 0                       # frames per frame-time: 0 paused, 1 play, 2/4 fast, -1/-2 reverse
         self.card_spec = Card(None, Settings(), True)
         self._card: tuple[tuple, QImage | str] | None = None     # the last card drawn, by what it shows
+        self._grab = (False, 0.0, 0.0)      # the name a drag holds (the mirrored one?) and where it was taken
         self._stream: FrameStream | None = None
         self._ahead: tuple[int, QImage] | None = None
         self._clock = (0.0, 0)              # (monotonic start, frame at start)
@@ -391,13 +436,16 @@ class Viewer(QFrame):
         t.addWidget(label("Card for", "hint"))
         self.recipient = QComboBox()
         self.recipient.setMinimumWidth(170)
-        self.recipient.setPlaceholderText("No recipients")
+        self.recipient.setPlaceholderText(f"No recipients: “{SAMPLE_NAME}”")
         self.recipient.setEnabled(False)
         self.recipient.setToolTip("Whose name card to preview on the picture")
         self.recipient.currentTextChanged.connect(self._recipient_picked)
         t.addWidget(self.recipient)
         lay.addWidget(title)
         self.view = FrameView()
+        self.view.card_strength = self._card_strength
+        self.view.pressed.connect(self._card_grabbed)
+        self.view.dragged.connect(self._card_dragged)
         self.view.resized.connect(self.resize_timer.start)
         lay.addWidget(self.view, 1)
         self.scrub = Scrubber()
@@ -498,7 +546,8 @@ class Viewer(QFrame):
 
     def _update_card(self) -> None:
         spec = self.card_spec
-        if not self.facts or not spec.visible or not spec.name:
+        self.view.set_movable(bool(self.facts) and spec.visible)
+        if not self.facts or not spec.visible:
             self.card_timer.stop()
             self.view.card = None
             self._set_problem("card", "")
@@ -506,16 +555,40 @@ class Viewer(QFrame):
         self.card_timer.start()
 
     def _draw_card(self) -> None:
+        """The card of the recipient picked, or with no recipients yet, of a sample name: the look
+        can be set before anyone is added."""
         spec = self.card_spec
-        if not self.facts or not spec.visible or not spec.name:
+        if not self.facts or not spec.visible:
             return
+        name = spec.name or SAMPLE_NAME
         size, full = self._size(), (self.facts.width, self.facts.height)
-        key = (spec.name, spec.settings.header, spec.settings.footer, size, full)
+        key = (name, astuple(spec.settings), size, full)
         if self._card is None or self._card[0] != key:
-            self._card = (key, card_for_view(spec.name, size, full, spec.settings))
+            self._card = (key, card_for_view(name, size, full, spec.settings))
         got = self._card[1]
         self.view.card = None if isinstance(got, str) else got
         self._set_problem("card", got if isinstance(got, str) else "")
+
+    def _card_strength(self) -> float:
+        """Paused, the card is shown whole, so its look can be set anywhere in the film; playing,
+        a card that comes and goes does so as it will on the copies."""
+        if not self.facts or not self.rate:
+            return 1.0
+        return card_level(self.pos / float(self.facts.fps), self.card_spec.settings)
+
+    def _card_grabbed(self, x: float, y: float) -> None:
+        """A drag began at (x, y): it moves the name nearest to it, and keeps hold of it where it was taken."""
+        s = self.card_spec.settings
+        mirrored = s.card_both and abs(x - (1 - s.card_x)) < abs(x - s.card_x)
+        self._grab = (mirrored, (1 - s.card_x if mirrored else s.card_x) - x, s.card_y - y)
+
+    def _card_dragged(self, x: float, y: float) -> None:
+        mirrored, dx, dy = self._grab
+        lo, hi = CARD_XY
+        nx, ny = min(hi, max(lo, x + dx)), min(hi, max(lo, y + dy))
+        if self.card_spec.settings.card_both and abs(nx - 0.5) < MEET:
+            nx = 0.5                    # two names brought together are one, in the middle
+        self.card_moved.emit(round(1 - nx if mirrored else nx, 4), round(ny, 4))
 
     def _set_problem(self, kind: str, text: str) -> None:
         self._problem[kind] = text

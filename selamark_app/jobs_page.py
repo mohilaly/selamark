@@ -270,7 +270,7 @@ class JobsPage(QWidget):
     def add_manifest(self, path: Path | None = None, copies_dir: Path | None = None) -> LibraryEntry | None:
         if path is None:
             got, _ = QFileDialog.getOpenFileName(self, "Add a job from its manifest", self.store.last_folder("manifest"),
-                                                 "selamark manifest (*.manifest.json)")
+                                                 "SELAMARK manifest (*.manifest.json)")
             if not got:
                 return None
             path = Path(got)

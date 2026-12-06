@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
                                QVBoxLayout, QWidget)
 
 from . import theme
-from .model import native_shortcut
+from .model import app_title, native_shortcut
 from .theme import C
 
 REMOVE_KEY = Qt.Key.Key_Backspace if sys.platform == "darwin" else Qt.Key.Key_Delete   # what the keyboard calls Delete
@@ -479,7 +479,7 @@ class PageBar(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 0, 10, 0)
         lay.setSpacing(0)
-        mark = label("SELAMARK", name="Wordmark")
+        mark = label(app_title(), name="Wordmark")
         mark.setFixedWidth(140)
         lay.addWidget(mark)
         lay.addStretch(1)
