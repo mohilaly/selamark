@@ -32,6 +32,7 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
                       r"sa\.sela\.selamark|SELA\.selamark")
     # "selamark" by itself is a name given to the system: the settings' name, a User-Agent.
     alone = {("app.py", 2), ("store.py", 1), ("selftest.py", 1), ("update.py", 1)}
+    in_text = r"(?<![\w/\\.])selamark(?![\w/\\]|\.(?:app|exe|py))"      # not part of a path, a file or an identifier
     lower, bare = [], {}
     for path in sorted((Path(__file__).parents[2] / "selamark_app").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -43,7 +44,11 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
                 continue
             if n.value == "selamark":
                 bare[path.name] = bare.get(path.name, 0) + 1
-            elif re.search(r"(?<![\w/\\.-])selamark(?![\w/\\-]|\.(?:app|exe|py))", kept.sub("", n.value)):
+            elif re.search(in_text, kept.sub("", n.value)):
                 lower.append((path.name, n.lineno, n.value[:60]))
     assert not lower, f"the name in lower case where a person reads it: {lower}"
+    for shown in ("Open selamark-new", "selamark-powered", "Quit selamark?", "with selamark."):
+        assert re.search(in_text, kept.sub("", shown)), f"the test would let {shown!r} through"
+    for system in ("selamark-engine", "selamark_app/assets", "C:/Programs/selamark/x", "selamark.exe"):
+        assert not re.search(in_text, kept.sub("", system)), system
     assert set(bare.items()) == alone, f"a bare \"selamark\" is a name given to the system; a new one needs a look: {bare}"

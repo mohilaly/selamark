@@ -22,7 +22,7 @@ from sela_mark.video import available_filters
 
 from . import engine, thumbs
 from .driver import RunDriver
-from .model import (CARD_EVERY_S, CARD_FADE_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE, CARD_XY,
+from .model import (CARD_EVERY_S, CARD_FADE_S, CARD_MEET, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE, CARD_XY,
                     ENCODER_LABEL, ENCODER_NAME, STAGE_WORDS, CancelledEv, CardLook, ClipFacts, Failed, Finished, Kept,
                     LibraryEntry, MarkJob, Phase, Preferences, ProblemKind, Progressed, RecipientRow, RenderEstimate,
                     RenderOutcome, RowStatus, Run, add_names, clock_text, duration_text, estimate_render,
@@ -685,6 +685,10 @@ class MarkPage(QWidget):
         they were the ones typed in, so a named place keeps its exact spot."""
         look, typed = self._look, self.sender()
         x = round(self.card_x.value() / 100, 4) if typed is self.card_x else look.x
+        if typed is self.card_x and look.both and look.x == 0.5 and 0 < round(abs(x - 0.5), 6) < CARD_MEET:
+            # Out of the middle with a name opposite: to the nearest spot with room for the two
+            # (a step short of it would only come back to the middle).
+            x = 0.5 - CARD_MEET if x < 0.5 else 0.5 + CARD_MEET
         y = round(self.card_y.value() / 100, 4) if typed is self.card_y else look.y
         self.set_look(CardLook(x, y, self.card_both.isChecked(), self.card_size.value(), self.card_opacity.value(),
                                self.card_when.currentIndex() == 1, self.card_show.value(), self.card_every.value(),

@@ -269,7 +269,7 @@ class CardLook:
         def within(v, lo, hi):
             return min(hi, max(lo, v))
         show = within(self.show_s, *CARD_SHOW_S)
-        x = 0.5 if self.both and abs(self.x - 0.5) < CARD_MEET else within(self.x, *CARD_XY)
+        x = 0.5 if self.both and round(abs(self.x - 0.5), 6) < CARD_MEET else within(self.x, *CARD_XY)
         return CardLook(x, within(self.y, *CARD_XY), self.both,
                         within(self.size, *CARD_SIZE), within(self.opacity, *CARD_OPACITY), self.timed, show,
                         within(self.every_s, max(CARD_EVERY_S[0], show + 1), CARD_EVERY_S[1]),

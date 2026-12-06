@@ -82,13 +82,23 @@ def test_a_typed_spot_is_custom_and_a_named_place_keeps_its_exact_spot(window, f
     assert m.look().x == 0.4 and m.look().y == 0.5125 and m.card_place.currentText() == "Custom"
     m.card_x.setValue(50)
     assert m.card_place.currentText() == "Centre"
+    m.card_x.setValue(40)
     m.card_x.setValue(48)
-    assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, near the middle the two are one"
+    assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, brought near the middle the two are one"
     m.card_both.setChecked(False)
     m.card_x.setValue(48)
     assert m.look().x == 0.48, "one name alone sits where it is put"
     m.card_both.setChecked(True)
     assert m.look().x == 0.5
+    # The arrows step out of the middle to the nearest spot with room for two names, either way.
+    m.card_x.stepUp()
+    assert m.look().x == 0.55 and m.card_x.value() == 55, m.look()
+    m.card_x.stepDown()
+    assert m.look().x == 0.5
+    m.card_x.stepDown()
+    assert m.look().x == 0.45 and m.card_x.value() == 45, m.look()
+    m.card_x.stepDown()
+    assert m.look().x == 0.44
     m.card_x.setValue(2)
     assert m.look().x == 0.05, "never off the picture"
 

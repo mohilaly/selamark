@@ -223,12 +223,15 @@ def test_two_names_brought_to_the_middle_are_one():
     middle = alpha(Settings(card_x=0.5, card_both=False))
     for x in (0.46, 0.49, 0.51, 0.54):
         assert np.array_equal(alpha(Settings(card_x=x, card_both=True)), middle), x
-    apart = alpha(Settings(card_x=0.44, card_both=True))
-    assert apart[:, :640].any() and apart[:, 640:].any() and not np.array_equal(apart, middle)
+    for x in (0.44, 0.45, 0.55, 0.56):          # the same distance either side of the middle
+        apart = alpha(Settings(card_x=x, card_both=True))
+        assert apart[:, :640].any() and apart[:, 640:].any() and not np.array_equal(apart, middle), x
+    assert np.array_equal(alpha(Settings(card_x=0.45, card_both=True)), alpha(Settings(card_x=0.55, card_both=True)))
 
 
 @pytest.mark.parametrize("bad", [dict(card_show_s=3, card_every_s=float("nan")), dict(card_show_s=float("inf"), card_every_s=9),
-                                 dict(card_show_s=3, card_every_s=9, card_fade_s=float("nan")), dict(card_x=float("nan"))])
+                                 dict(card_show_s=3, card_every_s=9, card_fade_s=float("nan")), dict(card_x=float("nan")),
+                                 dict(card_size=10 ** 400), dict(card_opacity="80")])
 def test_a_card_setting_that_is_no_number_is_refused(bad):
     with pytest.raises(ValueError, match="card"):
         card_level(0.0, Settings(**bad))

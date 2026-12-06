@@ -143,7 +143,7 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
         # Each name keeps a margin from the edge it is nearest (as it comes, it stays inside its
         # third); two names keep clear of each other.
         x = s.card_x
-        twice = s.card_both and abs(x - 0.5) >= CARD_MEET
+        twice = s.card_both and round(abs(x - 0.5), 6) >= CARD_MEET     # rounded: the same either side
         if s.card_both and not twice:
             x = 0.5               # two names brought together have no room side by side: they are one
         side = round(2 * (min(x, 1 - x) - 0.026), 6) * w

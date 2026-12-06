@@ -82,7 +82,7 @@ def check_card(s: Settings) -> None:
     """Refuse a card setting out of range, by name, before anything is drawn or encoded."""
     bad = []
     numbers = (s.card_x, s.card_y, s.card_size, s.card_opacity, s.card_show_s, s.card_every_s, s.card_fade_s)
-    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers):
+    if not all(isinstance(v, (int, float)) and (isinstance(v, int) or math.isfinite(v)) for v in numbers):
         raise ValueError("the visible card's settings: every card_ value must be a number")
     if not (0 <= s.card_x <= 1 and 0 <= s.card_y <= 1):
         bad.append("card_x and card_y run from 0 to 1")
