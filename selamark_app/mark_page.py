@@ -12,7 +12,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox,
+                               QDoubleSpinBox, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu, QScrollArea, QSpinBox, QSplitter,
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView, QVBoxLayout, QWidget)
 
@@ -889,8 +890,16 @@ class MarkPage(QWidget):
                        seg_seconds=round(self.seg.value(), 2), pre_filter=self.pre_filter.text().strip() or None,
                        cache_dir=self.store.data_dir / "cache")
 
+    def _take_typing(self) -> None:
+        """A number is taken when its box is left or Enter is pressed. A shortcut (Ctrl+R) leaves
+        no box: take what is being typed first, so the job is the one on the screen."""
+        w = self.focusWidget()  # the page's own: it is known in a window that is not the active one too
+        if isinstance(w, QAbstractSpinBox):
+            w.interpretText()
+
     def _job_ready(self) -> MarkJob | None:
         """The job this page holds, if it can be made now; else None, with why under the recipients."""
+        self._take_typing()
         problems = job_problems(self.facts is not None, self.job_name.text().strip(), self.rows, self.copies.path(),
                                 self.keys.path())
         if why := self._pre_filter_problem():
@@ -994,6 +1003,7 @@ class MarkPage(QWidget):
         is not queued, joins them first (None asks)."""
         if self.driver.busy or not self.queue:
             return False
+        self._take_typing()
         page = self._page_job()
         if page is not None and page not in self.queue and page_too is None:
             Sheet(self, "The job on this page is not in the queue",

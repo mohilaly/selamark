@@ -394,10 +394,12 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
                         number(c["size"], *CARD_SIZE, whole=True), number(c["opacity"], *CARD_OPACITY, whole=True),
                         flag(c["timed"]), number(c["show_s"], *CARD_SHOW_S), number(c["every_s"], *CARD_EVERY_S),
                         number(c["fade_s"], *CARD_FADE_S))
+        if not isinstance(d["names"], list):
+            return None
         names = tuple(text(n, needed=True) for n in d["names"])
         job, encoder = text(d["job"], needed=True), text(d["encoder"], needed=True)
-        if (card != card.valid() or not names or len(set(names)) != len(names) or encoder not in ENCODERS
-                or any(n != clean_name(n) for n in names) or not JOB_RE.fullmatch(job)):
+        taken = all(n == clean_name(n) and name_problem(n, list(names[:i])) is None for i, n in enumerate(names))
+        if card != card.valid() or not names or not taken or encoder not in ENCODERS or not JOB_RE.fullmatch(job):
             return None
         return MarkJob(source=Path(text(d["source"], needed=True)), job=job, names=names,
                        copies_dir=Path(text(d["copies_dir"], needed=True)),

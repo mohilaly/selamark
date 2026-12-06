@@ -266,7 +266,8 @@ def test_a_queue_file_that_was_damaged_or_changed_by_hand_stops_nothing(window, 
            {**good, "crf": 99}, {**good, "parallel": 0}, {**good, "alpha": float("nan")}, {**good, "names": ["  "]},
            {**good, "names": ["Name One", "Name One"]}, {**good, "source": ""}, {**good, "copies_dir": 5},
            {**good, "encoder": "magic"}, {**good, "card": {"x": float("inf")}}, {**good, "pre_filter": ["x"]},
-           {**good, "visible": "yes"}]
+           {**good, "visible": "yes"}, {**good, "names": "Al"}, {**good, "names": {"a": 1}},
+           {**good, "names": ["Name One", "NAME ONE"]}, {**good, "names": ["Name  One"]}]
     for raw in bad:
         assert job_from_raw(json.loads(json.dumps(raw))) is None, raw
     assert job_from_raw(json.loads(json.dumps(good))) is not None
@@ -350,3 +351,51 @@ def test_the_menu_and_the_messages_name_the_button_as_it_reads(window, make_stor
     assert "Render All" not in m.rows_msg.text.text(), "one job still waits: the button is Render Queue"
     m.clear_queue()
     assert act.text() == "Render All"
+
+
+def test_an_engine_that_cannot_be_started_does_not_hold_the_queue(window, make_store, fake_source, monkeypatch, qtbot):
+    """The run was called running before its engine had started: when starting failed, nothing ever
+    ended it, and no later job could start."""
+    from conftest import InlineEngine
+    seen = made(monkeypatch)
+    starts = []
+
+    class FailsOnce(InlineEngine):
+        def start(self) -> None:
+            starts.append(self.request)
+            if len(starts) == 1:
+                raise OSError("cannot start the engine")
+            super().start()
+    monkeypatch.setattr(mark_page, "EngineProcess", FailsOnce)
+    w, m = page(window, fake_source, make_store())
+    assert m.add_to_queue()
+    queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    assert m.render_queue(False)
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy, timeout=30_000)
+    assert [j.source.name for j in seen] == ["Second Film.mp4"], "the job after it was made"
+    assert "1 of 2 jobs made" in m.rows_msg.text.text() and "cannot start the engine" in m.rows_msg.text.text()
+    assert [j.source.name for j in m.queue] == ["Fake Clip.mp4"] and m.render_btn.isEnabled()
+
+
+def test_a_number_still_being_typed_is_taken_before_the_job_is_read(window, make_store, fake_source, fake_render,
+                                                                  monkeypatch, qtbot):
+    """A typed number is taken at Enter or on leaving its box. Ctrl+R leaves no box: the job was
+    made, or queued, with the number the box had before."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    seen = made(monkeypatch)
+    w, m = page(window, fake_source, make_store())
+    w.activateWindow()
+    m.card_size.box.setFocus()
+    m.card_size.box.selectAll()
+    QTest.keyClicks(m.card_size.box, "150")
+    assert m.look().size == 100, "not taken yet"
+    assert m.add_to_queue() and m.queue[0].card.size == 150
+    m.clear_queue()
+    m.card_when.setCurrentIndex(1)
+    m.card_show.setFocus()
+    m.card_show.selectAll()
+    QTest.keyClicks(m.card_show, "1:30")
+    assert m.render()
+    qtbot.waitUntil(lambda: not m.driver.busy and len(seen) == 1, timeout=30_000)
+    assert (seen[0].card.size, seen[0].card.show_s) == (150, 90.0)
