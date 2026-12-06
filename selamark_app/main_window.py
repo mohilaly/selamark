@@ -143,6 +143,7 @@ class MainWindow(QMainWindow):
 
         r = mb.addMenu("&Render")
         self._act(r, "Render All", self.mark.render, "Ctrl+R", MARK)
+        self._act(r, "Add to Queue", self.mark.add_to_queue, "Ctrl+Shift+R", MARK)
         self._act(r, "Cancel Render", self.mark.cancel, None, MARK)
         r.addSeparator()
         self._act(r, "Trace", self.trace.trace, "Ctrl+T", TRACE)
@@ -411,6 +412,7 @@ class MainWindow(QMainWindow):
 
     def shutdown(self) -> None:
         self.save_state()
+        self.mark.stop_queue()          # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
         self.trace.driver.stop_now()
         self._record_leftovers()

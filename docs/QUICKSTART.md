@@ -15,10 +15,11 @@ ffmpeg is built in. Nothing else to install.
 ## Make copies (Mark page)
 
 1. Drop the film on the Source panel, or press Ctrl+O (Cmd+O on Mac).
-2. Add the people: type a name and press Enter, paste a list with Ctrl+V, or Import a CSV or text file.
-3. In the Inspector, set the lines shown above and under the name (Visible watermark), the copies folder, and the encoder. The same section sets the card's look: **Position** (or drag the name in the viewer), **Size**, **Opacity**, and **Show** (all the time, or now and then: for how long, how often, and how long it fades). The viewer shows the card with a sample name until you add people; play it to see a card that comes and goes. **Save as Default** keeps this card for new jobs.
-4. Check the card in the Viewer: pick each person under "Card for". Space plays, J K L shuttle.
+2. Add the people in the Recipients bar: type a name and press Enter (or Add), Paste List (Ctrl+V), or Import File for a CSV or text file. Remove takes out the ones selected.
+3. In the Inspector, on the right for the whole height of the window, set the copies folder, the encoder and the **Quality** (a slider, better to the right; the line under it says about how big one copy will be) under Output. Under Visible watermark set the lines shown above and under the name, and the card's look: **Position** (click one of the nine spots, type X and Y, or drag the name in the viewer), **Size**, **Opacity**, and **Show** (All the time, or Now and then: **On for**, **Off for**, and how long it fades; type times as `5`, `1:30` or `2 min`). The viewer shows the card with a sample name until you add people; play it to see a card that comes and goes. **Save as Default** keeps this card for new jobs.
+4. Check each person's card: pick them under **Name**, the first line of Visible watermark, or click their row. Space plays, J K L shuttle.
 5. Press Render All (Ctrl+R). The bar shows the size and time estimate first. Finished copies appear in the copies folder when all of them are done. Cancel removes everything the render made.
+   To set up several jobs first, press **Add to Queue** (Ctrl+Shift+R) instead: the job waits, and the page is free for the next one (another source, or another job name and other recipients). **Render Queue** then makes them one after another. A job that fails stays in the queue and the others are still made; Cancel stops the queue and keeps what is left. The Queue button at the right of the bar lists the waiting jobs, to change one, take one out or clear them. The queue is kept when SELAMARK is closed.
 6. If a render is stopped hard after its copies were put in place (Cancel pressed at the very end, or the engine stopping unexpectedly), the page says what is on disk instead of "No copies were kept": all copies and the key, finished and checked, and the job is on the Jobs page; or some copies and the key, naming the people whose copy was not made (render them as a new job, and keep the key file: it traces the copies that were made); or copies with no key file, which cannot be traced (delete them before sending any, and render the job again under a new name).
 
 The keys folder holds the secret key for the job. Keep it private, never next to the copies, and back it up: without it a leak cannot be traced.
@@ -61,4 +62,4 @@ selamark checks for a new version when it opens, at most once a day, and offers 
 
 ## Preferences
 
-Ctrl+, (Cmd+, on a Mac): default copies and keys folders, encoder, quality and how many copies are encoded together, the default visible lines (the card's look is saved from the Inspector with Save as Default), UI scale, and updates.
+Ctrl+, (Cmd+, on a Mac): default copies and keys folders, encoder, quality and how many copies are made at once, the default visible lines (the card's look is saved from the Inspector with Save as Default), the main colour and the accent colour, UI scale, and updates. Colours and scale take effect the next time SELAMARK opens.

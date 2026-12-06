@@ -2,6 +2,44 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.10.0 (7 December 2026)
+
+The Mark page is laid out again around what was hard to find or to read in 0.9.0, and a job can wait in a queue while you set up the next. Nothing changes how the hidden mark is made or read, and a job that changes none of the new controls makes the same copies as before.
+
+**The Inspector runs the whole height of the window**
+- It stopped where the recipients began and had to be scrolled. It is now a column of its own beside the viewer and the recipients, so on a window of ordinary height the output and the visible watermark are in sight together.
+
+**The visible watermark's controls, the way an editing program has them**
+- **Name** is the first of the card's lines, above Header and Footer: pick whose card the viewer shows there (it was "Card for" in the viewer's header). Before anyone is added it reads "Recipient Name (sample)" and says that each copy shows its own recipient's name in that line, so the name on the picture that nobody typed is explained where you look.
+- **Position** is a small picture with nine spots to click, with the exact spot as X and Y beside it. A place that is none of the nine shows as a ring where it is. Dragging the name in the viewer still works.
+- **Size**, **Opacity** and **Fade** are sliders with their number beside them: drag, or type.
+- **Show** is two buttons, All the time and Now and then. A card that comes and goes is set as **On for** and **Off for** (it was "For" and "Every", so ten minutes on and a second off had to be written "600 s, every 601 s"). Times are written the way they are said: type `5`, `1:30` or `2 min`. A card can now stay on, or off, for up to an hour at a time (the most was ten minutes). The three time controls are shown only for a card that comes and goes.
+
+**Quality in words, and "At once" for "Parallel"**
+- **Quality** is a slider that is better to the right, with the name of its level (Master, High, Standard, Small, Smallest) and the encoder's own number beside it. A line under it says what to expect and, once a source is open, about how big one copy will be. High, at 17, is still what a new job starts with.
+- **Parallel** is now **At once**: "8 copies", how many are made at the same time from one read of the source.
+- Preferences > Output has the same two controls.
+
+**The recipients' bar**
+- Add, Paste List, Import File and Remove are buttons with their own pictures, in a bar of their own over the list, beside a wider box for typing a name. They were small grey words in the panel's header.
+- Fixed: the **Import** button in that bar did nothing (File > Import Recipients worked). It asks for a file now.
+
+**New: a queue**
+- **Add to Queue** (beside Render All, or Ctrl+Shift+R) keeps the job set up on the page and leaves the page free for the next one: open another source, or change the job name and the recipients, and add that too.
+- With jobs waiting, the main button is **Render Queue**: it makes them one after another, showing each on the page as it is made, the way a single render is shown. The bar says which job of how many.
+- A job leaves the queue when its copies are made. One that fails stays in the queue and the rest are still made; the page says which, and why. **Cancel** stops the queue and keeps what is left of it.
+- The **Queue** button at the right of the bar lists the jobs: put one back on the page to change it, take one out, or clear them all.
+- The queue is kept when SELAMARK is closed and is there when it opens again.
+
+**New: your own colours (Preferences > Appearance)**
+- Choose a **main colour** for the panels and an **accent** for the main button, what is selected and progress: seven of each with one click, or a colour of your own, with a preview of what they make together. They take effect the next time SELAMARK opens.
+- SELAMARK stays a dark app: a light main colour is darkened, and an accent too dark to read is lightened, so every text still reads at 4.5 to 1 (checked for every pair on offer and for the worst colours one could pick).
+
+**For developers**
+- New widgets in `selamark_app/widgets.py`: `SliderBox`, `QualityBox`, `Segmented`, `AnchorGrid`, `DurationBox`. `theme.palette(main, accent)` makes a palette; `theme.set_colours` puts it in use and is called before the pages are imported.
+- The queue is `queue.json` in the app's data folder (`Store.queue`, `Store.save_queue`); like the job library it holds recipients' names.
+- Panel sizes are stored under new names (`mark/top2`, `mark/split2`, `mark/main2`): sizes kept by 0.9.0 are for a different arrangement and are not used.
+
 ## 0.9.0 (6 December 2026)
 
 The visible watermark gets its own controls, and the app says its name in capitals with its version. Nothing changes how the hidden mark is made or read.

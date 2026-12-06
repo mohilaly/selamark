@@ -21,6 +21,15 @@ def checks_cancel(request, q, cancel) -> None:
         pass
 
 
+def checks_cancel_then_says_so(job, q, cancel, key=None) -> None:
+    """A render that waits for Cancel and then stops as the engine does: with its last word."""
+    q.put(Started(os.getpid()))
+    q.put(Progressed("encode", 0.1))
+    while not cancel.is_set():
+        time.sleep(0.01)
+    q.put(CancelledEv())
+
+
 def renders(job, q, cancel, key=None) -> None:
     """A render that writes nothing: it reports each stage, then finishes, or fails as the engine
     does for a black source when the source's name says "black"."""

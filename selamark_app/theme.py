@@ -1,6 +1,8 @@
 """Look and feel: one palette, one QSS sheet, the bundled fonts and tinted SVG icons."""
 from __future__ import annotations
 
+import colorsys
+import re
 import sys
 import tempfile
 from functools import lru_cache
@@ -34,6 +36,14 @@ C = dict(
     green="#4cb276",
     blue="#5696dd",
     viewer="#09090a",
+    edge_hi="#4a4a52",       # an input's or a button's border under the pointer
+    alt="#202024",           # a table's other rows
+    well="#19191c",          # sunk boxes: the drop zone, result cards
+    log="#151517",
+    handle="#3a3a40",        # a scroll bar's handle
+    accent_off="#4a3d2a",    # the main button while it cannot be pressed
+    accent_off_text="#8d7a5c",
+    accent_wash="#201c16",   # the drop zone with a file held over it
 )
 TONE = {"positive": C["green"], "warning": C["accent"], "neutral": C["dim"], "info": C["blue"]}
 
@@ -43,12 +53,12 @@ TONE = {"positive": C["green"], "warning": C["accent"], "neutral": C["dim"], "in
 # in `text` (the highlight text colour), whatever colour the row's cells have.
 TEXT_ON = {
     "text": ["window", "panel", "header", "raised", "hover", "pressed", "select", "viewer"],
-    "dim": ["window", "panel", "header", "raised", "#151517", "#202024"],     # #202024: a table's other rows
-    "faint": ["window", "panel", "header", "viewer", "#202024"],
-    "accent": ["window", "panel", "header", "raised", "select", "#202024"],
-    "accent_hi": ["raised", "select"],
-    "red": ["window", "panel", "header", "raised", "#3a2321", "#202024"],
-    "green": ["window", "panel", "header", "raised", "#202024"],
+    "dim": ["window", "panel", "header", "raised", "hover", "log", "alt"],
+    "faint": ["window", "panel", "header", "viewer", "alt"],
+    "accent": ["window", "panel", "header", "raised", "select", "alt"],
+    "accent_hi": ["raised", "select", "hover"],
+    "red": ["window", "panel", "header", "raised", "#3a2321", "alt"],
+    "green": ["window", "panel", "header", "raised", "alt"],
     "blue": ["window", "panel", "header", "raised"],
     "on_accent": ["accent", "accent_hi", "accent_lo"],
     "#f0a39c": ["#2c1b1a"],          # error message, viewer notice
@@ -57,6 +67,106 @@ TEXT_ON = {
 }
 
 UI_FONT, MONO_FONT, ARABIC_FALLBACK = "Inter", "JetBrains Mono", "IBM Plex Sans Arabic"
+
+# ---------- a palette of one's own (Preferences > Appearance) ----------
+
+DEFAULTS = dict(C)                       # the palette SELAMARK comes with
+MAIN_KEYS = ("window", "panel", "header", "raised", "hover", "pressed", "line", "edge", "viewer", "edge_hi", "alt",
+             "well", "log", "handle")    # the surfaces: they take the main colour's tint and depth
+TEXT_KEYS = ("text", "dim", "faint", "disabled")
+MAIN_LIGHT, MAIN_DEEP = (0.045, 0.17), 0.45     # SELAMARK stays a dark app: how light and how strong a main colour may be
+# What Preferences offers with one click (the first of each is the one SELAMARK comes with).
+MAINS = (("Graphite", C["panel"]), ("Black", "#0e0e10"), ("Slate", "#1a2029"), ("Navy", "#131a2c"),
+         ("Plum", "#231a28"), ("Forest", "#16211c"), ("Umber", "#241f1a"))
+ACCENTS = (("Amber", C["accent"]), ("Blue", "#4a9eff"), ("Teal", "#2fb8ac"), ("Green", "#4cb276"),
+           ("Rose", "#f0708c"), ("Violet", "#a78bfa"), ("Silver", "#c8c8d0"))
+
+
+def is_colour(v: object) -> bool:
+    return isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None
+
+
+def _hls(hex_colour: str) -> tuple[float, float, float]:
+    h = hex_colour.lstrip("#")
+    return colorsys.rgb_to_hls(*(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+
+
+def _hex(h: float, lightness: float, s: float) -> str:
+    rgb = colorsys.hls_to_rgb(h % 1.0, min(1.0, max(0.0, lightness)), min(1.0, max(0.0, s)))
+    return "#" + "".join(f"{round(c * 255):02x}" for c in rgb)
+
+
+def _lighter(hex_colour: str, by: float) -> str:
+    h, lightness, s = _hls(hex_colour)
+    return _hex(h, lightness + by, s)
+
+
+def _mix(a: str, b: str, share: float) -> str:
+    """`share` of `a` over `b`."""
+    x, y = (tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) for c in (a, b))
+    return "#" + "".join(f"{round(p * share + q * (1 - share)):02x}" for p, q in zip(x, y))
+
+
+def luminance(hex_colour: str) -> float:
+    h = hex_colour.lstrip("#")
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+           for c in (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast(a: str, b: str) -> float:
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def palette(main: str = "", accent: str = "") -> dict[str, str]:
+    """The whole palette for a main colour (the panels) and an accent (the buttons, what is
+    selected), each "" for the one SELAMARK comes with. A main colour gives the surfaces its tint
+    and its depth, kept dark; an accent is lightened until text in it, and the dark text on it,
+    read at 4.5:1. With neither, this is `DEFAULTS` to the letter."""
+    c = dict(DEFAULTS)
+    main = main.lower() if is_colour(main) and main.lower() != DEFAULTS["panel"] else ""
+    accent = accent.lower() if is_colour(accent) and accent.lower() != DEFAULTS["accent"] else ""
+    if main:
+        h, lightness, s = _hls(main)
+        lightness = min(MAIN_LIGHT[1], max(MAIN_LIGHT[0], lightness))
+        s = min(MAIN_DEEP, s)
+        shift = lightness - _hls(DEFAULTS["panel"])[1]
+        for k in MAIN_KEYS:
+            c[k] = _hex(h, max(0.02, _hls(DEFAULTS[k])[1] + shift), s)
+        for k in TEXT_KEYS:
+            c[k] = _hex(h, _hls(DEFAULTS[k])[1], min(s, 0.06))
+    if accent:
+        c["accent"] = accent
+    if main or accent:
+        def trio() -> None:
+            c["accent_hi"], c["accent_lo"] = _lighter(c["accent"], 0.07), _lighter(c["accent"], -0.09)
+        if accent:
+            trio()
+        for _ in range(80):                 # the dark text on the accent, and the accent as text on the panels
+            if (all(contrast(c["on_accent"], c[k]) >= 4.5 for k in ("accent", "accent_hi", "accent_lo")) and
+                    all(contrast(c["accent"], c[k]) >= 4.5 for k in ("window", "panel", "header", "raised", "alt"))):
+                break
+            c["accent"] = _lighter(c["accent"], 0.01)
+            trio()
+        c["select"] = _mix(c["accent"], c["panel"], 0.16)
+        c["accent_wash"] = _mix(c["accent"], c["well"], 0.04)
+        c["accent_off"] = _mix(c["accent"], c["panel"], 0.22)
+        c["accent_off_text"] = _mix(c["accent"], c["panel"], 0.55)
+        for fg, grounds in TEXT_ON.items():         # every other text colour on each ground it is drawn on
+            if fg in c and fg != "on_accent":
+                for _ in range(80):
+                    if all(contrast(c[fg], c.get(g, g)) >= 4.5 for g in grounds):
+                        break
+                    c[fg] = _lighter(c[fg], 0.01)
+    return c
+
+
+def set_colours(main: str = "", accent: str = "") -> None:
+    """Make the palette for these colours the one in use. Call it before the pages are made (the
+    app does, at its start): some of them take their colours as they are first read."""
+    C.update(palette(main, accent))
+    TONE.update(positive=C["green"], warning=C["accent"], neutral=C["dim"], info=C["blue"])
 
 
 def asset(*parts: str) -> Path:
@@ -136,7 +246,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
     background: $raised; border: 1px solid $edge; border-radius: 4px; padding: 0 7px; min-height: 22px;
     selection-background-color: $accent_lo; selection-color: $on_accent; }
 QPlainTextEdit { padding: 4px 6px; }
-QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { border-color: #4a4a52; }
+QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { border-color: $edge_hi; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: $accent; }
 QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { color: $disabled; background: $panel; border-color: $header; }
 QLineEdit[invalid="true"] { border-color: $red; }
@@ -150,14 +260,14 @@ QComboBox QAbstractItemView { background: $header; border: 1px solid $edge; sele
 
 QPushButton, QToolButton {
     background: $raised; color: $text; border: 1px solid $edge; border-radius: 4px; padding: 0 10px; min-height: 24px; }
-QPushButton:hover, QToolButton:hover { background: $hover; border-color: #4a4a52; }
+QPushButton:hover, QToolButton:hover { background: $hover; border-color: $edge_hi; }
 QPushButton:pressed, QToolButton:pressed { background: $pressed; }
 QPushButton:disabled, QToolButton:disabled { color: $disabled; background: $panel; border-color: $header; }
 QPushButton:focus, QToolButton:focus { border-color: $accent_lo; }
 QPushButton[kind="primary"] { background: $accent; color: $on_accent; border: 1px solid $accent; font-weight: 600; padding: 0 16px; }
 QPushButton[kind="primary"]:hover { background: $accent_hi; border-color: $accent_hi; }
 QPushButton[kind="primary"]:pressed { background: $accent_lo; }
-QPushButton[kind="primary"]:disabled { background: #4a3d2a; color: #8d7a5c; border-color: #4a3d2a; }
+QPushButton[kind="primary"]:disabled { background: $accent_off; color: $accent_off_text; border-color: $accent_off; }
 QPushButton[kind="danger"] { color: $red; border-color: #5a2f2c; background: transparent; }
 QPushButton[kind="danger"]:hover { background: #3a2321; border-color: $red; }
 QPushButton[kind="danger"]:disabled { color: $disabled; border-color: $header; }
@@ -168,6 +278,34 @@ QToolButton[kind="transport"]:hover { background: $raised; }
 QToolButton[kind="tool"] { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 0 6px; min-height: 22px; color: $dim; }
 QToolButton[kind="tool"]:hover { background: $raised; border-color: $edge; color: $text; }
 QToolButton[kind="tool"]:disabled { color: $disabled; }
+
+QPushButton[kind="bar"], QPushButton[kind="bar-accent"], QPushButton[kind="bar-danger"] {
+    min-height: 26px; padding: 0 12px 0 9px; font-weight: 500; }
+QPushButton[kind="bar-accent"] { color: $accent; border-color: $accent_lo; background: $select; font-weight: 600; }
+QPushButton[kind="bar-accent"]:hover { color: $accent_hi; border-color: $accent; }
+QPushButton[kind="bar-danger"] { color: $red; }
+QPushButton[kind="bar-danger"]:hover { background: #3a2321; border-color: $red; }
+QPushButton[kind="bar"]:disabled, QPushButton[kind="bar-accent"]:disabled, QPushButton[kind="bar-danger"]:disabled {
+    color: $disabled; background: $panel; border-color: $header; }
+#ToolRow { background: $panel; border-bottom: 1px solid $line; min-height: 42px; max-height: 42px; }
+#AddName { min-height: 26px; padding-left: 4px; }
+
+#Segment { background: $raised; color: $dim; border: 1px solid $edge; border-radius: 0; padding: 0 8px; min-height: 22px; }
+#Segment[at="first"] { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+#Segment[at="last"] { border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-left: none; }
+#Segment[at="mid"] { border-left: none; }
+#Segment:hover { color: $text; background: $hover; }
+#Segment:checked { background: $select; color: $accent_hi; border-color: $accent_lo; font-weight: 600; }
+#Segment:disabled { color: $disabled; background: $panel; border-color: $header; }
+
+QSlider { background: transparent; min-height: 22px; }
+QSlider::groove:horizontal { height: 4px; background: $raised; border: 1px solid $edge; border-radius: 3px; }
+QSlider::sub-page:horizontal { background: $accent_lo; border: 1px solid $accent_lo; border-radius: 3px; }
+QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 6px; background: $text;
+    border: 1px solid $line; }
+QSlider::handle:horizontal:hover { background: $accent_hi; }
+QSlider::handle:horizontal:disabled { background: $disabled; }
+QSlider::sub-page:horizontal:disabled { background: $edge; border-color: $edge; }
 
 QCheckBox { background: transparent; spacing: 7px; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid $edge; border-radius: 3px; background: $raised; }
@@ -181,7 +319,7 @@ QProgressBar[state="done"]::chunk { background: $green; }
 QProgressBar[state="failed"]::chunk { background: $red; }
 
 QTableView, QListView, QTreeView {
-    background: $panel; alternate-background-color: #202024; border: none; gridline-color: transparent;
+    background: $panel; alternate-background-color: $alt; border: none; gridline-color: transparent;
     selection-background-color: $select; selection-color: $text; }
 QTableView::item { padding: 0 6px; border: none; }
 QListView::item { padding: 0 10px; min-height: 22px; border: none; }
@@ -193,8 +331,8 @@ QTableCornerButton::section { background: $header; border: none; }
 
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
 QScrollBar:horizontal { background: transparent; height: 10px; margin: 0; }
-QScrollBar::handle { background: #3a3a40; border-radius: 3px; min-height: 24px; min-width: 24px; margin: 2px; }
-QScrollBar::handle:hover { background: #4a4a52; }
+QScrollBar::handle { background: $handle; border-radius: 3px; min-height: 24px; min-width: 24px; margin: 2px; }
+QScrollBar::handle:hover { background: $edge_hi; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QScrollArea { border: none; background: $panel; }
@@ -218,8 +356,8 @@ QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; bo
 #Timecode { font-family: "JetBrains Mono", Consolas, Menlo; font-size: 14px; color: $text; letter-spacing: 0.5px; }
 #TimecodeDim { font-family: "JetBrains Mono", Consolas, Menlo; font-size: 12px; color: $faint; }
 
-#DropZone { background: #19191c; border: 1px dashed #3d3d44; border-radius: 6px; }
-#DropZone[hover="true"] { border-color: $accent; background: #201c16; }
+#DropZone { background: $well; border: 1px dashed #3d3d44; border-radius: 6px; }
+#DropZone[hover="true"] { border-color: $accent; background: $accent_wash; }
 #DropTitle { color: $text; font-size: 12px; font-weight: 600; }
 #DropHint { color: $faint; font-size: 11px; }
 
@@ -233,8 +371,8 @@ QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; bo
 #EtaLabel { color: $dim; font-family: "JetBrains Mono", Consolas, Menlo; font-size: 11px; }
 #BarDetail { color: $dim; font-size: 11px; }
 
-#ResultCard { background: #19191c; border: 1px solid #2a2a30; border-radius: 6px; }
-#EvidenceBox { background: #19191c; border: 1px solid #26262b; border-radius: 6px; }
+#ResultCard { background: $well; border: 1px solid #2a2a30; border-radius: 6px; }
+#EvidenceBox { background: $well; border: 1px solid #26262b; border-radius: 6px; }
 #Odds { font-size: 17px; font-weight: 600; }
 #RevealButton { background: $raised; border: 1px solid $edge; border-radius: 4px; padding: 0 10px; min-height: 24px; }
 #RevealButton:hover { background: $hover; }
@@ -244,7 +382,7 @@ QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; bo
 #AnswerHead { font-size: 30px; font-weight: 600; color: $text; }
 #AnswerSure { font-size: 15px; font-weight: 600; color: $text; }
 #Explanation { color: $text; font-size: 12px; }
-#LogView { background: #151517; border: 1px solid #25252a; border-radius: 4px;
+#LogView { background: $log; border: 1px solid #25252a; border-radius: 4px;
     font-family: "JetBrains Mono", Consolas, Menlo; font-size: 11px; color: $dim; }
 #DetailTitle { font-size: 16px; font-weight: 600; }
 #Sheet { background: transparent; }
