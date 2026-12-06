@@ -59,7 +59,7 @@ class MainWindow(QMainWindow):
         self.trace = TracePage(self.store, self.library)
         self.jobs = JobsPage(self.store, self.library)
         self.mark.job_made.connect(self._job_made)
-        self.mark.card_default_saved.connect(self.apply_prefs)
+        self.mark.card_default_saved.connect(self._card_default_saved)
         self.trace.entry_changed.connect(lambda e: self.set_library(self.library.put(e)))
         self.jobs.library_changed.connect(self.set_library)
         self.jobs.trace_requested.connect(self.trace_job)
@@ -222,6 +222,12 @@ class MainWindow(QMainWindow):
         self.prefs = p
         self.store.save_prefs(p)
         self.mark.apply_prefs(p)
+
+    def _card_default_saved(self, p: Preferences) -> None:
+        """The Mark page's card becomes what new jobs start with. Nothing is applied to the job in
+        hand: its encoder, quality and folders stay as they were set."""
+        self.prefs = self.mark.prefs = p
+        self.store.save_prefs(p)
 
     def _about(self) -> Sheet:
         return Sheet(self, f"SELAMARK {engine.ENGINE_VERSION}",

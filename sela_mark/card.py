@@ -26,6 +26,7 @@ FONTS = Path(__file__).resolve().parent / "fonts"
 BOLD = FONTS / "IBMPlexSansArabic-Bold.ttf"
 REGULAR = FONTS / "IBMPlexSansArabic-Medium.ttf"
 MIN_TEXT_PX = 7             # smallest visible text; a line that still does not fit is refused
+EDGE_PX = 3                 # the name and its header keep this far from the top and the bottom
 _app = None
 
 
@@ -113,7 +114,7 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
     the header above it, the footer across the bottom; each text is shrunk until it fits its space.
     Size scales every line, opacity is the name's own (header and footer stay a little stronger).
     """
-    from .embed import check_card
+    from .embed import CARD_MEET, check_card
     check_card(s)
     w, h = size
     bold, regular = s.font_bold or str(BOLD), s.font_regular or str(REGULAR)
@@ -142,16 +143,26 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
         # Each name keeps a margin from the edge it is nearest (as it comes, it stays inside its
         # third); two names keep clear of each other.
         x = s.card_x
-        twice = s.card_both and abs(x - 0.5) > 1e-6
+        twice = s.card_both and abs(x - 0.5) >= CARD_MEET
+        if s.card_both and not twice:
+            x = 0.5               # two names brought together have no room side by side: they are one
         side = round(2 * (min(x, 1 - x) - 0.026), 6) * w
         if twice:
             side = min(side, round(2 * abs(0.5 - x) - 0.02, 6) * w)
         big = _fit(name, bold, h * 0.1125 * scale, side, size)
         small = _fit(s.header, regular, min(h * 0.044, w * 0.044) * scale, side, size) if s.header else None
+        # The name and its header stay on the picture: set past the top or the bottom, they are
+        # moved in just far enough (as they come, nowhere near either).
+        y_name, y_header = s.card_y * h, round(s.card_y - 0.0895 * scale, 6) * h
+        top = min([y_name + big.boundingRect().top()] + ([y_header + small.boundingRect().top()] if small else []))
+        bottom = y_name + big.boundingRect().bottom()
+        if bottom - top > h - 2 * EDGE_PX:
+            raise TextDoesNotFit(name, size)
+        down = max(0.0, EDGE_PX - top) - max(0.0, bottom - (h - EDGE_PX))
         for cx in (x, round(1 - x, 6)) if twice else (x,):
             if small is not None:
-                put(small, cx * w, round(s.card_y - 0.0895 * scale, 6) * h, alpha(120), True)
-            put(big, cx * w, s.card_y * h, alpha(105), True)
+                put(small, cx * w, y_header + down, alpha(120), True)
+            put(big, cx * w, y_name + down, alpha(105), True)
         if s.footer:
             # The name is isolated (FSI ... PDI): it keeps its own order, and the footer's own
             # words, not the name, set the line's direction. Only "{name}" is replaced: any other
@@ -164,5 +175,6 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
     rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)
     im = Image.frombuffer("RGBA", (w, h), bytes(rgba.constBits()), "raw", "RGBA", rgba.bytesPerLine(), 1)
     pad = 0.01
-    return im, [[max(0, x0 / w - pad), max(0, y0 / h - pad), min(1, x1 / w + pad), min(1, y1 / h + pad)]
-                for x0, y0, x1, y1 in boxes]
+    inside = [[max(0, x0 / w - pad), max(0, y0 / h - pad), min(1, x1 / w + pad), min(1, y1 / h + pad)]
+              for x0, y0, x1, y1 in boxes]
+    return im, [b for b in inside if b[0] < b[2] and b[1] < b[3]]     # a rectangle off the picture covers nothing

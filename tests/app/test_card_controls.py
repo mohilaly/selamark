@@ -81,7 +81,14 @@ def test_a_typed_spot_is_custom_and_a_named_place_keeps_its_exact_spot(window, f
     m.card_x.setValue(40)
     assert m.look().x == 0.4 and m.look().y == 0.5125 and m.card_place.currentText() == "Custom"
     m.card_x.setValue(50)
-    assert m.card_place.currentText() == "Centre" and not m.card_both.isEnabled(), "in the middle there is one name"
+    assert m.card_place.currentText() == "Centre"
+    m.card_x.setValue(48)
+    assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, near the middle the two are one"
+    m.card_both.setChecked(False)
+    m.card_x.setValue(48)
+    assert m.look().x == 0.48, "one name alone sits where it is put"
+    m.card_both.setChecked(True)
+    assert m.look().x == 0.5
     m.card_x.setValue(2)
     assert m.look().x == 0.05, "never off the picture"
 
@@ -203,3 +210,43 @@ def test_a_look_says_itself_in_a_few_words():
     assert card_text(CardLook(0.5, 0.2, True, 80, 60, True, 5.0, 30.0, 0.5)) == \
         "top centre, size 80%, opacity 60%, shown 5 s of every 30 s"
     assert card_text(CardLook(0.33, 0.4, False)).startswith("at 33% across, 40% down, size")
+
+
+# ---- found in review ----
+
+def test_saving_the_card_as_default_changes_nothing_else_of_the_job_in_hand(window, make_store, fake_source, qtbot):
+    """Save as Default applied every preference again: the job's encoder went back to the default one."""
+    store = make_store()
+    w = window(store)
+    m = w.mark
+    assert m.load_source(fake_source())
+    m.set_encoders(["x264", "nvenc"], "nvenc")
+    w.apply_prefs(replace(w.prefs, encoder="x264"))
+    m.encoder.setCurrentIndex(m.encoder.findData("nvenc"))
+    m.crf.setValue(23)
+    m.set_look(CardLook(size=150))
+    m.card_default_btn.click()
+    assert store.prefs().card == CardLook(size=150) and w.prefs.card == m.prefs.card == CardLook(size=150)
+    assert m.encoder.currentData() == "nvenc" and m.crf.value() == 23, "this job keeps what was set for it"
+
+
+def test_the_card_cannot_be_dragged_while_its_copies_are_being_made(window, fake_source, fake_render, qtbot):
+    """The Inspector is locked during a render, but a drag in the viewer still moved the previewed
+    card, away from the one the copies were getting."""
+    m = loaded(window, fake_source, qtbot)
+    m.add_names(["Name One"])
+    assert m.render()
+    assert m.driver.busy
+    before = m.look()
+    m.viewer.card_moved.emit(0.4, 0.3)
+    assert m.look() == before
+    qtbot.waitUntil(lambda: not m.driver.busy, timeout=20_000)
+    m.viewer.card_moved.emit(0.4, 0.3)
+    assert m.look().x == 0.4, "and can again once they are made"
+
+
+def test_the_app_and_the_engine_agree_where_two_names_become_one():
+    from sela_mark.embed import CARD_MEET as engines
+
+    from selamark_app.model import CARD_MEET
+    assert CARD_MEET == engines

@@ -377,7 +377,6 @@ class Scrubber(QWidget):
 
 SAMPLE_NAME = "Recipient Name"     # the card previewed before there is a recipient
 DRAG_PX = 4                        # a press must move this far before it drags the card
-MEET = 0.05                        # how near the middle a dragged name and its twin become one
 
 
 @dataclass
@@ -586,8 +585,6 @@ class Viewer(QFrame):
         mirrored, dx, dy = self._grab
         lo, hi = CARD_XY
         nx, ny = min(hi, max(lo, x + dx)), min(hi, max(lo, y + dy))
-        if self.card_spec.settings.card_both and abs(nx - 0.5) < MEET:
-            nx = 0.5                    # two names brought together are one, in the middle
         self.card_moved.emit(round(1 - nx if mirrored else nx, 4), round(ny, 4))
 
     def _set_problem(self, kind: str, text: str) -> None:

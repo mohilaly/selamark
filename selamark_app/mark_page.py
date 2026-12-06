@@ -698,7 +698,8 @@ class MarkPage(QWidget):
             self.card_place.setCurrentText(self._look.place)      # "Custom" is where a drag or a typed spot leaves it
 
     def _card_dragged(self, x: float, y: float) -> None:
-        self.set_look(replace(self._look, x=x, y=y))
+        if not self.driver.busy:        # the copies being made have the card they started with
+            self.set_look(replace(self._look, x=x, y=y))
 
     def _reset_card(self) -> None:
         self.set_look(CardLook())
@@ -718,7 +719,6 @@ class MarkPage(QWidget):
         on, look = self.visible.isChecked(), self._look
         for w in self.card_widgets:
             w.setEnabled(on)
-        self.card_both.setEnabled(on and abs(look.x - 0.5) > 1e-6)      # in the middle there is one name
         for w in (self.card_show, self.card_every, self.card_fade):
             w.setEnabled(on and look.timed)
         self.card_when_note.setText(

@@ -28,7 +28,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 
 [InstallDelete]
 ; The shortcuts 0.8.0 and earlier made, in lower case: Windows would keep that spelling otherwise.
-Type: filesandordirs; Name: "{group}"
+Type: files; Name: "{group}\selamark.lnk"
+Type: dirifempty; Name: "{group}"
 Type: files; Name: "{autodesktop}\selamark.lnk"; Tasks: desktopicon
 
 [Icons]

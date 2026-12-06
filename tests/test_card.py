@@ -197,3 +197,38 @@ def test_the_command_line_sets_the_card(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit):
         cli.main(base + ["--card-show", "30", "5"])
     assert "card_every_s must be longer" in capsys.readouterr().err and len(got) == 2, "refused before any work"
+
+
+# ---- found in review ----
+
+def test_a_card_set_past_the_top_or_bottom_stays_on_the_picture_and_leaves_room_for_the_mark():
+    """At 5% down and twice the size the header sat wholly above the picture, and its rectangle,
+    ending above the top edge, kept the hidden mark out of nearly every row below it."""
+    from sela_mark import pattern as pt
+    for y in (0.05, 0.95):
+        s = Settings(header="Screener", card_x=0.5, card_y=y, card_both=False, card_size=200)
+        im, boxes = draw(NAME, SIZE, s)
+        a = np.asarray(im)[..., 3]
+        assert not a[0].any() and not a[-1].any(), f"{y}: no line is cut by the picture's edge"
+        with_header, without = box(a), box(alpha(Settings(card_x=0.5, card_y=y, card_both=False, card_size=200)))
+        assert with_header[3] - with_header[1] > without[3] - without[1], "the header is drawn too"
+        assert all(0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1 for x0, y0, x1, y1 in boxes), boxes
+        keep = pt.keep_mask(*pt.grid_size(*SIZE), boxes)
+        assert (keep > 0.5).mean() > 0.6, f"{y}: the mark keeps most of the picture"
+
+
+def test_two_names_brought_to_the_middle_are_one():
+    """With a second name opposite, anywhere within a twentieth of the middle left the two no room:
+    even a short name was refused. There they are one name, in the middle."""
+    middle = alpha(Settings(card_x=0.5, card_both=False))
+    for x in (0.46, 0.49, 0.51, 0.54):
+        assert np.array_equal(alpha(Settings(card_x=x, card_both=True)), middle), x
+    apart = alpha(Settings(card_x=0.44, card_both=True))
+    assert apart[:, :640].any() and apart[:, 640:].any() and not np.array_equal(apart, middle)
+
+
+@pytest.mark.parametrize("bad", [dict(card_show_s=3, card_every_s=float("nan")), dict(card_show_s=float("inf"), card_every_s=9),
+                                 dict(card_show_s=3, card_every_s=9, card_fade_s=float("nan")), dict(card_x=float("nan"))])
+def test_a_card_setting_that_is_no_number_is_refused(bad):
+    with pytest.raises(ValueError, match="card"):
+        card_level(0.0, Settings(**bad))

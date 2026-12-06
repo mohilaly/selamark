@@ -27,7 +27,8 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
     import ast
     import re
     from pathlib import Path
-    kept = re.compile(r"selamark_app|selamark-[a-z]|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
+    kept = re.compile(r"selamark_app|selamark-(?:encoders|pairs?|engine|film|grab|play|thumbs|update-check|logs|icons|"
+                      r"selftest)(?![\w-])|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
                       r"sa\.sela\.selamark|SELA\.selamark")
     # "selamark" by itself is a name given to the system: the settings' name, a User-Agent.
     alone = {("app.py", 2), ("store.py", 1), ("selftest.py", 1), ("update.py", 1)}

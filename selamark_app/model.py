@@ -234,6 +234,7 @@ CARD_PLACES = (("Left", 0.176, 0.5125), ("Centre", 0.5, 0.5125), ("Right", 0.824
                ("Top left", 0.176, 0.2), ("Top centre", 0.5, 0.2), ("Top right", 0.824, 0.2),
                ("Bottom left", 0.176, 0.8), ("Bottom centre", 0.5, 0.8), ("Bottom right", 0.824, 0.8))
 CARD_XY = (0.05, 0.95)                 # how near an edge the name's centre may go
+CARD_MEET = 0.05                       # two names nearer the middle than this are one, as the engine draws them
 CARD_SIZE, CARD_OPACITY = (50, 200), (10, 100)        # percent
 CARD_SHOW_S, CARD_EVERY_S, CARD_FADE_S = (1.0, 600.0), (2.0, 3600.0), (0.0, 10.0)
 
@@ -268,7 +269,8 @@ class CardLook:
         def within(v, lo, hi):
             return min(hi, max(lo, v))
         show = within(self.show_s, *CARD_SHOW_S)
-        return CardLook(within(self.x, *CARD_XY), within(self.y, *CARD_XY), self.both,
+        x = 0.5 if self.both and abs(self.x - 0.5) < CARD_MEET else within(self.x, *CARD_XY)
+        return CardLook(x, within(self.y, *CARD_XY), self.both,
                         within(self.size, *CARD_SIZE), within(self.opacity, *CARD_OPACITY), self.timed, show,
                         within(self.every_s, max(CARD_EVERY_S[0], show + 1), CARD_EVERY_S[1]),
                         within(self.fade_s, CARD_FADE_S[0], min(CARD_FADE_S[1], show / 2)))

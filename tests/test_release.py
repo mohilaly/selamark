@@ -76,8 +76,9 @@ def test_the_installers_name_the_app_in_capitals():
     iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
     assert '#define AppName "SELAMARK"' in iss and "AppName={#AppName}" in iss
     assert re.search(r'^Name: "\{group\}\\{#AppName\}"', iss, re.M), "the Start menu entry"
-    assert "UsePreviousGroup=no" in iss and re.search(r'^Type: filesandordirs; Name: "\{group\}"', iss, re.M), \
+    assert "UsePreviousGroup=no" in iss and re.search(r'^Type: files; Name: "\{group\}\\selamark\.lnk"', iss, re.M), \
         "an upgrade replaces the entry an earlier version made in lower case"
+    assert "filesandordirs" not in iss, "and removes nothing else a person may have put in that folder"
     assert "AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}" in iss, "the same app to Windows: it upgrades in place"
     spec = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
     assert 'name="SELAMARK.app"' in spec and '"CFBundleDisplayName": "SELAMARK"' in spec and '"CFBundleName": "SELAMARK"' in spec
