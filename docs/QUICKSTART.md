@@ -8,7 +8,7 @@ Download the installer from the [Releases page](https://github.com/mohilaly/sela
 
 **Windows.** Run `selamark-<version>-win64-setup.exe`. It installs for you only (no admin needed) and adds selamark to the Start menu. The installer is not code-signed yet: if Windows SmartScreen says "Windows protected your PC", click More info, then Run anyway.
 
-**Mac (Apple silicon).** Open `selamark-<version>-macos-arm64.dmg` and drag selamark to Applications. The app is not yet signed with an Apple Developer ID. The first time, macOS says it cannot check the app: click Done, open System Settings, Privacy & Security, and click Open Anyway, then confirm. Once is enough.
+**Mac (Apple silicon).** Open `selamark-<version>-macos-arm64.dmg` and drag SELAMARK to Applications. The app is not yet signed with an Apple Developer ID. The first time, macOS says it cannot check the app: click Done, open System Settings, Privacy & Security, and click Open Anyway, then confirm. Once is enough.
 
 ffmpeg is built in. Nothing else to install.
 
@@ -16,7 +16,7 @@ ffmpeg is built in. Nothing else to install.
 
 1. Drop the film on the Source panel, or press Ctrl+O (Cmd+O on Mac).
 2. Add the people: type a name and press Enter, paste a list with Ctrl+V, or Import a CSV or text file.
-3. In the Inspector, set the lines shown above and under the name (Visible watermark), the copies folder, and the encoder.
+3. In the Inspector, set the lines shown above and under the name (Visible watermark), the copies folder, and the encoder. The same section sets the card's look: **Position** (or drag the name in the viewer), **Size**, **Opacity**, and **Show** (all the time, or now and then: for how long, how often, and how long it fades). The viewer shows the card with a sample name until you add people; play it to see a card that comes and goes. **Save as Default** keeps this card for new jobs.
 4. Check the card in the Viewer: pick each person under "Card for". Space plays, J K L shuttle.
 5. Press Render All (Ctrl+R). The bar shows the size and time estimate first. Finished copies appear in the copies folder when all of them are done. Cancel removes everything the render made.
 6. If a render is stopped hard after its copies were put in place (Cancel pressed at the very end, or the engine stopping unexpectedly), the page says what is on disk instead of "No copies were kept": all copies and the key, finished and checked, and the job is on the Jobs page; or some copies and the key, naming the people whose copy was not made (render them as a new job, and keep the key file: it traces the copies that were made); or copies with no key file, which cannot be traced (delete them before sending any, and render the job again under a new name).
@@ -61,4 +61,4 @@ selamark checks for a new version when it opens, at most once a day, and offers 
 
 ## Preferences
 
-Ctrl+, (Cmd+, on a Mac): default copies and keys folders, encoder, quality and how many copies are encoded together, the default visible lines, UI scale, and updates.
+Ctrl+, (Cmd+, on a Mac): default copies and keys folders, encoder, quality and how many copies are encoded together, the default visible lines (the card's look is saved from the Inspector with Save as Default), UI scale, and updates.

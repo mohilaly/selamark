@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import theme
 from .main_window import MainWindow
+from .model import app_title
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -24,7 +25,7 @@ def run(argv: list[str] | None = None) -> int:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SELA.selamark")
     app = QApplication(argv if argv is not None else sys.argv)
-    app.setApplicationDisplayName("selamark")
+    app.setApplicationDisplayName(app_title())      # Qt adds it to a window's title unless the title ends with it
     theme.apply(app)
     w = MainWindow()
     w.show()

@@ -426,7 +426,7 @@ class TracePage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self.drop = DropZone("Drop a video to trace", "selamark searches every job on this computer; "
+        self.drop = DropZone("Drop a video to trace", "SELAMARK searches every job on this computer; "
                              "or click to browse", "search-file")
         self.drop.dropped.connect(self.load_suspect)
         self.drop.browse.connect(self.browse_suspect)
@@ -484,7 +484,7 @@ class TracePage(QWidget):
 
         # centre
         self.empty = EmptyState("page-trace", "Find whose copy a file is",
-                                "Drop the file on the left. selamark checks it against every job on this\n"
+                                "Drop the file on the left. SELAMARK checks it against every job on this\n"
                                 "computer: an exact copy first, then the same film, then the hidden mark.")
         self.steps = StepsView()
         self.card = AnswerCard()
@@ -914,4 +914,4 @@ def reports_folder(store: Store) -> Path:
     if last and Path(str(last)).is_dir():
         return Path(str(last))
     docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
-    return Path(docs) / "selamark Reports"
+    return Path(docs) / "SELAMARK Reports"

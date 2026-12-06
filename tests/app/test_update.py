@@ -305,7 +305,7 @@ def test_check_for_updates_offers_a_newer_release_and_opens_its_page(updating, g
     w, opened = updating
     github.publish("v99.0.0", body="## Faster traces\n\n- <b>not markup</b> & more")
     w.check_for_updates()
-    qtbot.waitUntil(lambda: sheet_title(w) == "selamark 99.0.0 is available", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is available", timeout=10000)
     s = open_sheet(w)
     assert list(s.buttons) == ["Later", "Get It"]
     text = s.text.text()
@@ -322,7 +322,7 @@ def test_check_for_updates_says_when_it_is_up_to_date(updating, github, qtbot, t
     w, _ = updating
     github.publish(tag)
     w.check_for_updates()
-    qtbot.waitUntil(lambda: sheet_title(w) == "selamark is up to date", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK is up to date", timeout=10000)
     assert f"You have {sela_mark.__version__}" in open_sheet(w).text.text()
 
 
@@ -361,10 +361,10 @@ def test_the_launch_check_offers_a_newer_release(updating, github, qtbot):
     w, _ = updating
     github.publish("v99.0.0")
     assert w.check_updates_on_launch()
-    qtbot.waitUntil(lambda: sheet_title(w) == "selamark 99.0.0 is available", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is available", timeout=10000)
 
 
-@pytest.mark.parametrize("answer, title", [("up to date", "selamark is up to date"),
+@pytest.mark.parametrize("answer, title", [("up to date", "SELAMARK is up to date"),
                                            ("failure", "Could not check for updates")])
 def test_a_manual_check_during_the_launch_check_shows_its_answer(updating, github, qtbot, answer, title):
     """The launch check is silent; Help > Check for Updates pressed while it runs waits for the same

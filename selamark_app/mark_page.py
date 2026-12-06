@@ -22,7 +22,8 @@ from sela_mark.video import available_filters
 
 from . import engine, thumbs
 from .driver import RunDriver
-from .model import (ENCODER_LABEL, ENCODER_NAME, STAGE_WORDS, CancelledEv, ClipFacts, Failed, Finished, Kept,
+from .model import (CARD_EVERY_S, CARD_FADE_S, CARD_MEET, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE, CARD_XY,
+                    ENCODER_LABEL, ENCODER_NAME, STAGE_WORDS, CancelledEv, CardLook, ClipFacts, Failed, Finished, Kept,
                     LibraryEntry, MarkJob, Phase, Preferences, ProblemKind, Progressed, RecipientRow, RenderEstimate,
                     RenderOutcome, RowStatus, Run, add_names, clock_text, duration_text, estimate_render,
                     folder_problem, job_problems, kept_words, parse_names, remove, rename, rows_after, rows_for_progress,
@@ -181,8 +182,23 @@ class StatusDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class StepBox(QDoubleSpinBox):
+    """A number box that knows when its value comes from its arrows (or Up, Down, the wheel) and
+    not from typing: `stepping` is true while a step is applied."""
+
+    stepping = False
+
+    def stepBy(self, steps: int) -> None:
+        self.stepping = True
+        try:
+            super().stepBy(steps)
+        finally:
+            self.stepping = False
+
+
 class MarkPage(QWidget):
     job_made = Signal(object)              # LibraryEntry
+    card_default_saved = Signal(object)    # Preferences: this card is what new jobs start with
     busy_changed = Signal(bool)
 
     def __init__(self, store: Store, prefs: Preferences):
@@ -229,6 +245,7 @@ class MarkPage(QWidget):
 
         self.viewer = Viewer()
         self.viewer.card_changed.connect(self._select_row_named)
+        self.viewer.card_moved.connect(self._card_dragged)
 
         self.inspector = self._build_inspector()
 
@@ -269,9 +286,67 @@ class MarkPage(QWidget):
         for w in (self.header, self.footer):
             w.textChanged.connect(self._card_settings_changed)
         self.visible.toggled.connect(self._card_settings_changed)
+
+        def spin(box, lo_hi, step, suffix, decimals=None, tip=""):
+            box = eat_wheel(box)
+            box.setRange(*lo_hi)
+            box.setSingleStep(step)
+            box.setSuffix(suffix)
+            if decimals is not None:
+                box.setDecimals(decimals)
+            box.setToolTip(tip)
+            box.valueChanged.connect(self._look_edited)
+            return box
+
+        def row(*widgets) -> QWidget:
+            w = QWidget()
+            lay = QHBoxLayout(w)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(6)
+            for x in widgets:
+                lay.addWidget(x, 1)
+            return w
+        self.card_place = eat_wheel(QComboBox())
+        self.card_place.addItems([n for n, _, _ in CARD_PLACES] + ["Custom"])
+        self.card_place.setToolTip("Where the name sits. You can also drag the name in the viewer.")
+        self.card_place.activated.connect(self._place_picked)
+        percent = (CARD_XY[0] * 100, CARD_XY[1] * 100)
+        self.card_x = spin(StepBox(), percent, 1, " %", 1, "The name's centre, from the left edge")
+        self.card_y = spin(QDoubleSpinBox(), percent, 1, " %", 1, "The name's centre, from the top edge")
+        self.card_both = QCheckBox("Also on the opposite side")
+        self.card_both.setToolTip("A second name, mirrored on the other side of the picture")
+        self.card_both.toggled.connect(self._look_edited)
+        self.card_size = spin(QSpinBox(), CARD_SIZE, 5, " %", tip="Every line of the card. At 100% the name is "
+                                                                   "11% of the picture's height.")
+        self.card_opacity = spin(QSpinBox(), CARD_OPACITY, 1, " %", tip="How solid the name is. The header and "
+                                                                         "footer stay a little stronger.")
+        self.card_when = eat_wheel(QComboBox())
+        self.card_when.addItems(["All the time", "Now and then"])
+        self.card_when.setToolTip("Whether the card stays on the picture or comes and goes")
+        self.card_when.currentIndexChanged.connect(self._look_edited)
+        self.card_show = spin(QDoubleSpinBox(), CARD_SHOW_S, 1, " s", 1, "How long the card stays each time")
+        self.card_every = spin(QDoubleSpinBox(), CARD_EVERY_S, 5, " s", 1, "How often it comes: the card shows at "
+                                                                           "the start of every stretch this long")
+        self.card_fade = spin(QDoubleSpinBox(), CARD_FADE_S, 0.5, " s", 1, "How long it takes to fade in, and to "
+                                                                           "fade out. 0 cuts.")
+        self.card_when_note = label("", "hint", wrap=True)
+        self.card_default_btn = button("Save as Default", None, None, self._save_card_default)
+        self.card_default_btn.setToolTip("New jobs start with this card: its lines, look and timing")
+        self.card_reset_btn = button("Reset", None, None, self._reset_card)
+        self.card_reset_btn.setToolTip("Back to the look SELAMARK comes with: a name on each side, all the time")
+        self.card_widgets = [self.header, self.footer, self.card_place, self.card_x, self.card_y, self.card_both,
+                             self.card_size, self.card_opacity, self.card_when, self.card_show, self.card_every,
+                             self.card_fade, self.card_default_btn, self.card_reset_btn]
+        self._look = CardLook()
         vis = form([self.visible, ("Header", self.header), ("Footer", self.footer),
-                    label("The same card is drawn on every copy, with each recipient's own name. "
-                          "Pick a recipient above the viewer to preview theirs.", "hint", wrap=True)])
+                    ("Position", self.card_place), ("Across", self.card_x), ("Down", self.card_y), self.card_both,
+                    ("Size", self.card_size), ("Opacity", self.card_opacity),
+                    ("Show", self.card_when), ("For", self.card_show), ("Every", self.card_every),
+                    ("Fade", self.card_fade), self.card_when_note,
+                    row(self.card_default_btn, self.card_reset_btn),
+                    label("The same card is drawn on every copy, with each recipient's own name. Drag the name "
+                          "in the viewer to place it. The hidden mark is on every frame, whatever the card does.",
+                          "hint", wrap=True)])
 
         self.alpha = eat_wheel(QDoubleSpinBox())
         self.alpha.setRange(0.6, 2.4)
@@ -424,6 +499,7 @@ class MarkPage(QWidget):
             self.footer.setText(p.footer)
             self.header.home(False)
             self.footer.home(False)
+            self.set_look(p.card)
             self.crf.setValue(p.crf)
             self.parallel.setValue(p.parallel)
             self.alpha.setValue(1.2)
@@ -589,16 +665,85 @@ class MarkPage(QWidget):
     # ---------- inspector ----------
 
     def preview_settings(self) -> Settings:
-        return Settings(header=self.header.text().strip() or None, footer=self.footer.text().strip() or None)
+        return Settings(header=self.header.text().strip() or None, footer=self.footer.text().strip() or None,
+                        **self._look.settings())
+
+    # The card's look: `_look` holds it; the controls show it and change it.
+
+    def look(self) -> CardLook:
+        return self._look
+
+    def set_look(self, look: CardLook) -> None:
+        """Show `look` in the controls and on the viewer's card."""
+        self._look = look = look.valid()
+        boxes = (self.card_place, self.card_x, self.card_y, self.card_both, self.card_size, self.card_opacity,
+                 self.card_when, self.card_show, self.card_every, self.card_fade)
+        for w in boxes:
+            w.blockSignals(True)
+        self.card_place.setCurrentText(look.place)
+        self.card_x.setValue(look.x * 100)
+        self.card_y.setValue(look.y * 100)
+        self.card_both.setChecked(look.both)
+        self.card_size.setValue(look.size)
+        self.card_opacity.setValue(look.opacity)
+        self.card_when.setCurrentIndex(1 if look.timed else 0)
+        self.card_show.setValue(look.show_s)
+        self.card_every.setValue(look.every_s)
+        self.card_fade.setValue(look.fade_s)
+        for w in boxes:
+            w.blockSignals(False)
+        self._card_settings_changed()
+
+    def _look_edited(self) -> None:
+        """A control changed: the look is what the controls say. Across and down count only when
+        they were the ones typed in, so a named place keeps its exact spot."""
+        look, typed = self._look, self.sender()
+        x = round(self.card_x.value() / 100, 4) if typed is self.card_x else look.x
+        if self.card_x.stepping and look.both and look.x == 0.5 and 0 < round(abs(x - 0.5), 6) < CARD_MEET:
+            # An arrow out of the middle with a name opposite: to the nearest spot with room for
+            # the two (a step short of it would only come back to the middle). A typed spot this
+            # near the middle is the middle, like any other.
+            x = 0.5 - CARD_MEET if x < 0.5 else 0.5 + CARD_MEET
+        y = round(self.card_y.value() / 100, 4) if typed is self.card_y else look.y
+        self.set_look(CardLook(x, y, self.card_both.isChecked(), self.card_size.value(), self.card_opacity.value(),
+                               self.card_when.currentIndex() == 1, self.card_show.value(), self.card_every.value(),
+                               self.card_fade.value()))
+
+    def _place_picked(self, i: int) -> None:
+        if i < len(CARD_PLACES):
+            _, x, y = CARD_PLACES[i]
+            self.set_look(replace(self._look, x=x, y=y))
+        else:
+            self.card_place.setCurrentText(self._look.place)      # "Custom" is where a drag or a typed spot leaves it
+
+    def _card_dragged(self, x: float, y: float) -> None:
+        if not self.driver.busy:        # the copies being made have the card they started with
+            self.set_look(replace(self._look, x=x, y=y))
+
+    def _reset_card(self) -> None:
+        self.set_look(CardLook())
+
+    def _save_card_default(self) -> None:
+        """New jobs start with this card. The main window keeps the preferences and stores them."""
+        self.card_default_saved.emit(replace(self.prefs, visible=self.visible.isChecked(),
+                                             header=self.header.text().strip(), footer=self.footer.text().strip(),
+                                             card=self._look))
+        self.card_when_note.setText("Saved: new jobs start with this card.")
 
     def _edited(self) -> None:
         self.driver.edited()
         self._refresh_bar(self.driver.run)
 
     def _card_settings_changed(self) -> None:
-        on = self.visible.isChecked()
-        self.header.setEnabled(on)
-        self.footer.setEnabled(on)
+        on, look = self.visible.isChecked(), self._look
+        for w in self.card_widgets:
+            w.setEnabled(on)
+        for w in (self.card_show, self.card_every, self.card_fade):
+            w.setEnabled(on and look.timed)
+        self.card_when_note.setText(
+            f"On the picture for {look.show_s:g} s at the start of every {look.every_s:g} s"
+            + (f", fading in and out over {look.fade_s:g} s" if look.fade_s else "")
+            + ". Play the viewer to see it come and go." if look.timed else "")
         self.viewer.set_card_settings(self.preview_settings(), on)
         self._edited()
 
@@ -640,6 +785,7 @@ class MarkPage(QWidget):
         return MarkJob(source=self.facts.path, job=self.job_name.text().strip(), names=tuple(self._names()),
                        copies_dir=self.copies.path(), keys_dir=self.keys.path(), visible=self.visible.isChecked(),
                        header=self.header.text().strip() or None, footer=self.footer.text().strip() or None,
+                       card=self._look,
                        encoder=self.encoder.currentData() or "x264", crf=self.crf.value(),
                        parallel=self.parallel.value(), alpha=round(self.alpha.value(), 2),
                        seg_seconds=round(self.seg.value(), 2), pre_filter=self.pre_filter.text().strip() or None,

@@ -215,7 +215,74 @@ STAGE_WORDS = {
 }
 
 
+# The app's name wherever a person reads it: always in capitals. Settings, data folders and file
+# names keep the lower-case "selamark" they have always had.
+APP_NAME = "SELAMARK"
+
+
+def app_title() -> str:
+    """The name with the version, as the window's title bar gives it."""
+    from sela_mark import __version__
+    return f"{APP_NAME} {__version__}"
+
+
 # ---------- requests and outcomes (picklable: they cross to the child) ----------
+
+
+# Where a name can be put with one choice: (label, x, y) of its centre, as shares of the picture.
+CARD_PLACES = (("Left", 0.176, 0.5125), ("Centre", 0.5, 0.5125), ("Right", 0.824, 0.5125),
+               ("Top left", 0.176, 0.2), ("Top centre", 0.5, 0.2), ("Top right", 0.824, 0.2),
+               ("Bottom left", 0.176, 0.8), ("Bottom centre", 0.5, 0.8), ("Bottom right", 0.824, 0.8))
+CARD_XY = (0.05, 0.95)                 # how near an edge the name's centre may go
+CARD_MEET = 0.05                       # two names nearer the middle than this are one, as the engine draws them
+CARD_SIZE, CARD_OPACITY = (50, 200), (10, 100)        # percent
+CARD_SHOW_S, CARD_EVERY_S, CARD_FADE_S = (1.0, 600.0), (2.0, 3600.0), (0.0, 10.0)
+
+
+@dataclass(frozen=True)
+class CardLook:
+    """The visible name card's look: where the name sits, how big, how strong, and when it shows.
+    As it comes it is the card every copy had before there was a choice."""
+    x: float = 0.176                   # the name's centre, as a share of the width
+    y: float = 0.5125                  # and of the height
+    both: bool = True                  # a second name, mirrored on the opposite side
+    size: int = 100                    # percent
+    opacity: int = 41                  # percent
+    timed: bool = False                # it comes and goes: `show_s` at the start of every `every_s`
+    show_s: float = 5.0
+    every_s: float = 30.0
+    fade_s: float = 0.5
+
+    @property
+    def place(self) -> str:
+        """The named place the name sits at, or "Custom"."""
+        return next((n for n, x, y in CARD_PLACES if abs(x - self.x) < 5e-4 and abs(y - self.y) < 5e-4), "Custom")
+
+    def settings(self) -> dict[str, object]:
+        """The engine's settings for this look."""
+        return dict(card_x=self.x, card_y=self.y, card_both=self.both, card_size=self.size,
+                    card_opacity=self.opacity, card_show_s=self.show_s if self.timed else 0.0,
+                    card_every_s=self.every_s if self.timed else 0.0, card_fade_s=self.fade_s)
+
+    def valid(self) -> "CardLook":
+        """This look with every value inside what the app offers (a stored value may not be)."""
+        def within(v, lo, hi):
+            return min(hi, max(lo, v))
+        show = within(self.show_s, *CARD_SHOW_S)
+        x = 0.5 if self.both and round(abs(self.x - 0.5), 6) < CARD_MEET else within(self.x, *CARD_XY)
+        return CardLook(x, within(self.y, *CARD_XY), self.both,
+                        within(self.size, *CARD_SIZE), within(self.opacity, *CARD_OPACITY), self.timed, show,
+                        within(self.every_s, max(CARD_EVERY_S[0], show + 1), CARD_EVERY_S[1]),
+                        within(self.fade_s, CARD_FADE_S[0], min(CARD_FADE_S[1], show / 2)))
+
+
+
+def card_text(c: CardLook) -> str:
+    """A look in a few words: "Left and opposite, size 100%, opacity 41%, all the time"."""
+    where = c.place.lower() if c.place != "Custom" else f"at {c.x:.0%} across, {c.y:.0%} down"
+    twice = " and opposite" if c.both and abs(c.x - 0.5) > 1e-6 else ""
+    when = f"shown {c.show_s:g} s of every {c.every_s:g} s" if c.timed else "all the time"
+    return f"{where}{twice}, size {c.size}%, opacity {c.opacity}%, {when}"
 
 
 @dataclass(frozen=True)
@@ -228,6 +295,7 @@ class MarkJob:
     visible: bool = True
     header: str | None = None
     footer: str | None = None
+    card: CardLook = CardLook()
     encoder: str = "x264"
     crf: int = 17
     parallel: int = 8
@@ -309,10 +377,10 @@ def unproven_words(paths) -> str:
     files = ", ".join(str(p) for p in paths)
     it = "it" if len(paths) == 1 else "them"
     return (f" An empty file is at {files}: the render was stopped as it was putting a file in place on a drive "
-            f"that could not do that in one step, and selamark cannot prove the empty file is its own, so it left "
+            f"that could not do that in one step, and SELAMARK cannot prove the empty file is its own, so it left "
             f"{it} alone. Delete {it} if {it} is not yours; until then this job's name is taken." if len(paths) == 1
             else f" Empty files are at {files}: the render was stopped as it was putting files in place on a drive "
-            f"that could not do that in one step, and selamark cannot prove them its own, so it left them alone. "
+            f"that could not do that in one step, and SELAMARK cannot prove them its own, so it left them alone. "
             "Delete them if they are not yours; until then this job's name is taken.")
 
 
@@ -680,7 +748,7 @@ def pre_filter_problem(text: str, have) -> str | None:
     if not missing:
         return None
     names = ", ".join(f"“{n}”" for n in missing)
-    return (f"selamark's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
+    return (f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
             "Check the spelling, or clear the field.")
 
 
@@ -741,7 +809,7 @@ def timecode(frame: int, fps: Fraction) -> str:
 
 
 def default_copies_dir(home: Path, platform: str = sys.platform) -> Path:
-    return home / ("Movies" if platform == "darwin" else "Videos") / "selamark"
+    return home / ("Movies" if platform == "darwin" else "Videos") / APP_NAME
 
 
 ENCODERS = ("x264", "nvenc", "videotoolbox")
@@ -762,10 +830,12 @@ class Preferences:
     parallel: int = 8
     ui_scale: int = 100
     check_updates: bool = True        # ask GitHub for a newer release on launch, at most once a day
+    card: CardLook = CardLook()       # the visible card's look for new jobs
 
     def to_raw(self) -> dict[str, object]:
         d = asdict(self)
         d["copies_dir"], d["keys_dir"] = str(self.copies_dir), str(self.keys_dir)
+        d.update({f"card_{k}": v for k, v in d.pop("card").items()})
         return d
 
     @staticmethod
@@ -785,8 +855,16 @@ class Preferences:
             v = raw.get(k, d)
             return v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
 
+        def real(k, d):
+            try:
+                v = float(str(raw.get(k, d)))
+            except ValueError:
+                return d
+            return v if math.isfinite(v) else d
+
         enc = text("encoder", defaults.encoder)
         scale = num("ui_scale", defaults.ui_scale, 100, 150)
+        c = defaults.card
         p = Preferences(
             copies_dir=Path(text("copies_dir", str(defaults.copies_dir))),
             keys_dir=Path(text("keys_dir", str(defaults.keys_dir))),
@@ -798,6 +876,10 @@ class Preferences:
             parallel=num("parallel", defaults.parallel, 1, 16),
             ui_scale=scale if scale in UI_SCALES else defaults.ui_scale,
             check_updates=flag("check_updates", defaults.check_updates),
+            card=CardLook(real("card_x", c.x), real("card_y", c.y), flag("card_both", c.both),
+                          round(real("card_size", c.size)), round(real("card_opacity", c.opacity)),
+                          flag("card_timed", c.timed), real("card_show_s", c.show_s), real("card_every_s", c.every_s),
+                          real("card_fade_s", c.fade_s)).valid(),
         )
         if folder_problem(p.copies_dir, p.keys_dir):
             p = replace(p, keys_dir=defaults.keys_dir)

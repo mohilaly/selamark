@@ -195,6 +195,22 @@ def store(state: Path, out: Path):
     return s
 
 
+def card_on_copy(copy: Path, source: Path, t: float, name: str, s) -> float:
+    """How much of the previewed card the copy shows `t` seconds in: 1 all of it, 0 none."""
+    import numpy as np
+
+    from sela_mark.embed import preview_card
+    from sela_mark.video import grab_frame, probe
+    info = probe(source)
+    size = (info.width // 2 * 2, info.height // 2 * 2)
+    src = grab_frame(source, t, size).astype(np.float32)
+    changed = grab_frame(copy, t, size) - src
+    card = np.asarray(preview_card(name, size, s)).astype(np.float32)
+    a = card[..., 3:] / 255
+    want, here = a * (card[..., :3] - src), a[..., 0] > 0.2
+    return float((changed[here] * want[here]).sum() / max(1e-6, (want[here] ** 2).sum()))
+
+
 def _journey(out: Path, record, report: dict) -> None:
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication, QWidget
@@ -203,7 +219,7 @@ def _journey(out: Path, record, report: dict) -> None:
 
     from . import theme
     from .main_window import MainWindow
-    from .model import Answer, Phase
+    from .model import Answer, CardLook, Phase, app_title
 
     ffmpeg, _ = ffmpeg_paths()
     report["ffmpeg"] = ffmpeg
@@ -253,6 +269,8 @@ def _journey(out: Path, record, report: dict) -> None:
     w.resize(1600, 1000)
     w.show()
     m = w.mark
+    record("the window says its name in capitals and its version",
+           w.windowTitle() == app_title() and app_title().startswith("SELAMARK "), w.windowTitle())
     record("load source", m.load_source(clip))
     m.add_names(["Name One", "Name Two", "اسم تجريبي"])
     record("three recipients", [r.name for r in m.rows] == ["Name One", "Name Two", "اسم تجريبي"])
@@ -278,6 +296,8 @@ def _journey(out: Path, record, report: dict) -> None:
     m.remove_selected()
     m.add_names(["Name Four", "Name Five"])
     m.job_name.setText("Second_Job")
+    # Its card is placed, sized and set to come and go: 3 s of every 6 s, fading over 1 s.
+    m.set_look(CardLook(0.5, 0.3, False, 150, 80, True, 3.0, 6.0, 1.0))
     m.render()
     wait(lambda: not m.driver.busy, 600)
     ok = m.driver.run.phase is Phase.DONE
@@ -285,6 +305,11 @@ def _journey(out: Path, record, report: dict) -> None:
     if not ok:
         return
     second = m.outcome
+    shown = {t: card_on_copy(second.copies[1], clip, t, "Name Five", m.preview_settings()) for t in (1.5, 4.5, 7.5)}
+    record("a card set to come and go is on the copy when it shows and off when it does not",
+           all(0.7 < shown[t] < 1.3 for t in (1.5, 7.5)) and abs(shown[4.5]) < 0.15,
+           ", ".join(f"{t} s: {v:.2f}" for t, v in shown.items()))
+    m.set_look(CardLook())
     record("library holds both jobs", {e.manifest for e in w.library.entries} == {manifest, second.manifest})
 
     def trace(suspect: Path):

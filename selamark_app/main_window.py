@@ -13,7 +13,7 @@ from sela_mark.video import available_encoders
 from . import engine, runner, theme, update
 from .jobs_page import JobsPage
 from .mark_page import MarkPage
-from .model import Library, LibraryEntry, Preferences, unproven_words
+from .model import Library, LibraryEntry, Preferences, app_title, unproven_words
 from .prefs import PrefsDialog
 from .runner import interrupted_renders, owned
 from .store import Store
@@ -51,7 +51,7 @@ class MainWindow(QMainWindow):
         self._checker: update.Checker | None = None
         self._check_manual = False                  # the running check was asked for: show its answer
         self._check_busy: Sheet | None = None
-        self.setWindowTitle("selamark")
+        self.setWindowTitle(app_title())       # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1100, 700)
 
@@ -59,6 +59,7 @@ class MainWindow(QMainWindow):
         self.trace = TracePage(self.store, self.library)
         self.jobs = JobsPage(self.store, self.library)
         self.mark.job_made.connect(self._job_made)
+        self.mark.card_default_saved.connect(self._card_default_saved)
         self.trace.entry_changed.connect(lambda e: self.set_library(self.library.put(e)))
         self.jobs.library_changed.connect(self.set_library)
         self.jobs.trace_requested.connect(self.trace_job)
@@ -153,7 +154,7 @@ class MainWindow(QMainWindow):
 
         h = mb.addMenu("&Help")
         self._act(h, "Check for Updates…", self.check_for_updates)
-        a = self._act(h, "About selamark", self._about)
+        a = self._act(h, "About SELAMARK", self._about)
         a.setMenuRole(QAction.MenuRole.AboutRole)
 
     def _step(self, n: int) -> None:
@@ -222,8 +223,14 @@ class MainWindow(QMainWindow):
         self.store.save_prefs(p)
         self.mark.apply_prefs(p)
 
+    def _card_default_saved(self, p: Preferences) -> None:
+        """The Mark page's card becomes what new jobs start with. Nothing is applied to the job in
+        hand: its encoder, quality and folders stay as they were set."""
+        self.prefs = self.mark.prefs = p
+        self.store.save_prefs(p)
+
     def _about(self) -> Sheet:
-        return Sheet(self, f"selamark {engine.ENGINE_VERSION}",
+        return Sheet(self, f"SELAMARK {engine.ENGINE_VERSION}",
                      "SELA Studios' forensic watermark.<br><br>One copy per recipient, each with their name on "
                      "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
                      "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
@@ -250,7 +257,7 @@ class MainWindow(QMainWindow):
         """One check at a time. A check asked for while the launch check runs waits for the same answer
         and shows it, whatever it is."""
         if manual and self._check_busy is None:
-            self._check_busy = Sheet(self, "Checking for updates…", "Asking GitHub for the latest release of selamark.")
+            self._check_busy = Sheet(self, "Checking for updates…", "Asking GitHub for the latest release of SELAMARK.")
         self._check_manual = self._check_manual or manual
         if self._checker is not None:
             return
@@ -274,7 +281,7 @@ class MainWindow(QMainWindow):
         if update.is_newer(rel):
             self._offer(rel)
         elif manual:
-            self._plain_sheet("selamark is up to date", f"You have {engine.ENGINE_VERSION}. The latest release "
+            self._plain_sheet("SELAMARK is up to date", f"You have {engine.ENGINE_VERSION}. The latest release "
                               f"is {rel.version}.", [("OK", None)])
 
     def _plain_sheet(self, title: str, text: str, buttons) -> Sheet:
@@ -293,7 +300,7 @@ class MainWindow(QMainWindow):
                 "\n\nGet It opens the release on GitHub in your browser. Download the installer for this "
                 "computer there; SHA256SUMS.txt beside it lets you check the download (see SECURITY.md on "
                 "GitHub). Your jobs, keys and settings stay as they are.")
-        return self._plain_sheet(f"selamark {rel.version} is available", text,
+        return self._plain_sheet(f"SELAMARK {rel.version} is available", text,
                                  [("Later", None), ("Get It", lambda: self._get(rel))])
 
     def _get(self, rel: update.Release) -> None:
@@ -328,7 +335,7 @@ class MainWindow(QMainWindow):
         for p in left:
             by_folder.setdefault(p.parent, []).append(p.name)
         listing = "\n".join(f"{folder}\n" + "\n".join(f"    {n}" for n in names) for folder, names in by_folder.items())
-        return ("A render stopped before it could clean up (the system held its files, or selamark or the "
+        return ("A render stopped before it could clean up (the system held its files, or SELAMARK or the "
                 "computer quit while it ran). Its partial files are still on disk:\n\n" + listing +
                 "\n\nThey are not finished copies. Remove them now, or delete them yourself later.")
 
@@ -380,7 +387,7 @@ class MainWindow(QMainWindow):
             e.ignore()
             if self._stopping is None:
                 what = "A render" if self.mark.driver.busy else "A trace"
-                Sheet(self, "Quit selamark?", f"{what} is running. Stop it and quit? A stopped render keeps "
+                Sheet(self, "Quit SELAMARK?", f"{what} is running. Stop it and quit? A stopped render keeps "
                       "no copies.", [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")])
             return
         self.shutdown()

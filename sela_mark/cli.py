@@ -1,6 +1,6 @@
 """selamark: make fingerprinted copies, and find whose copy leaked.
 
-  selamark embed  SOURCE --names "A" "B" --job NAME --out DIR --keys KEYDIR [--header ...] [--footer ...]
+  selamark embed  SOURCE --names "A" "B" --job NAME --out DIR --keys KEYDIR [--header ...] [--footer ...] [--card-... ...]
   selamark detect MANIFEST SUSPECT [--original SOURCE] [--tests N] [--json OUT]
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .checks import record_check
 from .detect import detect
-from .embed import Settings, embed
+from .embed import Settings, check_card, embed
 from .progress import Cancelled, Progress
 from .video import ENCODERS
 
@@ -85,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--header")
     e.add_argument("--footer", help="bottom-bar line; {name} is replaced")
     e.add_argument("--no-visible", action="store_true", help="hidden mark only")
+    e.add_argument("--card-position", nargs=2, type=float, metavar=("X", "Y"), default=(17.6, 51.25),
+                   help="the name's centre, in percent of the width and of the height (17.6 51.25)")
+    e.add_argument("--card-one-side", action="store_true", help="one name only, not a second mirrored opposite")
+    e.add_argument("--card-size", type=int, default=100, help="percent; at 100 the name is 11%% of the height")
+    e.add_argument("--card-opacity", type=int, default=41, help="percent, the name's own")
+    e.add_argument("--card-show", nargs=2, type=float, metavar=("SECONDS", "EVERY"),
+                   help="the card comes and goes: shown this long at the start of every such stretch (default: always)")
+    e.add_argument("--card-fade", type=float, default=0.5, help="seconds a card that comes and goes fades in and out over")
     e.add_argument("--encoder", choices=list(ENCODERS), default="x264")
     e.add_argument("--crf", type=int, default=17)
     e.add_argument("--parallel", type=int, default=8, help="encoders fed by one decode")
@@ -118,8 +126,16 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
             names += [ln.strip() for ln in a.names_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
         if not names:
             ap.error("give --names or --names-file")
+        show, every = a.card_show or (0.0, 0.0)
         s = Settings(seg_seconds=a.seg_seconds, alpha=a.alpha, pre_filter=a.pre_filter, header=a.header,
-                     footer=a.footer, encoder=a.encoder, crf=a.crf, parallel=a.parallel)
+                     footer=a.footer, encoder=a.encoder, crf=a.crf, parallel=a.parallel,
+                     card_x=round(a.card_position[0] / 100, 6), card_y=round(a.card_position[1] / 100, 6),
+                     card_both=not a.card_one_side, card_size=a.card_size, card_opacity=a.card_opacity,
+                     card_show_s=show, card_every_s=every, card_fade_s=a.card_fade)
+        try:
+            check_card(s)
+        except ValueError as e:
+            ap.error(str(e))
         path = embed(a.source, a.out, names, a.job, s, a.keys, visible=not a.no_visible,
                      progress=ProgressLines(), cancel=stop)
         print(f"Done in {time.time() - t0:.0f} s. Manifest (secret: keep it off shared drives): {path}")

@@ -78,7 +78,7 @@ def bundle_dirs() -> list[Path]:
         return []
     exe = Path(sys.executable).resolve().parent
     dirs = [Path(getattr(sys, "_MEIPASS", exe)), exe]
-    if sys.platform == "darwin":                    # selamark.app/Contents/MacOS/selamark
+    if sys.platform == "darwin":                    # SELAMARK.app/Contents/MacOS/selamark
         dirs += [exe.parent / "Frameworks", exe.parent / "Resources"]
     return dirs
 
