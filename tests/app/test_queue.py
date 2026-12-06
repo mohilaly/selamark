@@ -399,3 +399,25 @@ def test_a_number_still_being_typed_is_taken_before_the_job_is_read(window, make
     assert m.render()
     qtbot.waitUntil(lambda: not m.driver.busy and len(seen) == 1, timeout=30_000)
     assert (seen[0].card.size, seen[0].card.show_s) == (150, 90.0)
+
+
+def test_a_second_start_while_a_run_is_on_starts_no_second_engine(qapp):
+    """The run refuses the second start before its engine is started: an engine started first
+    would run with nothing holding it."""
+    import pytest
+    from selamark_app.driver import RunDriver
+    from selamark_app.model import IllegalTransition
+
+    class Engine:
+        started = 0
+
+        def start(self) -> None:
+            Engine.started += 1
+    d = RunDriver()
+    try:
+        d.start(Engine())
+        with pytest.raises(IllegalTransition):
+            d.start(Engine())
+        assert Engine.started == 1 and d.busy
+    finally:
+        d.timer.stop()
