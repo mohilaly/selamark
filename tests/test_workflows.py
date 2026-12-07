@@ -177,3 +177,15 @@ def test_no_release_is_drafted_before_the_engine_tests_pass_on_both_systems():
         assert any(f"fetch_ffmpeg.py --ensure {system}" in s.get("run", "") for s in job["steps"]), name
         assert name in jobs["publish"]["needs"], f"publish waits for {name}"
         assert not writes(job.get("permissions"))
+
+
+def test_a_release_build_restores_no_cache():
+    """A cache is the repository's to write (any branch's run can save one that main's runs restore),
+    and restoring it unpacks whatever its archive holds into the runner. The build that is signed
+    therefore restores none: on a pushed tag every cache step is skipped and ffmpeg is built from the
+    pinned sources."""
+    flow = load(ROOT / ".github" / "workflows" / "release.yml")
+    caches = [(job, s) for job, s in steps(flow) if s.get("uses", "").startswith("actions/cache")]
+    assert caches, "the test would pass on nothing"
+    for job, s in caches:
+        assert s.get("if") == "${{ !startsWith(github.ref, 'refs/tags/') }}", f"{job}: {s.get('name')}"

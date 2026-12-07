@@ -54,13 +54,19 @@ def _updates(out: Path, record) -> None:
     """The update check (selamark_app/update.py) against a local server that answers as GitHub's API
     would: a newer release is found and its page is on github.com under the repository's releases; a
     release whose page is anywhere else is refused, and so is a redirect off the API; the build has
-    trusted roots for HTTPS. With SELAMARK_SELFTEST_ONLINE=1 the real GitHub is asked too (a private
-    repository answers 404, which still proves HTTPS works from this build). Nothing is downloaded."""
+    trusted roots for HTTPS. Update Now's download, from the same server: the release key is built
+    in; an installer whose list a key signed is downloaded and kept (a throwaway key stands in for
+    the release key, put back afterwards); one signed by another key is never asked for; one that
+    is not the signed file is deleted. An installed copy can update itself where it is. Nothing is
+    installed. With SELAMARK_SELFTEST_ONLINE=1 the real GitHub is asked too (a private repository
+    answers 404, which still proves HTTPS works from this build)."""
+    import hashlib
     import ssl
+    import tempfile
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from . import update
+    from . import signature, update
 
     page = f"{update.RELEASES_PAGE}/tag/v99.0.0"
     routes: dict[str, tuple[int, dict, bytes]] = {}
@@ -101,9 +107,19 @@ def _updates(out: Path, record) -> None:
                 record(name, False, f"accepted: {got.page}")
             except update.UpdateError as e:
                 record(name, e.problem in (update.Problem.BAD_RELEASE, update.Problem.SERVER), str(e))
+        keys = update.RELEASE_KEYS
+        record("update: the release key is built in",
+               bool(keys) and all(signature._decompress(bytes.fromhex(k)) is not None for k in keys),
+               ", ".join(k[:16] + "…" for k in keys))
+        name = update.installer_name("99.0.0")
+        if name is not None:
+            _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, record)
     finally:
         server.shutdown()
         server.server_close()
+    if getattr(sys, "frozen", False):
+        why = update.cannot_install_here()
+        record("update: this copy can update itself", why is None, why or sys.executable)
     roots = update.tls().get_ca_certs()
     capath = ssl.get_default_verify_paths().capath
     record("update: trusted roots for HTTPS", bool(roots) or bool(capath and Path(capath).is_dir()),
@@ -115,6 +131,45 @@ def _updates(out: Path, record) -> None:
             ok = e.problem in (update.Problem.NOT_FOUND, update.Problem.RATE_LIMITED)
             detail = f"{e.problem.value}: {e.detail}"
         record("update: GitHub answers over HTTPS", ok, detail)
+
+
+def _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, record) -> None:
+    """Update Now's download from the local server, with a throwaway key as the release key."""
+    secret, other = signature.new_secret(), signature.new_secret()
+    installer = b"self-test installer " * 50000
+
+    def publish(path: str, key: bytes, served: bytes) -> None:
+        sums = f"{hashlib.sha256(installer).hexdigest()}  {name}\n".encode()
+        files = {name: served, update.SUMS: sums, update.SUMS_SIG: signature.sign(key, sums).hex().encode()}
+        for n, body in files.items():
+            routes[f"/{path}/v99.0.0/{n}"] = (200, {}, body)
+        routes[f"/{path}"] = (200, {}, json.dumps(dict(
+            tag_name="v99.0.0", draft=False, prerelease=False, body="", published_at="2026-12-20T09:30:00Z",
+            html_url=f"{update.RELEASES_PAGE}/tag/v99.0.0",
+            assets=[dict(name=n, size=len(b), browser_download_url=f"{base}/{path}/v99.0.0/{n}")
+                    for n, b in files.items()])).encode())
+
+    publish("signed", secret, installer)
+    publish("other-key", other, installer)
+    publish("changed", secret, installer[:-1] + b"!")
+    saved, update.RELEASE_KEYS = update.RELEASE_KEYS, (signature.public_key(secret).hex(),)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            for path, label, want in (
+                    ("signed", "update: a signed installer is downloaded and kept", None),
+                    ("other-key", "update: an installer another key signed is never downloaded", update.Problem.NOT_SIGNED),
+                    ("changed", "update: a download that is not the signed file is deleted", update.Problem.DAMAGED)):
+                folder = Path(tmp) / path
+                folder.mkdir()
+                try:
+                    got, _ = update.download_installer(update.fetch_latest(f"{base}/{path}", timeout=10), folder)
+                    ok, detail = want is None and got.read_bytes() == installer, f"kept {got.name}"
+                except update.UpdateError as e:
+                    left = [p.name for p in folder.iterdir()] if folder.exists() else []
+                    ok, detail = e.problem is want and not left, f"{e}; left: {left}"
+                record(label, ok, detail)
+    finally:
+        update.RELEASE_KEYS = saved
 
 
 def build_identity() -> dict:

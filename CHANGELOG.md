@@ -2,6 +2,24 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.12.0 (7 December 2026)
+
+SELAMARK updates itself. When a newer version is out, **Update Now** downloads it, checks that it is SELAMARK's own, closes, installs it and opens again. The app is also smaller, and a film shows its first frame sooner. Nothing changes how copies are made or traced: a copy made with the same key is the same file, byte for byte.
+
+**Update Now**
+- The sheet that offers a newer version has **Update Now**. It downloads the installer for your computer with a progress bar (**Stop** leaves nothing behind), then says it is ready; **Restart and Install** closes SELAMARK, installs the new version and opens it, and SELAMARK then says it is updated. On Windows the installer shows its progress; on a Mac the new app takes the old one's place in Applications. Your jobs, keys and settings stay as they are.
+- Only an update signed with SELAMARK's release key is installed. Each release's list of files (`SHA256SUMS.txt`) is signed with a key that is never on GitHub, and SELAMARK carries its public half: it asks for the installer only once the signature holds, and keeps it only if it is the file the list gives. Anything else is deleted and nothing is installed. `SECURITY.md` has the key and says how to check a download by hand.
+- Nothing is downloaded or installed while a render or a trace runs, or while another SELAMARK is open: the sheet says what to finish or close first.
+- Where SELAMARK cannot update itself (a Mac copy opened from Downloads rather than Applications, a folder it cannot write to), the sheet says why and offers **Download**: it checks the release the same way and saves the installer in your Downloads folder, for you to install. **Release Page** opens the release's page on GitHub.
+- A release that is not signed with the release key is named as not signed, without its notes, and SELAMARK offers neither its page nor its files. A download that fails the check is deleted, and SELAMARK says not to install that release by hand. A release's notes come after SELAMARK's own words, marked as from GitHub.
+- An older SELAMARK opened while an update installs says so and closes, and one update installs at a time. Quitting during a download waits, with the window still drawn, until the download has stopped and its files are gone.
+- If an update could not be put in place, the next start says so and why, and the old version is still there.
+- Versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once.
+
+**Smaller and quicker**
+- The installed Windows app is 49 MB smaller and its installer 16 MB smaller: files it never loaded are left out (OpenCV's own FFmpeg plugin, Pillow's AVIF and WebP codecs, Qt's TLS and network-information plugins and the OpenSSL copy they brought). The update check uses Python's own OpenSSL, which stays.
+- A film is probed once when it opens, and every paused frame reuses that; the first frame shows about 26% sooner. A film changed on disk is probed again.
+
 ## 0.11.0 (7 December 2026)
 
 The Mark page is laid out for someone opening SELAMARK for the first time: it reads in the order of work, everything on the right is in sight with nothing to scroll, and the hidden mark is a choice in plain words. Nothing changes how the hidden mark is made or read, and a job that changes none of the controls makes the same copies as before.

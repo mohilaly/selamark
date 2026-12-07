@@ -1,7 +1,8 @@
-"""Updates: the app reads the latest release from GitHub's API and offers a newer one. It never
-downloads or opens an installer: Get It opens the release's page on github.com in the browser,
-and only a page under the repository's releases. Every case runs against a local HTTP server that
-answers as GitHub would; nothing here reaches the internet."""
+"""Updates: the app reads the latest release from GitHub's API and offers a newer one. Release Page
+opens the release's page on github.com in the browser, and only a page under the
+repository's releases;
+Update Now (test_update_install.py) installs only what the release key signed. Every case runs
+against a local HTTP server that answers as GitHub would; nothing here reaches the internet."""
 import json
 import socket
 import threading
@@ -99,10 +100,19 @@ def test_newer_same_and_older_releases(github, tag, newer):
     assert rel.page == PAGE + tag
 
 
-def test_a_release_is_its_version_notes_and_page_only():
-    assert [f.name for f in __import__("dataclasses").fields(Release)] == ["version", "published", "notes", "page"]
-    for gone in ("download", "Downloader", "open_file", "parse_sums", "ASSET_SUFFIX", "SUMS_NAME"):
-        assert not hasattr(update, gone), f"the app no longer downloads installers: {gone}"
+def test_a_release_carries_its_files_and_the_app_installs_only_what_the_release_key_signed():
+    """Until Update Now this test held that the app downloads nothing: with unsigned builds it had no
+    way to tell who made an installer. Now each release's SHA256SUMS.txt is signed with a key kept off
+    GitHub, and the app installs only a file that list gives (tests in test_update_install.py)."""
+    assert [f.name for f in __import__("dataclasses").fields(Release)] == \
+        ["version", "published", "notes", "page", "tag", "assets"]
+    assert update.SUMS_SIG == "SHA256SUMS.txt.sig"
+    assert update.RELEASE_KEYS, "the release key's public half is built in"
+    for k in update.RELEASE_KEYS:
+        point = update.signature._decompress(bytes.fromhex(k))
+        assert point is not None, "a point on the curve"
+        assert not update.signature._equal(update.signature._mul(8, point), (0, 1, 1, 0)), \
+            "not a point of small order, which would take forged signatures"
 
 
 @pytest.mark.parametrize("body", [b"<html>not json</html>", b"[]", b'{"name": "no tag"}',
@@ -301,20 +311,22 @@ def sheet_title(w):
     return s.title.text() if s is not None else None
 
 
-def test_check_for_updates_offers_a_newer_release_and_opens_its_page(updating, github, qtbot):
+def test_check_for_updates_names_an_unsigned_release_and_leads_nowhere_near_it(updating, github, qtbot):
+    """This release carries no signature (test_update_install.py has signed ones): anyone holding the
+    repository could have published it, so it is named as not signed, its notes are not shown, and
+    neither its page nor its files are offered."""
     w, opened = updating
-    github.publish("v99.0.0", body="## Faster traces\n\n- <b>not markup</b> & more")
+    github.publish("v99.0.0", body="## Faster traces\n\n- Get it from the release page")
     w.check_for_updates()
-    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is available", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
     s = open_sheet(w)
-    assert list(s.buttons) == ["Later", "Get It"]
+    assert list(s.buttons) == ["OK"]
     text = s.text.text()
-    assert f"You have {sela_mark.__version__}. Released 20 Dec 2026." in text
-    assert "<b>not markup</b> & more" in text, "notes are shown as written"
-    assert "SHA256SUMS.txt" in text and "browser" in text
-    s.buttons["Get It"].click()
-    assert opened == [PAGE + "v99.0.0"]
-    assert github.hits == ["/repos/owner/selamark/releases/latest"], "nothing is downloaded"
+    assert f"You have {sela_mark.__version__}." in text
+    assert "not signed with SELAMARK's release key" in text and "Do not install it by hand" in text
+    assert "release page" not in text, "an unsigned release's notes are not shown"
+    s.buttons["OK"].click()
+    assert opened == [] and github.hits == ["/repos/owner/selamark/releases/latest"], "nothing is downloaded"
 
 
 @pytest.mark.parametrize("tag", [f"v{sela_mark.__version__}", "v0.1.0"])
@@ -361,7 +373,7 @@ def test_the_launch_check_offers_a_newer_release(updating, github, qtbot):
     w, _ = updating
     github.publish("v99.0.0")
     assert w.check_updates_on_launch()
-    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is available", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
 
 
 @pytest.mark.parametrize("answer, title", [("up to date", "SELAMARK is up to date"),

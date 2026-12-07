@@ -5,7 +5,8 @@
 #     from CHANGELOG.md. A person publishes it.
 # Both ffmpeg builds are made from the sources pinned in packaging/fetch_ffmpeg.py: Windows on
 # Linux (llvm-mingw), macOS with Xcode 16.4. Each is cached by the script's hash and checked by the
-# SHA-256 of its programs before it is used.
+# SHA-256 of its programs before it is used; but a build for a pushed tag (the one the release key
+# signs, tools/sign_release.py) restores no cache: anyone who can push could have written one.
 # Each run also rebuilds both from the release's own archives and build script, with no network,
 # and compares the programs with those shipped; no release is drafted unless they match.
 # Each run also runs the engine tests on both systems, the slow ones too (real films, renders and
@@ -70,6 +71,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Cache the build (checked by the SHA-256 of each program before it is used)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}   # a release build restores no cache: built from the pins
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packaging/ffmpeg/windows
@@ -194,6 +196,7 @@ jobs:
         with:
           enable-cache: false
       - name: Cache the ffmpeg build (checked by the SHA-256 of each program before it is used)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}   # a release build restores no cache: built from the pins
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packaging/ffmpeg/macos
@@ -313,6 +316,7 @@ jobs:
         with:
           enable-cache: false
       - name: Cache the ffmpeg build (checked by the SHA-256 of each program before it is used)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}   # a release build restores no cache: built from the pins
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packaging/ffmpeg/macos

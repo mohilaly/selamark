@@ -677,8 +677,10 @@ class Sheet(QWidget):
     def dismiss(self) -> None:
         QApplication.instance().removeEventFilter(self)
         self.window().removeEventFilter(self)
+        from shiboken6 import isValid
         for w in self._covered:
-            w.setEnabled(True)
+            if isValid(w):                  # a sheet it covered may have closed meanwhile (a download that ended)
+                w.setEnabled(True)
         self._covered = []
         self._give_back()
         self.close()

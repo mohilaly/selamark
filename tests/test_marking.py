@@ -41,7 +41,10 @@ def raw_copies(tmp_path_factory):
     mp.setattr(em, "frame_count", lambda path: path.stat().st_size // FRAME)
     try:
         s = em.Settings(header="Private copy for", footer="Private copy for {name}", parallel=2)
-        man = em.embed(src, d / "out", ["One", "Two", "Three", "Four", "Five"], "ex", s, d / "keys")
+        # A fixed key: over 4 s, 1.3% of random keys give two of five people the same marks, and the
+        # engine then refuses the job (two copies byte-identical).
+        man = em.embed(src, d / "out", ["One", "Two", "Three", "Four", "Five"], "ex", s, d / "keys",
+                       key=bytes(range(32)))
     finally:
         mp.undo()
     return src, em.Manifest.load(man), d / "out"
