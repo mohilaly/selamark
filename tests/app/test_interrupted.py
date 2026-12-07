@@ -213,7 +213,7 @@ def main(root: Path, clip: Path) -> None:
     from selamark_app.model import ClipFacts
     engine.clip_facts = lambda p: ClipFacts(Path(p), 1920, 1080, Fraction(24), 10.0, 240, True, "aac", False,
                                             Path(p).stat().st_size, "fps=24/1")
-    viewer.grab_frame = lambda path, t, size, pre=None: np.full((size[1], size[0], 3), 90, np.uint8)
+    viewer.grab_frame = lambda path, t, size, pre=None, info=None: np.full((size[1], size[0], 3), 90, np.uint8)
     app = QApplication([])
     w = MainWindow(Store(QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat), root / "data",
                          fixed_key), detect_encoders=False)

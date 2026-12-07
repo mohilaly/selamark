@@ -94,8 +94,8 @@ def fake_source(tmp_path, monkeypatch):
         return ClipFacts(path, 1920, 1080, Fraction(24), 10.0, 240, True, "aac", False, path.stat().st_size,
                          "fps=24/1")
     monkeypatch.setattr(engine, "clip_facts", facts)
-    monkeypatch.setattr(viewer, "grab_frame", lambda path, t, size, pre=None: np.full((size[1], size[0], 3), 90,
-                                                                                    np.uint8))
+    monkeypatch.setattr(viewer, "grab_frame",
+                        lambda path, t, size, pre=None, info=None: np.full((size[1], size[0], 3), 90, np.uint8))
 
     def make(name: str = "Fake Clip.mp4") -> Path:
         path = tmp_path / "sources" / name
