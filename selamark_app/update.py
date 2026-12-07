@@ -381,7 +381,7 @@ def _open(url: str, timeout: float, download: bool = False):
     if download:
         if not (url.startswith(DOWNLOADS) or _local(url)):
             raise UpdateError(Problem.SERVER, f"not a file of {RELEASES_PAGE}: {url}")
-        redirects, headers = _StayOnGitHubFiles(), {"User-Agent": "selamark", "Accept": "application/octet-stream"}
+        redirects, headers = _StayOnGitHubFiles(), {"User-Agent": HEADERS["User-Agent"], "Accept": "application/octet-stream"}
     elif not allowed_api_url(url):
         raise UpdateError(Problem.SERVER, f"not {API_HOST} over HTTPS: {url}")
     else:

@@ -423,10 +423,10 @@ def test_a_release_this_copy_cannot_install_is_offered_as_its_page(installing, g
     s = offered(w, github, qtbot)
     assert list(s.buttons) == ["Later", "Get It"] and "no signed installer for this computer" in s.text.text()
     s.dismiss()
-    monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK cannot write to C:\Apps, where it is installed.")
+    monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK cannot write to D:/Apps, where it is installed.")
     publish(github)
     s = offered(w, github, qtbot)
-    assert list(s.buttons) == ["Later", "Get It"] and "cannot write to C:\Apps" in s.text.text()
+    assert list(s.buttons) == ["Later", "Get It"] and "cannot write to D:/Apps" in s.text.text()
 
 
 @pytest.mark.parametrize("when", ["before the download", "before the install"])

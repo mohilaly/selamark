@@ -23,12 +23,13 @@ def test_the_window_says_which_version_it_is_in_capitals(window, qapp):
 def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
     """Every string the app can show: none says "selamark" in lower case. What is not shown keeps
     it: the settings' and data folder's name, thread and temp-folder names, the repository, the
-    fixed test key, an identifier."""
+    fixed test key, an identifier, a release file's name ("selamark-{version}-win64-setup.exe", whose
+    f-string holds "selamark-" by itself)."""
     import ast
     import re
     from pathlib import Path
     kept = re.compile(r"selamark_app|selamark-(?:encoders|pairs?|engine|film|grab|play|thumbs|update-check|logs|icons|"
-                      r"selftest)(?![\w-])|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
+                      r"selftest|update-download)(?![\w-])|^selamark-$|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
                       r"sa\.sela\.selamark|SELA\.selamark")
     # "selamark" by itself is a name given to the system: the settings' name, a User-Agent.
     alone = {("app.py", 2), ("store.py", 1), ("selftest.py", 1), ("update.py", 1)}
