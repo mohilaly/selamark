@@ -362,3 +362,139 @@ def test_the_next_start_says_when_it_was_not_installed_and_why(tmp_path):
 def test_a_damaged_note_is_dropped(tmp_path, body):
     (tmp_path / update.PENDING).write_text(body)
     assert update.outcome(tmp_path) is None and not (tmp_path / update.PENDING).exists()
+
+
+# ---------- in the window ----------
+
+from conftest import open_sheet  # noqa: E402
+
+
+@pytest.fixture
+def installing(window, github, monkeypatch):
+    """A window on an installed copy that can update itself; the hand-over is recorded, never run."""
+    opened, handed = [], []
+    monkeypatch.setattr(update, "_browse", opened.append)
+    monkeypatch.setattr(update, "cannot_install_here", lambda: None)
+    monkeypatch.setattr(update, "hand_over", lambda rel, ready, folder, pid=None: handed.append((rel.version, ready, folder)))
+    w = window()
+    w.update_url = github.latest
+    return w, opened, handed
+
+
+def title(w):
+    s = open_sheet(w)
+    return s.title.text() if s is not None else None
+
+
+def offered(w, github, qtbot, version="99.0.0"):
+    w.check_for_updates()
+    qtbot.waitUntil(lambda: title(w) == f"SELAMARK {version} is available", timeout=10000)
+    return open_sheet(w)
+
+
+def test_update_now_downloads_checks_and_installs_as_the_window_closes(installing, github, qtbot):
+    w, opened, handed = installing
+    publish(github)
+    s = offered(w, github, qtbot)
+    assert list(s.buttons) == ["Later", "Release Page", "Update Now"]
+    assert "signed with SELAMARK's release key" in s.text.text()
+    s.buttons["Update Now"].click()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is ready to install", timeout=20000)
+    ready = open_sheet(w)
+    assert list(ready.buttons) == ["Not Now", "Restart and Install"]
+    folder = w.store.data_dir / "update"
+    setup = folder / "selamark-99.0.0-win64-setup.exe"
+    assert setup.read_bytes() == INSTALLER and handed == []
+    ready.buttons["Restart and Install"].click()
+    assert handed == [("99.0.0", setup, folder)]
+    assert not w.isVisible(), "SELAMARK closes so the installer can replace it"
+
+
+def test_release_page_opens_the_release_instead(installing, github, qtbot):
+    w, opened, handed = installing
+    publish(github)
+    offered(w, github, qtbot).buttons["Release Page"].click()
+    assert opened == [PAGE + "v99.0.0"] and not any("/dl/" in h for h in github.hits)
+
+
+def test_a_release_this_copy_cannot_install_is_offered_as_its_page(installing, github, qtbot, monkeypatch):
+    w, opened, handed = installing
+    publish(github, without=(update.SUMS_SIG,))
+    s = offered(w, github, qtbot)
+    assert list(s.buttons) == ["Later", "Get It"] and "no signed installer for this computer" in s.text.text()
+    s.dismiss()
+    monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK cannot write to C:\Apps, where it is installed.")
+    publish(github)
+    s = offered(w, github, qtbot)
+    assert list(s.buttons) == ["Later", "Get It"] and "cannot write to C:\Apps" in s.text.text()
+
+
+@pytest.mark.parametrize("when", ["before the download", "before the install"])
+def test_nothing_is_installed_while_a_render_runs(installing, github, qtbot, monkeypatch, when):
+    w, opened, handed = installing
+    publish(github)
+    s = offered(w, github, qtbot)
+    if when == "before the install":
+        s.buttons["Update Now"].click()
+        qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is ready to install", timeout=20000)
+        s = open_sheet(w)
+    monkeypatch.setattr(type(w.mark.driver), "busy", property(lambda d: d is w.mark.driver))     # a render runs
+    s.buttons["Update Now" if when == "before the download" else "Restart and Install"].click()
+    assert title(w) == "Update when the render has finished"
+    assert handed == [] and w.isVisible()
+    if when == "before the download":
+        assert not any("/dl/" in h for h in github.hits), "nothing is downloaded"
+
+
+def test_a_release_the_key_did_not_sign_says_so_and_offers_its_page(installing, github, qtbot):
+    w, opened, handed = installing
+    publish(github, key=bytes(32))
+    offered(w, github, qtbot).buttons["Update Now"].click()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK could not update", timeout=20000)
+    s = open_sheet(w)
+    assert "not signed with SELAMARK's release key" in s.text.text() and list(s.buttons) == ["OK", "Release Page"]
+    s.buttons["Release Page"].click()
+    assert opened == [PAGE + "v99.0.0"] and handed == []
+    assert not any(h.endswith("-win64-setup.exe") for h in github.hits)
+
+
+def test_stopping_the_download_leaves_nothing(installing, github, qtbot):
+    w, opened, handed = installing
+    publish(github)
+    offered(w, github, qtbot)
+    github.gate.clear()                         # GitHub holds its answer
+    open_sheet(w).buttons["Update Now"].click()
+    assert title(w) == "Downloading SELAMARK 99.0.0…"
+    open_sheet(w).buttons["Stop"].click()
+    github.gate.set()
+    qtbot.waitUntil(lambda: w._downloader is None, timeout=20000)
+    assert open_sheet(w) is None, "a stop the person asked for needs no message"
+    folder = w.store.data_dir / "update"
+    assert not folder.exists() or not any(folder.iterdir())
+
+
+def test_a_hand_over_that_fails_keeps_the_window_open(installing, github, qtbot, monkeypatch):
+    w, opened, handed = installing
+
+    def fail(*a, **k):
+        raise UpdateError(Problem.INSTALL, "Setup.exe could not start")
+    monkeypatch.setattr(update, "hand_over", fail)
+    publish(github)
+    offered(w, github, qtbot).buttons["Update Now"].click()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is ready to install", timeout=20000)
+    open_sheet(w).buttons["Restart and Install"].click()
+    assert w.isVisible() and title(w) == "SELAMARK could not update"
+    assert "Setup.exe could not start" in open_sheet(w).text.text()
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_the_next_start_says_whether_the_update_was_installed(window, installed):
+    import sela_mark
+    w = window()
+    folder = w.store.data_dir / "update"
+    folder.mkdir(parents=True)
+    to = sela_mark.__version__ if installed else "99.0.0"
+    (folder / update.PENDING).write_text(json.dumps({"from": "0.1.0", "to": to, "log": ""}))
+    s = w.show_update_outcome()
+    assert s.title.text() == ("SELAMARK is updated" if installed else "The update was not installed")
+    assert w.show_update_outcome() is None, "once"

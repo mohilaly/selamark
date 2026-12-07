@@ -37,5 +37,6 @@ def run(argv: list[str] | None = None) -> int:
     from .main_window import MainWindow
     w = MainWindow()
     w.show()
+    w.show_update_outcome()              # after Update Now: whether it worked
     w.check_updates_on_launch()          # at most once a day, if Preferences allow it
     return app.exec()

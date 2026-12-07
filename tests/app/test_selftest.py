@@ -100,5 +100,11 @@ def test_the_self_test_checks_the_update_path(tmp_path, monkeypatch):
         ("update: its page is under the repository's releases on github.com", True),
         ("update: a release whose page is elsewhere is refused", True),
         ("update: a redirect off the GitHub API is refused", True),
+        ("update: the release key is built in", True),
+        ("update: a signed installer is downloaded and kept", True),
+        ("update: an installer another key signed is never downloaded", True),
+        ("update: a download that is not the signed file is deleted", True),
         ("update: trusted roots for HTTPS", True)], checks
-    assert not list(tmp_path.iterdir()), "nothing is downloaded"
+    assert not list(tmp_path.iterdir()), "the downloads are not left in the report's folder"
+    from selamark_app import update
+    assert update.RELEASE_KEYS == ("5f45bb40615e61e4edc3ddec2fbdb9a6d07224e219966b4b92fb46761a920b4c",),         "the throwaway key is put back"
