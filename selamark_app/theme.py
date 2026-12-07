@@ -305,7 +305,10 @@ QPushButton[kind="link"]:disabled { color: $disabled; background: transparent; }
 #Segment[at="mid"] { border-left: none; }
 #Segment:hover { color: $text; background: $hover; }
 #Segment:checked { background: $select; color: $accent_hi; border-color: $accent_lo; font-weight: 600; }
+#Segment[at="mid"]:checked, #Segment[at="last"]:checked { border-left: 1px solid $accent_lo; }
+#Segment[before_on="true"] { border-right: none; }
 #Segment:disabled { color: $disabled; background: $panel; border-color: $header; }
+#Segment[at="mid"]:checked:disabled, #Segment[at="last"]:checked:disabled { border-left-color: $header; }
 
 QSlider { background: transparent; min-height: 22px; }
 QSlider::groove:horizontal { height: 4px; background: $raised; border: 1px solid $edge; border-radius: 3px; }

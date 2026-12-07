@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QWidget
@@ -131,3 +132,39 @@ def test_one_pure_rule_writes_ctrl_shortcuts(monkeypatch):
     monkeypatch.setattr(model.sys, "platform", "darwin")
     said = model.job_problems(False, "job", (), None, None)[0]
     assert "⌘O" in said and "Ctrl" not in said
+
+
+# ---------- a choice of two or three, side by side ----------
+
+def _near(c, hex_colour: str, tol: int = 10) -> bool:
+    from PySide6.QtGui import QColor
+    want = QColor(hex_colour)
+    return all(abs(a - b) <= tol for a, b in ((c.red(), want.red()), (c.green(), want.green()), (c.blue(), want.blue())))
+
+
+@pytest.mark.parametrize("choices", [["All the time", "Now and then"], ["Lighter", "Standard", "Stronger"]])
+def test_the_choice_that_is_on_is_outlined_on_all_four_sides(qtbot, qapp, choices):
+    """Neighbouring segments share one line between them. The one that is on is outlined in the
+    accent on every side, whichever it is (the middle and the last had no left line, so they looked
+    cut open), and no second line stands beside its outline."""
+    theme.apply(qapp)
+    s = widgets.Segmented(choices)
+    qtbot.addWidget(s)
+    s.resize(120 * len(choices), 28)
+    s.show()
+    qtbot.waitExposed(s)
+    lines = (theme.C["edge"], theme.C["accent_lo"])
+    for on in [*range(len(choices)), -1]:
+        s.setCurrentIndex(on)
+        img = s.grab().toImage()
+        for i, b in enumerate(s.buttons):
+            g = b.geometry()
+            y, x = g.center().y(), g.center().x()
+            if i == on:
+                sides = {"left": (g.left(), y), "right": (g.right(), y), "top": (x, g.top()), "bottom": (x, g.bottom())}
+                cut = [side for side, (px, py) in sides.items() if not _near(img.pixelColor(px, py), theme.C["accent_lo"])]
+                assert not cut, f"{choices[i]} is on and its outline is open on the {', '.join(cut)}"
+            if i:                       # the line between this segment and the one before: one, never two
+                seen = [px for px in range(g.left() - 2, g.left() + 2)
+                        if any(_near(img.pixelColor(px, y), c) for c in lines)]
+                assert len(seen) == 1, f"{len(seen)} lines between {choices[i - 1]} and {choices[i]} with {on} on"

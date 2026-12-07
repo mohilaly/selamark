@@ -2,6 +2,12 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.12.1 (7 December 2026)
+
+A small fix to how a choice looks. Nothing changes how copies are made or traced.
+
+- **The choice that is on is outlined whole.** In a row of choices (Show: All the time or Now and then; Hidden mark: Lighter, Standard or Stronger), the one that is on had no line on its left unless it was the first, so Standard, Stronger and Now and then looked cut open. Each is now outlined on every side, with one line between it and the choice beside it.
+
 ## 0.12.0 (7 December 2026)
 
 SELAMARK updates itself. When a newer version is out, **Update Now** downloads it, checks that it is SELAMARK's own, closes, installs it and opens again. The app is also smaller, and a film shows its first frame sooner. Nothing changes how copies are made or traced: a copy made with the same key is the same file, byte for byte.

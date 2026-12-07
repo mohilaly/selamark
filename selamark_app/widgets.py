@@ -849,8 +849,21 @@ class Segmented(QWidget):
             self.group.addButton(b, i)
             self.buttons.append(b)
             lay.addWidget(b, 1)
+        self.group.idToggled.connect(lambda *_: self._outline())
         self.buttons[0].setChecked(True)
         self.group.idClicked.connect(self.currentIndexChanged.emit)
+
+    def _outline(self) -> None:
+        """Segments share the line between them (each but the first has no left line). The one that
+        is on draws its own left line in the accent, and the one before it gives up its right line,
+        so the outline is whole and there is still one line between them (theme.py, #Segment)."""
+        on = self.group.checkedId()
+        for i, b in enumerate(self.buttons):
+            before = "true" if i + 1 == on else "false"
+            if b.property("before_on") != before:
+                b.setProperty("before_on", before)
+                b.style().unpolish(b)
+                b.style().polish(b)
 
     def currentIndex(self) -> int:
         return self.group.checkedId()
