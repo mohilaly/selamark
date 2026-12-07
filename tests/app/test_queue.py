@@ -427,3 +427,39 @@ def test_a_second_start_while_a_run_is_on_starts_no_second_engine(qapp):
         assert Engine.started == 1 and d.busy
     finally:
         d.timer.stop()
+
+
+def test_a_name_the_page_would_not_take_does_not_hold_the_queue(window, make_store, fake_source, fake_render,
+                                                                monkeypatch, qtbot):
+    """A name typed twice on the page stopped Render Queue before it asked whether the page's job
+    was wanted at all."""
+    seen = made(monkeypatch)
+    w, m = page(window, fake_source, make_store())
+    assert m.add_to_queue()
+    assert m.load_source(fake_source("Second Film.mp4"))
+    m.add_input.setText(m.rows[0].name)             # already in the list
+    assert not m.render_queue() and not m.driver.busy
+    sheet = open_sheet(w)
+    assert sheet is not None and "Render the Queue Only" in sheet.buttons
+    sheet.buttons["Render the Queue Only"].click()
+    qtbot.waitUntil(lambda: m._queue_run is None and not m.driver.busy and len(seen) == 1, timeout=30_000)
+    assert [j.source.name for j in seen] == ["Fake Clip.mp4"]
+
+
+def test_a_name_in_the_box_that_no_job_would_take_holds_the_queue(window, make_store, fake_source, fake_render,
+                                                                  monkeypatch, qtbot):
+    """A saved queue, no film on the page, a name typed: Render Queue put the queued job on the page
+    and the name was gone, with nothing said."""
+    seen = made(monkeypatch)
+    store = make_store()
+    w, m = page(window, fake_source, store)
+    assert m.add_to_queue()
+    m2 = window(store).mark
+    assert len(m2.queue) == 1 and m2.facts is None
+    m2.add_input.setText("Name Nine")
+    assert not m2.render_queue() and not m2.driver.busy and seen == []
+    assert "Name Nine" in m2.rows_msg.text.text() and m2.add_input.text() == "Name Nine"
+    m2.add_input.clear()
+    assert m2.render_queue()
+    qtbot.waitUntil(lambda: m2._queue_run is None and not m2.driver.busy and len(seen) == 1, timeout=30_000)
+

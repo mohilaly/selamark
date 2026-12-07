@@ -26,7 +26,7 @@ from sela_mark.video import ffmpeg_paths, grab_frame, source_chain
 from . import theme
 from .model import CARD_XY, ClipFacts, timecode
 from .theme import C
-from .widgets import ElidedLabel, HugLabel, label, shortcut, tool_button
+from .widgets import ElidedLabel, HugLabel, label, plain_tip, shortcut, tool_button
 
 MAX_PREVIEW = (1280, 720)
 CARD_DELAY_MS = 150                          # typing in the inspector redraws the card once it pauses
@@ -551,7 +551,7 @@ class Viewer(QFrame):
             return
         self.who.setText(f"Copy for {name}" if name else f"“{SAMPLE_NAME}” is a sample, until you add who gets a copy")
         if name:                                # the whole name, cut short or not, and how to see another's
-            self.who.setToolTip(f"{self.who.text()}\nClick a name in the list to see that person's copy")
+            self.who.setToolTip(plain_tip(f"{self.who.text()}\nClick a name in the list to see that person's copy"))
 
     def _update_card(self) -> None:
         spec = self.card_spec

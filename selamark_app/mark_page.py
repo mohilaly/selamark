@@ -38,8 +38,8 @@ from .theme import C
 from .viewer import Viewer
 from .widgets import (REMOVE_KEY, ActionBar, AnchorGrid, DropZone, DurationBox, ElidedLabel, EmptyState, FactsGrid, HugLabel,
                       InlineMessage, Panel, PathField, QualityBox, Section, Segmented, Sheet, SliderBox,
-                      Switch, button, eat_wheel, form, label, reveal, set_prop, shortcut, show_row, table_header,
-                      tool_button)
+                      Switch, button, eat_wheel, form, label, plain_tip, reveal, set_prop, shortcut, show_row,
+                      table_header, tool_button)
 
 # A section's form in the right panel: its margins, the gap between rows, the width of its labels.
 # The panel is 320 px at its narrowest: every row must fit in what the labels leave.
@@ -150,11 +150,12 @@ class RecipientsModel(QAbstractTableModel):
             return thumbs.icon(self.pictures, self.copies[index.row()])
         if role == Qt.ItemDataRole.ToolTipRole:     # every cell of a row names its copy's file
             rename = "\nDouble-click the name to rename" if col == 1 and self.editable else ""
-            if index.row() < len(self.copies):
-                return thumbs.tooltip(self.pictures, self.copies[index.row()],
-                                      f"Copy for {r.name}\n{self.files[index.row()]}{rename}")
             if index.row() < len(self.files):
-                return f"Copy for {r.name}\n{self.files[index.row()]}{rename}"
+                text = f"Copy for {r.name}\n{self.files[index.row()]}{rename}"
+                if index.row() < len(self.copies):      # with its picture, once that is made
+                    tip = thumbs.tooltip(self.pictures, self.copies[index.row()], text)
+                    return tip if tip != text else plain_tip(text)
+                return plain_tip(text)
             return rename.strip() or None
         return None
 
@@ -455,6 +456,7 @@ class MarkPage(QWidget):
                       (label("This folder holds the secret key that names whose copy leaked. Never share it, and "
                              "never send it with the copies.", "hint", wrap=True), 1))
         self.keys_msg = InlineMessage()
+        self.keys_msg.close_btn.clicked.connect(self._refit_sheet)
         self.more_form = form([
             ("Key folder", self.keys), ("", self.keys_msg), ("", private),
             ("Encoder", self.encoder),
@@ -487,6 +489,7 @@ class MarkPage(QWidget):
         self.pre_filter.editingFinished.connect(self._pre_filter_changed)
         self.pre_filter_msg = InlineMessage()       # on the page; `filter_msg` says it beside the field
         self.filter_msg = InlineMessage()
+        self.filter_msg.close_btn.clicked.connect(self._refit_sheet)
         self._sheet: Sheet | None = None            # More settings or Advanced, while one is open
         self.adv_btn = button("Advanced…", "link", None, self._show_advanced)
         self.adv_btn.setToolTip("The numbers behind the choice, and a filter to run on the film first")
@@ -539,6 +542,8 @@ class MarkPage(QWidget):
         self.add_input.addAction(theme.icon("user-add", C["dim"]), QLineEdit.ActionPosition.LeadingPosition)
         self.add_input.setMinimumWidth(120)
         self.add_input.returnPressed.connect(self.add_from_input)
+        self._name_waiting = False
+        self.add_input.textChanged.connect(self._name_typed)
         paste = shortcut(QKeySequence.StandardKey.Paste)
 
         def tool(text, icon_name, tip, slot, kind="bar"):
@@ -929,7 +934,8 @@ class MarkPage(QWidget):
 
     def _open(self, sheet: Sheet) -> Sheet:
         self._sheet = sheet
-        sheet.destroyed.connect(lambda: setattr(self, "_sheet", None))
+        # A sheet is deleted a moment after it closes: by then another may be the open one.
+        sheet.destroyed.connect(lambda: self._sheet is sheet and setattr(self, "_sheet", None))
         return sheet
 
     def _say_in_sheet(self, msg: InlineMessage, why: str | None) -> None:
@@ -938,8 +944,14 @@ class MarkPage(QWidget):
             msg.show_message(why)
         else:
             msg.clear()
+        self._refit_sheet()
+
+    def _refit_sheet(self) -> None:
+        """The open sheet takes the height its form asks for: now, and again once the form's layout
+        has heard of a message that came or went (it hears of one that went a moment later)."""
         if self._sheet is not None:
             self._sheet.refit()
+            QTimer.singleShot(0, lambda: self._sheet is not None and self._sheet.refit())
 
     def _pre_filter_problem(self) -> str | None:
         """A Pre-filter naming filters the bundled ffmpeg lacks, said when it is entered."""
@@ -1015,12 +1027,24 @@ class MarkPage(QWidget):
         if isinstance(w, QAbstractSpinBox):
             w.interpretText()
 
+    def _name_typed(self, text: str) -> None:
+        """A name in the box is someone to make a copy for: the bar and its buttons say so."""
+        waiting = bool(text.strip())
+        if waiting != self._name_waiting:
+            self._name_waiting = waiting
+            self._refresh_bar(self.driver.run)
+
     def _take_name(self) -> bool:
         """A name typed and not yet added is one of the job's: add it. False if the list would not
-        take it (the message says why): the job waits, so nobody is left out unseen."""
-        if self.add_input.text().strip():
-            self.add_from_input()
-        return not self.add_input.text().strip()
+        take it (the message says so, and why): the job waits, so nobody is left out unseen."""
+        if not self.add_input.text().strip():
+            return True
+        self.add_from_input()
+        if not self.add_input.text().strip():
+            return True
+        why = "" if self.rows_msg.isHidden() else self.rows_msg.text.text()
+        self._set_rows(self.rows, f"The name still in the box was not added. {why}".strip())
+        return False
 
     def _job_ready(self) -> MarkJob | None:
         """The job this page holds, if it can be made now; else None, with why under the recipients."""
@@ -1131,8 +1155,14 @@ class MarkPage(QWidget):
         if self.driver.busy or not self.queue:
             return False
         self._take_typing()
-        if self.driver.run.phase is Phase.IDLE and not self._take_name():
-            return False
+        typed = self.add_input.text().strip()
+        if typed and page_too is not False:
+            if self.driver.run.phase is Phase.IDLE and self.facts is not None:
+                self._take_name()   # one the list will not take holds the page's own job, not the queue
+            else:                   # the page holds no job this name could be part of: say so, drop nothing
+                self._set_rows(self.rows, f"“{typed}” is still in the box and in none of the queued jobs. Clear "
+                                          "the box, or put the name in a job of its own, then render the queue.")
+                return False
         page = self._page_job()
         if page is not None and page not in self.queue and page_too is None:
             Sheet(self, "The job on this page is not in the queue",
@@ -1406,7 +1436,8 @@ class MarkPage(QWidget):
     def _refresh_bar(self, run: Run) -> None:
         busy = run.busy
         queued, making = len(self.queue), self._queue_run
-        some = bool(self.facts and self.rows)       # a film and someone to get a copy: something to make
+        typed = bool(self.add_input.text().strip())     # a name not yet added: Render adds it
+        some = bool(self.facts and (self.rows or typed))    # a film and someone to get a copy: something to make
         self.render_btn.setEnabled(not busy and (some or bool(queued)))
         n = len(self.rows)
         self.render_btn.setText(f"Render Queue ({queued})" if queued else
@@ -1451,6 +1482,8 @@ class MarkPage(QWidget):
                  else ""))
         elif self.facts and n:
             self.bar.show_progress(0, f"Ready to make {n} {'copy' if n == 1 else 'copies'}", "", "", self._preflight())
+        elif self.facts and typed:
+            self.bar.show_progress(0, "Press Enter to add the name (Render adds it too)")
         elif self.facts:        # the one next thing to do, and where it is
             self.bar.show_progress(0, "Next: add who gets a copy (2, on the left)")
         else:

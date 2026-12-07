@@ -1,6 +1,7 @@
 """Building blocks shared by the pages: panels, sections, messages, drop zones, path fields, bars."""
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from typing import Callable
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent, QPainter, QPen,
                            QValidator)
+from PySide6.QtGui import Qt as GuiQt      # QtGui's part of the Qt namespace: mightBeRichText
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
                                QSlider, QToolButton, QVBoxLayout, QWidget)
@@ -234,6 +236,12 @@ class ElidedLabel(QLabel):
         super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, w))
 
 
+def plain_tip(text: str) -> str:
+    """A tooltip that shows `text` as it is written: Qt takes one that looks like markup for markup,
+    and a name is whatever was typed."""
+    return f"<qt>{html.escape(text).replace(chr(10), '<br>')}</qt>" if GuiQt.mightBeRichText(text) else text
+
+
 class HugLabel(QLabel):
     """One line of plain text that is as wide as its words when there is room, and shortens at its
     end when there is not: it never makes its window wider. The whole of it is in the tooltip."""
@@ -248,7 +256,7 @@ class HugLabel(QLabel):
 
     def setText(self, text: str) -> None:
         self._full = text
-        self.setToolTip(text)
+        self.setToolTip(plain_tip(text))
         self.updateGeometry()
         self._elide()
 
@@ -257,7 +265,9 @@ class HugLabel(QLabel):
         return self._full
 
     def sizeHint(self) -> QSize:
-        return QSize(self.fontMetrics().horizontalAdvance(self._full) + 2, super().sizeHint().height())
+        m = self.contentsMargins()
+        return QSize(self.fontMetrics().horizontalAdvance(self._full) + m.left() + m.right() + 2,
+                     super().sizeHint().height())
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, super().minimumSizeHint().height())
@@ -267,7 +277,8 @@ class HugLabel(QLabel):
         self._elide()
 
     def _elide(self) -> None:
-        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(1, self.width())))
+        room = max(1, self.contentsRect().width())
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, room))
 
 
 class FactsGrid(QWidget):

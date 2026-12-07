@@ -398,7 +398,9 @@ def test_a_long_name_in_the_previews_title_widens_nothing(window, fake_source):
     before = w.minimumSizeHint().width()
     m.add_names(["<b>Name</b> " + "Long " * 60])
     assert w.minimumSizeHint().width() == before
-    assert m.viewer.who.textFormat() == Qt.TextFormat.PlainText and "<b>Name</b>" in m.viewer.who.toolTip()
+    assert m.viewer.who.textFormat() == Qt.TextFormat.PlainText and "<b>Name</b>" in m.viewer.who.text()
+    for tip in (m.viewer.who.toolTip(), m.model.data(m.model.index(0, 1), Qt.ItemDataRole.ToolTipRole)):
+        assert "&lt;b&gt;Name&lt;/b&gt;" in tip and "<b>" not in tip, "a tooltip shows the name as written, too"
 
 
 def test_every_cell_of_a_row_names_its_copys_file(window, fake_source):
@@ -427,3 +429,44 @@ def test_the_settings_say_they_are_ready_as_they_come(window):
     assert m.settings_hint.isVisible() and "ready" in m.settings_hint.text().lower()
     assert m.inspector.header.isAncestorOf(m.settings_hint), "in the panel's header: no height taken from the settings"
     assert m.inspector.minimumSizeHint().width() <= 320, "and no width asked for"
+
+
+# ---- found in the last review of 0.11.0 ----
+
+def test_the_first_name_typed_and_not_added_can_be_rendered(window, fake_source, fake_render, qtbot):
+    """Render took a name still in the box, but with no one in the list yet it could not be pressed."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    assert not m.render_btn.isEnabled()
+    m.add_input.setText("Name One")
+    assert m.render_btn.isEnabled() and m.queue_btn.isEnabled()
+    assert "Enter" in m.bar.stage.text(), "and the bar says what to do with it"
+    m.add_input.setText("   ")
+    assert not m.render_btn.isEnabled() and "who gets a copy" in m.bar.stage.text()
+    m.add_input.setText("Name One")
+    assert m.add_to_queue() and m.queue[0].names == ("Name One",)
+
+
+def test_a_name_the_list_would_not_take_is_said_to_be_why(window, fake_source, fake_render, qtbot):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    m.add_input.setText("name one")
+    assert not m.add_to_queue()
+    assert m.rows_msg.text.text().startswith("The name still in the box was not added")
+
+
+def test_a_message_closed_in_a_sheet_gives_its_room_back(window, fake_source):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    QTest.qWait(20)
+    plain = sheet.card.height()
+    m.keys.set_path(m.copies.path() / "keys", emit=True)
+    QTest.qWait(20)
+    assert m.keys_msg.isVisible() and sheet.card.height() > plain
+    m.keys_msg.close_btn.click()
+    QTest.qWait(20)
+    assert sheet.card.height() == plain
+
