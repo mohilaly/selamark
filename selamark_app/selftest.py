@@ -160,8 +160,9 @@ def _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, 
                     ("other-key", "update: an installer another key signed is never downloaded", update.Problem.NOT_SIGNED),
                     ("changed", "update: a download that is not the signed file is deleted", update.Problem.DAMAGED)):
                 folder = Path(tmp) / path
+                folder.mkdir()
                 try:
-                    got = update.download_installer(update.fetch_latest(f"{base}/{path}", timeout=10), folder)
+                    got, _ = update.download_installer(update.fetch_latest(f"{base}/{path}", timeout=10), folder)
                     ok, detail = want is None and got.read_bytes() == installer, f"kept {got.name}"
                 except update.UpdateError as e:
                     left = [p.name for p in folder.iterdir()] if folder.exists() else []

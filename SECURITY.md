@@ -26,6 +26,13 @@ Then SELAMARK closes and the update is put in place. On Windows the installer ru
 
 Releases before 0.12.0 carry no signature, and versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once.
 
+The release key signs a release only as the release workflow built it, at the commit the person signing names (`tools/sign_release.py release`): a file swapped on the draft afterwards, together with its line in `SHA256SUMS.txt`, is not signed.
+
+What Update Now does not protect against:
+
+- **Someone who can already change your files.** A program running as you can change SELAMARK itself, so it can change its update too. Update Now still downloads into a new folder only you can write to, writes the installer only as a new file, and on Windows keeps it locked from its last check until Setup has started from it; but that does not stop such a program.
+- **A release held back.** SELAMARK installs only releases newer than itself that the release key signed, so nobody can make it install an older or unsigned version. But it learns of new releases from GitHub over HTTPS, and someone who controlled the repository (or GitHub) could keep a newer release from being offered.
+
 ## The installers
 
 Download installers only from this repository's Releases page. Each release lists the SHA-256 of its installers in `SHA256SUMS.txt`. Check a download before you run it:

@@ -52,7 +52,7 @@ class MainWindow(QMainWindow):
         self._check_manual = False                  # the running check was asked for: show its answer
         self._check_busy: Sheet | None = None
         self._downloader: update.Downloader | None = None
-        self._install: tuple[update.Release, Path] | None = None    # handed over as the window closes
+        self._install: tuple[update.Release, update.Ready] | None = None    # handed over as the window closes
         self.setWindowTitle(app_title())       # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1100, 700)
@@ -346,7 +346,7 @@ class MainWindow(QMainWindow):
                                   "Reading the release's signed list of files from GitHub.", [("Stop", d.stop.set)])
         d.progress.connect(lambda got, total: _alive(sheet) and sheet.set_text(
             f"{got / 1e6:.0f} of {total / 1e6:.0f} MB. It is checked against the release's signed list when it is in."))
-        d.done.connect(lambda ready: self._downloaded(rel, ready, sheet))
+        d.done.connect(lambda ready: self._downloaded(rel, ready, sheet, d.stop))
         d.failed.connect(lambda err: self._not_downloaded(rel, err, sheet))
         d.start()
         return sheet
@@ -358,12 +358,16 @@ class MainWindow(QMainWindow):
         if _alive(sheet):
             sheet.dismiss()
 
-    def _downloaded(self, rel: update.Release, ready: Path, sheet: Sheet) -> Sheet:
+    def _downloaded(self, rel: update.Release, ready: update.Ready, sheet: Sheet, stop) -> Sheet | None:
         self._download_ended(sheet)
+        if stop.is_set():                   # Stop pressed after it was ready, before this heard of it
+            update.discard(ready.attempt)
+            return None
         return self._plain_sheet(f"SELAMARK {rel.version} is ready to install",
                                  "It is signed with SELAMARK's release key. SELAMARK will close, install it and open "
                                  "again; this takes about a minute. Your jobs, keys and settings stay as they are.",
-                                 [("Not Now", None), ("Restart and Install", lambda: self.install_update(rel, ready))])
+                                 [("Not Now", lambda: update.discard(ready.attempt)),
+                                  ("Restart and Install", lambda: self.install_update(rel, ready))])
 
     def _not_downloaded(self, rel: update.Release, err: update.UpdateError, sheet: Sheet) -> Sheet | None:
         self._download_ended(sheet)
@@ -375,7 +379,7 @@ class MainWindow(QMainWindow):
         return self._plain_sheet("SELAMARK could not update", err.message,
                                  [("OK", None), ("Release Page", lambda: self._get(rel))])
 
-    def install_update(self, rel: update.Release, ready: Path) -> Sheet | None:
+    def install_update(self, rel: update.Release, ready: update.Ready) -> Sheet | None:
         """Close; as the window closes, the installer (or the macOS helper) is started, and it waits
         for SELAMARK to be gone."""
         if self.busy():
