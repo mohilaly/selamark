@@ -601,10 +601,12 @@ def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, refuse: tupl
         (bin_ / "mv").chmod(0o755)
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"}
     app = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({wait})"])
+    reaped = threading.Thread(target=app.wait)      # as the app's own parent does: an unreaped child stays a
+    reaped.start()                                  # zombie, which `kill -0` still finds
     t = time.monotonic()
     done = subprocess.run(["sh", str(helper), str(app.pid), str(staged), str(target), str(tmp_path / "result.txt"),
                            str(opener)], capture_output=True, text=True, timeout=60, env=env)
-    app.wait()
+    reaped.join()
     assert time.monotonic() - t >= wait * 0.8, "the helper waited for the app to quit"
     return done, target
 

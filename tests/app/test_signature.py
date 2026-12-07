@@ -76,7 +76,16 @@ def test_a_new_key_signs_and_verifies():
     assert signature.verify(pub, b"SHA256SUMS", signature.sign(secret, b"SHA256SUMS"))
 
 
-@pytest.mark.skipif(shutil.which("openssl") is None, reason="needs the openssl program")
+def openssl_3() -> bool:
+    """An openssl that signs a raw message with Ed25519 (`pkeyutl -rawin`): OpenSSL 3 or later. macOS's
+    own /usr/bin/openssl is LibreSSL, which cannot."""
+    if shutil.which("openssl") is None:
+        return False
+    said = subprocess.run(["openssl", "version"], capture_output=True, text=True).stdout.split()
+    return len(said) > 1 and said[0] == "OpenSSL" and said[1].split(".")[0].isdigit() and int(said[1].split(".")[0]) >= 3
+
+
+@pytest.mark.skipif(not openssl_3(), reason="needs OpenSSL 3 or later (pkeyutl -rawin)")
 def test_openssl_and_this_module_agree(tmp_path):
     """The same key through OpenSSL makes the same signature, and OpenSSL's own signature verifies here."""
     secret, public, message, sig = map(bytes.fromhex, VECTORS[2])
