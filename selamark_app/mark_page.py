@@ -15,7 +15,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QRectF, QSi
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox,
                                QDoubleSpinBox, QFileDialog, QFrame,
-                               QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu, QScrollArea, QSpinBox, QSplitter,
+                               QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu, QScrollArea, QSplitter,
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView, QVBoxLayout, QWidget)
 
 from sela_mark.embed import Settings
@@ -43,7 +43,7 @@ from .widgets import (REMOVE_KEY, ActionBar, AnchorGrid, DropZone, DurationBox, 
 
 # A section's form in the right panel: its margins, the gap between rows, the width of its labels.
 # The panel is 320 px at its narrowest: every row must fit in what the labels leave.
-FORM = dict(margins=(12, 8, 12, 10), gap=6, label_w=68)
+FORM = dict(margins=(12, 8, 12, 10), gap=5, label_w=68)   # gap 5: every row of the three sections fits 1440 by 900 with the Mac's fonts too
 LEFT_MIN_W = 300            # the left column: its two rows of buttons must fit
 VIDEO_FILTER = "Video files (*.mp4 *.mov *.mxf *.mkv *.avi *.m4v *.webm *.mpg *.ts);;All files (*)"
 STATUS_COLOR = {RowStatus.READY: C["dim"], RowStatus.QUEUED: C["faint"], RowStatus.ENCODING: C["accent"],
@@ -440,18 +440,18 @@ class MarkPage(QWidget):
         self.crf = QualityBox()
         self.crf.valueChanged.connect(self._output_changed)
         self.quality_note = ElidedLabel("", "hint")
-        self.parallel = eat_wheel(QSpinBox())
-        self.parallel.setRange(1, 16)
+        # How many copies are made at once decides how long the job takes: on the page, in sight.
+        self.parallel = SliderBox(1, 16, 1, " copies", box_w=84,
+                                  tip="How many copies are made at the same time, from one read of the film. More "
+                                      "is faster, until the computer has no more to give.")
         self.parallel.valueChanged.connect(self._output_changed)
-        self.parallel.setToolTip("How many copies are made at the same time, from one read of the film. More "
-                                 "is faster, until the computer has no more to give.")
         self.folder_msg = InlineMessage()
         self.more_btn = button("More settings…", "link", None, self._show_more)
-        self.more_btn.setToolTip("Where the secret key is kept, the encoder, and how many copies are made at once")
-        self.more_note = ElidedLabel("", "hint")        # what More settings holds now
-        out = form([("Job name", self.job_name), ("Save to", self.copies), self.folder_msg,
-                    ("Quality", self.crf), self.quality_note,
-                    ("", row(self.more_btn, (self.more_note, 1), spacing=8))], **FORM)
+        self.more_btn.setToolTip("Where the secret key is kept, and the encoder")
+        self.more_note = HugLabel("", "hint")           # what More settings holds now; both in the section's header
+        self.save_form = out = form([("Job name", self.job_name), ("Save to", self.copies), self.folder_msg,
+                                     ("Quality", self.crf), self.quality_note,
+                                     ("At once", self.parallel)], **FORM)
         private = row((label("PRIVATE", "private"), 0, Qt.AlignmentFlag.AlignTop),
                       (label("This folder holds the secret key that names whose copy leaked. Never share it, and "
                              "never send it with the copies.", "hint", wrap=True), 1))
@@ -461,9 +461,7 @@ class MarkPage(QWidget):
             ("Key folder", self.keys), ("", self.keys_msg), ("", private),
             ("Encoder", self.encoder),
             ("", label("What turns the film into each copy. The one picked for you is the fastest this computer "
-                       "has.", "hint", wrap=True)),
-            ("At once", self.parallel),
-            ("", label("How many copies are made at the same time.", "hint", wrap=True))], (0, 6, 0, 2))
+                       "has.", "hint", wrap=True))], (0, 6, 0, 2))
 
         # The hidden mark: one choice of three, said in plain words, and what was tested. The
         # numbers behind it are in Advanced.
@@ -517,7 +515,8 @@ class MarkPage(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.sections = [Section("Name on the picture", vis, extras=[self.visible, self.card_menu_btn]),
-                         Section("Save", out), Section("Hidden mark", mark)]
+                         Section("Save", out, extras=[self.more_note, self.more_btn]),
+                         Section("Hidden mark", mark)]
         for s in self.sections:
             lay.addWidget(s)
         lay.addStretch(1)
@@ -975,8 +974,7 @@ class MarkPage(QWidget):
     def _output_changed(self) -> None:
         """Encoder, quality or how many at once changed: say what the quality means here, and what
         More settings holds."""
-        n = self.parallel.value()
-        self.parallel.setSuffix(" copy" if n == 1 else " copies")
+        self.parallel.box.setSuffix(" copy" if self.parallel.value() == 1 else " copies")
         crf, enc = self.crf.value(), self.encoder.currentData() or "x264"
         each = f" · about {size_text(estimate_render(self.facts, 1, enc, crf).bytes)} a copy" if self.facts else ""
         self.quality_note.setText(quality_line(crf) + each)
@@ -988,8 +986,7 @@ class MarkPage(QWidget):
         """Beside More settings: what in it is not as it comes (as the preferences have it)."""
         p, enc = self.prefs, self.encoder.currentData() or "x264"
         own = ((["the key folder"] if self.keys.path() != p.keys_dir else [])
-               + ([ENCODER_NAME.get(enc, enc)] if enc != p.encoder else [])
-               + ([f"{self.parallel.value()} at once"] if self.parallel.value() != p.parallel else []))
+               + ([ENCODER_NAME.get(enc, enc)] if enc != p.encoder else []))
         self.more_note.setText(f"changed: {', '.join(own)}" if own else "")
 
     def _job_changed(self) -> None:

@@ -129,20 +129,21 @@ def test_the_hidden_mark_is_a_named_choice_that_says_what_was_tested(window, fak
 def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fake_source, qtbot):
     w, m = shown(window)
     assert m.load_source(fake_source())
-    hidden = (m.keys, m.encoder, m.parallel, m.alpha, m.seg, m.pre_filter)
+    hidden = (m.keys, m.encoder, m.alpha, m.seg, m.pre_filter)
     assert not any(x.isVisible() for x in hidden)
     assert m.card_x.isHidden() and m.card_y.isHidden()
     m.more_btn.click()
     sheet = w.findChild(Sheet)
-    assert sheet is not None and all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.keys, m.encoder, m.parallel))
+    assert sheet is not None and all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.keys, m.encoder))
     said = " ".join(lb.text() for lb in sheet.findChildren(QLabel))
     assert "PRIVATE" in said and "Never" in said, "the warning about the key is said in full"
-    m.parallel.setValue(4)
+    m.set_encoders(["x264", "nvenc"], "x264")
+    m.encoder.setCurrentIndex(m.encoder.findData("nvenc"))
     sheet.buttons["Done"].click()
     QTest.qWait(20)
-    assert not m.keys.isVisible() and "4 at once" in m.more_note.text(), "what is not as it comes is said"
+    assert not m.keys.isVisible() and "NVENC" in m.more_note.text().upper(), "what is not as it comes is said"
     m.add_names(["Name One"])
-    assert m.current_job().parallel == 4 and m.current_job().keys_dir == m.keys.path()
+    assert m.current_job().encoder == "nvenc" and m.current_job().keys_dir == m.keys.path()
     m.adv_btn.click()
     sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
     assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.alpha, m.seg, m.pre_filter))
@@ -256,12 +257,40 @@ def test_quality_is_a_named_level_on_a_slider_that_is_better_to_the_right(window
 def test_how_many_copies_are_made_at_once_says_so(window):
     """It was called "Parallel"."""
     w, m = shown(window)
-    labels = [lb.text() for lb in m.more_form.findChildren(QLabel)]
+    labels = [lb.text() for lb in m.save_form.findChildren(QLabel)]
     assert "At once" in labels and "Parallel" not in labels
     m.parallel.setValue(1)
-    assert m.parallel.text() == "1 copy"
+    assert m.parallel.box.text() == "1 copy"
     m.parallel.setValue(8)
-    assert m.parallel.text() == "8 copies"
+    assert m.parallel.box.text() == "8 copies"
+
+
+def test_how_many_copies_are_made_at_once_is_on_the_page(window, fake_source, qtbot):
+    """It was behind More settings: what decides how long a job takes was out of sight."""
+    w, m = shown(window, (1440, 900))
+    assert m.load_source(fake_source())
+    sec = m.sections[1]
+    assert sec.head.text() == "SAVE" and sec.isAncestorOf(m.parallel) and m.parallel.isVisible()
+    assert not m.more_form.isAncestorOf(m.parallel)
+    assert at(m, m.crf).y() < at(m, m.parallel).y(), "under Quality"
+    assert sec.isAncestorOf(m.more_btn) and at(m, m.more_btn).y() < at(m, m.job_name).y(), "More settings: in the header"
+    assert m.parallel.slider.toolTip() and m.parallel.box.toolTip()
+    assert (m.parallel.slider.minimum(), m.parallel.slider.maximum()) == (1, 16)
+    m.parallel.slider.setValue(3)                    # slid
+    assert m.parallel.box.text() == "3 copies"
+    m.parallel.box.setFocus()                       # or typed
+    m.parallel.box.selectAll()
+    QTest.keyClicks(m.parallel.box, "12")
+    QTest.keyClick(m.parallel.box, Qt.Key.Key_Return)
+    assert m.parallel.slider.value() == 12
+    m.add_names(["Name One"])
+    assert m.current_job().parallel == 12
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    assert "At once" not in [lb.text() for lb in sheet.findChildren(QLabel)], "said once, on the page"
+    assert not sheet.isAncestorOf(m.parallel)
+    sheet.buttons["Done"].click()
+    assert "at once" not in m.more_btn.toolTip()
 
 
 def test_the_recipients_bar_says_what_can_be_done(window, fake_source, qtbot):
@@ -391,8 +420,9 @@ def test_more_settings_says_only_what_is_not_as_it_comes(window, fake_source):
     m.set_encoders(["x264", "nvenc"], "nvenc")      # found on this computer after the page opened
     assert "NVENC" in m.more_note.text().upper()
     m.set_encoders(["x264", "nvenc"], "x264")
+    assert m.more_note.text() == ""
     m.parallel.setValue(2)
-    assert m.more_note.text() == "changed: 2 at once"
+    assert m.more_note.text() == "", "how many at once is on the page: its own row says it"
 
 
 def test_a_long_name_in_the_previews_title_widens_nothing(window, fake_source):
