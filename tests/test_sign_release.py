@@ -175,6 +175,9 @@ class FakeGitHub:
         self.tag_commit = COMMIT
         self.compare = "ahead"
         self.runs = [RUN]
+        self.jobs = [dict(name="Windows Setup.exe", conclusion="success", runner_group_id=0,
+                          runner_group_name="GitHub Actions"),
+                     dict(name="Draft release", conclusion="skipped", runner_group_id=None, runner_group_name=None)]
         self.uploaded: list[bytes] = []
         self.downloads: list[tuple] = []
 
@@ -187,6 +190,8 @@ class FakeGitHub:
                 return json.dumps(dict(sha=self.tag_commit))
             if path == f"repos/{sign_release.REPO}/compare/{self.tag_commit}...main":
                 return json.dumps(dict(status=self.compare))
+            if path.startswith(f"repos/{sign_release.REPO}/actions/runs/{RUN['id']}/jobs"):
+                return json.dumps(dict(total_count=len(self.jobs), jobs=self.jobs))
             if path.startswith(f"repos/{sign_release.REPO}/actions/workflows/release.yml/runs"):
                 assert f"head_sha={self.tag_commit}" in path and "event=push" in path
                 return json.dumps(dict(workflow_runs=self.runs))
@@ -211,7 +216,7 @@ def github(monkeypatch, tmp_path, app_key):
 
 
 def test_a_release_is_signed_as_its_run_built_it(github, capsys):
-    assert sign_release.main(["release", TAG, "--commit", COMMIT[:12]]) == 0
+    assert sign_release.main(["release", TAG, "--commit", COMMIT.upper()]) == 0
     assert len(github.uploaded) == 1
     assert update.signed_sums(github.sums, github.uploaded[0])[WIN] == sha(b"windows setup")
     run_id, name = github.downloads[0][2], github.downloads[0][github.downloads[0].index("--name") + 1]
@@ -234,7 +239,13 @@ def swap_on_draft(g: FakeGitHub):
 @pytest.mark.parametrize("change, args, words", [
     (swap_on_draft, [], "GitHub's SHA-256"),
     (lambda g: setattr(g, "tag_commit", "3c" * 20), [], "not the commit you named"),
-    (lambda g: None, ["--commit", "abc"], "at least 7"),
+    (lambda g: None, ["--commit", "abc"], "all 40"),
+    (lambda g: None, ["--commit", COMMIT[:39]], "all 40"),
+    (lambda g: None, ["--commit", COMMIT[:12]], "all 40"),
+    (lambda g: g.jobs.append(dict(name="Windows Setup.exe", conclusion="success", runner_group_id=3,
+                                  runner_group_name="Default")), [], "not on GitHub's own runners"),
+    (lambda g: g.jobs.append(dict(name="Checksums", conclusion="success", runner_group_id=0,
+                                  runner_group_name="Default")), [], "not on GitHub's own runners"),
     (lambda g: setattr(g, "compare", "diverged"), [], "not in main"),
     (lambda g: setattr(g, "runs", []), [], "no successful release run"),
     (lambda g: (g.built / MAC).write_bytes(b"changed after the sums"), [], "not the SHA-256"),

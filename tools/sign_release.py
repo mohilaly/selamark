@@ -12,9 +12,10 @@ tool reads it from SELAMARK_SIGNING_KEY (64 hex digits) for one command.
 
 `release` signs only what the release workflow built, never what the draft says about itself
 (someone holding the repository could swap a draft's installer and its SHA256SUMS.txt together):
-- the tag must be at the commit the signer names with --commit (the one reviewed and merged), and
-  that commit must be in main;
-- the release run of that tag at that commit must have succeeded; its artifact
+- the tag must be at the commit the signer names with --commit (the one reviewed and merged, all
+  40 hex digits, as recorded at the review), and that commit must be in main;
+- the release run of that tag at that commit must have succeeded, every job of it on GitHub's own
+  runners (a release build restores no cache: .github/workflows/release.yml); its artifact
   selamark-<version>-release (the installers, the ffmpeg sources and SHA256SUMS.txt, as the checksums
   job made them) is downloaded, and every file in it must have the SHA-256 its SHA256SUMS.txt gives;
 - the release must still be a draft, with exactly those files: GitHub's own SHA-256 of each file on
@@ -141,6 +142,14 @@ def release_run(tag: str, commit: str) -> dict:
     return pick_run(runs.get("workflow_runs") or [], tag, commit)
 
 
+def off_github_runners(run_id: int) -> list[str]:
+    """The jobs of the run that ran anywhere but on GitHub's own runners (a self-hosted runner is
+    the repository's to choose, so it could build anything)."""
+    jobs = json.loads(gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs") or []
+    return [j.get("name", "?") for j in jobs if j.get("conclusion") != "skipped"
+            and (j.get("runner_group_id") != 0 or j.get("runner_group_name") != "GitHub Actions")]
+
+
 def gh(*args: str) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
@@ -160,14 +169,18 @@ def release(tag: str, named: str) -> int:
     rel = draft(tag)
     version = tag.removeprefix("v")
     named = named.strip().lower()
-    if len(named) < 7 or any(c not in "0123456789abcdef" for c in named):
-        return fail("--commit must name the reviewed commit: at least 7 hex digits of its SHA")
+    if len(named) != 40 or any(c not in "0123456789abcdef" for c in named):
+        return fail("--commit must name the reviewed commit by all 40 hex digits of its SHA "
+                    "(a short one could be matched by another commit)")
     commit = tag_commit(tag)
-    if not commit.startswith(named):
+    if commit != named:
         return fail(f"{tag} is at {commit}, not the commit you named ({named}); nothing was signed")
     if not in_main(commit):
         return fail(f"{tag}'s commit {commit} is not in main; nothing was signed")
     run = release_run(tag, commit)
+    if elsewhere := off_github_runners(run["id"]):
+        return fail(f"run {run['id']} ran jobs not on GitHub's own runners ({', '.join(elsewhere)}); "
+                    "nothing was signed")
     with tempfile.TemporaryDirectory() as tmp:
         built = Path(tmp) / "built"
         gh("run", "download", str(run["id"]), "--repo", REPO, "--name", f"selamark-{version}-release",
