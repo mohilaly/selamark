@@ -140,7 +140,7 @@ def test_a_source_says_opening_until_its_first_frame_and_a_failed_frame_says_why
     w = window()
     m = w.mark
     v = m.viewer
-    assert v.view.empty_text == "No source loaded"
+    assert v.view.empty_text == "No film yet"
     assert m.load_source(media["clip"])
     assert v.view.frame is None and v.view.empty_text == "Opening…"
     gate.set()
@@ -149,7 +149,7 @@ def test_a_source_says_opening_until_its_first_frame_and_a_failed_frame_says_why
     m.pre_filter.setText("nosuchfilter=1")
     assert m.load_source(media["clip"])
     qtbot.waitUntil(lambda: v.view.notice.startswith("Can't show"), timeout=20_000)
-    assert v.view.frame is None and v.view.empty_text not in ("Opening…", "No source loaded"), v.view.empty_text
+    assert v.view.frame is None and v.view.empty_text not in ("Opening…", "No film yet"), v.view.empty_text
     assert notice_drawn(v.view), "the reason shows before any frame has come"
 
 

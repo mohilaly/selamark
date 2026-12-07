@@ -1,6 +1,7 @@
 """Building blocks shared by the pages: panels, sections, messages, drop zones, path fields, bars."""
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import sys
@@ -10,7 +11,8 @@ from typing import Callable
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent, QPainter, QPen,
                            QValidator)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtGui import Qt as GuiQt      # QtGui's part of the Qt namespace: mightBeRichText
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
                                QSlider, QToolButton, QVBoxLayout, QWidget)
 
@@ -106,7 +108,7 @@ def reveal(path: Path) -> None:
 class Panel(QFrame):
     """A titled panel: uppercase header with optional tools on the right, then the body."""
 
-    def __init__(self, title: str, body: QWidget | None = None, tools: list[QWidget] = ()):
+    def __init__(self, title: str, body: QWidget | None = None, tools: list[QWidget] = (), step: int | None = None):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -116,6 +118,12 @@ class Panel(QFrame):
         h = QHBoxLayout(head)
         h.setContentsMargins(10, 0, 6, 0)
         h.setSpacing(4)
+        if step is not None:        # where this panel comes in the order of work
+            self.step = label(str(step), name="PanelStep")
+            self.step.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.step.setFixedSize(16, 16)
+            h.addWidget(self.step)
+            h.addSpacing(3)
         self.title = label(title.upper(), name="PanelTitle")
         self.count = label("", name="PanelCount")
         h.addWidget(self.title)
@@ -134,9 +142,10 @@ class Panel(QFrame):
 
 
 class Section(QWidget):
-    """A collapsible inspector section."""
+    """A collapsible inspector section. `extras` sit at the right of its header: a switch for the
+    whole section, a menu."""
 
-    def __init__(self, title: str, body: QWidget, expanded: bool = True):
+    def __init__(self, title: str, body: QWidget, expanded: bool = True, extras: list[QWidget] = ()):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -152,7 +161,15 @@ class Section(QWidget):
         self.head.setCursor(Qt.CursorShape.PointingHandCursor)
         body.setObjectName("SectionBody")
         self.body = body
-        lay.addWidget(self.head)
+        bar = QFrame()
+        bar.setObjectName("SectionBar")
+        b = QHBoxLayout(bar)
+        b.setContentsMargins(0, 0, 8 if extras else 0, 0)
+        b.setSpacing(6)
+        b.addWidget(self.head, 1)
+        for x in extras:
+            b.addWidget(x)
+        lay.addWidget(bar)
         lay.addWidget(body)
         self.head.toggled.connect(self._toggle)
         self._toggle(expanded)
@@ -162,13 +179,14 @@ class Section(QWidget):
         self.body.setVisible(on)
 
 
-def form(rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), label_w: int = 92) -> QWidget:
+def form(rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), label_w: int = 92,
+         gap: int = 7) -> QWidget:
     """Label-left form rows, the way inspectors in NLEs line up."""
     w = QWidget()
     g = QGridLayout(w)
     g.setContentsMargins(*margins)
     g.setHorizontalSpacing(10)
-    g.setVerticalSpacing(7)
+    g.setVerticalSpacing(gap)
     g.setColumnMinimumWidth(0, label_w)
     g.setColumnStretch(1, 1)
     w.row_labels = {}           # each labelled row's field -> its label (show_row hides the two together)
@@ -177,12 +195,13 @@ def form(rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), la
             g.addWidget(row, i, 0, 1, 2)
         else:
             k, v = row
-            lb = label(k, "key")
-            lb.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            lb.setFixedHeight(24)
-            g.addWidget(lb, i, 0, Qt.AlignmentFlag.AlignTop)
             g.addWidget(v, i, 1)
-            w.row_labels[v] = lb
+            if k:                   # ("", widget): under the fields, with no label of its own
+                lb = label(k, "key")
+                lb.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                lb.setFixedHeight(24)
+                g.addWidget(lb, i, 0, Qt.AlignmentFlag.AlignTop)
+                w.row_labels[v] = lb
     return w
 
 
@@ -215,6 +234,51 @@ class ElidedLabel(QLabel):
     def _elide(self) -> None:
         w = max(20, self.width())
         super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, w))
+
+
+def plain_tip(text: str) -> str:
+    """A tooltip that shows `text` as it is written: Qt takes one that looks like markup for markup,
+    and a name is whatever was typed."""
+    return f"<qt>{html.escape(text).replace(chr(10), '<br>')}</qt>" if GuiQt.mightBeRichText(text) else text
+
+
+class HugLabel(QLabel):
+    """One line of plain text that is as wide as its words when there is room, and shortens at its
+    end when there is not: it never makes its window wider. The whole of it is in the tooltip."""
+
+    def __init__(self, text: str = "", role: str = "value"):
+        super().__init__()
+        self.setProperty("role", role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._full = ""
+        self.setText(text)
+
+    def setText(self, text: str) -> None:
+        self._full = text
+        self.setToolTip(plain_tip(text))
+        self.updateGeometry()
+        self._elide()
+
+    def text(self) -> str:
+        """All of it, whatever part of it there is room to show."""
+        return self._full
+
+    def sizeHint(self) -> QSize:
+        m = self.contentsMargins()
+        return QSize(self.fontMetrics().horizontalAdvance(self._full) + m.left() + m.right() + 2,
+                     super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._elide()
+
+    def _elide(self) -> None:
+        room = max(1, self.contentsRect().width())
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, room))
 
 
 class FactsGrid(QWidget):
@@ -536,7 +600,10 @@ class Sheet(QWidget):
     is a busy notice that the caller closes."""
 
     def __init__(self, host: QWidget, title: str, text: str = "",
-                 buttons: list[tuple[str, Callable | None] | tuple[str, Callable | None, str]] = ()):
+                 buttons: list[tuple[str, Callable | None] | tuple[str, Callable | None, str]] = (),
+                 body: QWidget | None = None):
+        """`body`: a form shown under the text. It is the caller's: when the sheet closes it goes
+        back, hidden, to the parent it had."""
         win = host.window()
         super().__init__(win)
         self.setObjectName("Sheet")
@@ -555,6 +622,10 @@ class Sheet(QWidget):
         self.text.setVisible(bool(text))
         lay.addWidget(self.title)
         lay.addWidget(self.text)
+        self.body, self._body_home = body, body.parentWidget() if body is not None else None
+        if body is not None:
+            lay.addWidget(body)
+            body.show()
         self.buttons: dict[str, QPushButton] = {}
         self._order: list[QPushButton] = []
         if buttons:
@@ -595,7 +666,8 @@ class Sheet(QWidget):
     def _fit(self) -> None:
         """Centred, the card gets its size hint, which knows nothing of wrapped lines: give it the
         height its text needs at its width."""
-        self.card.setFixedHeight(self.card.heightForWidth(self.card.width()))
+        h = self.card.heightForWidth(self.card.width())
+        self.card.setFixedHeight(h if h > 0 else self.card.sizeHint().height())
 
     def _pressed(self, slot: Callable | None) -> None:
         self.dismiss()
@@ -607,7 +679,28 @@ class Sheet(QWidget):
         self.window().removeEventFilter(self)
         for w in self._covered:
             w.setEnabled(True)
+        self._covered = []
+        self._give_back()
         self.close()
+
+    def refit(self) -> None:
+        """The body changed its height (a message came or went)."""
+        self._fit()
+
+    def _give_back(self) -> None:
+        """The form is its owner's again, out of sight, with a number still being typed in it taken."""
+        if self.body is not None:
+            w = self.focusWidget()
+            if isinstance(w, QAbstractSpinBox) and self.body.isAncestorOf(w):
+                w.interpretText()
+            self.body.hide()
+            self.body.setParent(self._body_home)
+            self.body = None
+
+    def closeEvent(self, e) -> None:
+        if self.body is not None or self._covered:      # closed some other way than by one of its buttons
+            self.dismiss()
+        super().closeEvent(e)
 
     def eventFilter(self, obj, ev) -> bool:
         if obj is self.window() and ev.type() == QEvent.Type.Resize:
@@ -706,8 +799,7 @@ class QualityBox(QWidget):
         self.slider.setMinimumWidth(60)
         self.slider.setToolTip("Left: smaller files. Right: a better picture and bigger files.")
         self.name = label("", "value")
-        self.name.setFixedWidth(92)
-        self.name.setToolTip("The level, and the encoder's own number for it (CRF: lower is better)")
+        self.name.setFixedWidth(64)
         lay.addWidget(self.slider, 1)
         lay.addWidget(self.name)
         self._crf = lo - 1
@@ -726,7 +818,8 @@ class QualityBox(QWidget):
         self.slider.blockSignals(True)
         self.slider.setValue(lo + hi - crf)         # the slider runs the other way: right is better
         self.slider.blockSignals(False)
-        self.name.setText(f"{quality_name(crf)} · {crf}")
+        self.name.setText(quality_name(crf))
+        self.name.setToolTip(f"{quality_name(crf)}: the encoder's own number for it is CRF {crf} (lower is better)")
         self.valueChanged.emit(crf)
 
 
@@ -761,12 +854,51 @@ class Segmented(QWidget):
         return self.group.checkedId()
 
     def currentText(self) -> str:
-        return self.buttons[self.currentIndex()].text()
+        return self.buttons[self.currentIndex()].text() if self.currentIndex() >= 0 else ""
 
     def setCurrentIndex(self, i: int) -> None:
-        if i != self.currentIndex():
+        """Light choice `i`; -1 lights none (the value is none of the choices)."""
+        if i == self.currentIndex():
+            return
+        if i < 0:
+            self.group.setExclusive(False)
+            for b in self.buttons:
+                b.setChecked(False)
+            self.group.setExclusive(True)
+        else:
             self.buttons[i].setChecked(True)
-            self.currentIndexChanged.emit(i)
+        self.currentIndexChanged.emit(i)
+
+
+class Switch(QAbstractButton):
+    """On or off, as a switch: for turning a whole section on, where a tick box reads as one more
+    of its settings."""
+
+    def __init__(self, tip: str = ""):
+        super().__init__()
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setFixedSize(34, 18)
+
+    def sizeHint(self) -> QSize:
+        return QSize(34, 18)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on, live = self.isChecked(), self.isEnabled()
+        track = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.setPen(QPen(QColor(C["accent_hi"]), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(C["header"] if not live else C["accent"] if on else C["edge_hi"]))
+        p.drawRoundedRect(track, track.height() / 2, track.height() / 2)
+        d = track.height() - 4
+        x = track.right() - d - 2 if on else track.left() + 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(C["disabled"] if not live else C["on_accent"] if on else C["text"]))
+        p.drawEllipse(QRectF(x, track.top() + 2, d, d))
 
 
 class AnchorGrid(QWidget):

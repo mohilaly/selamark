@@ -1,13 +1,15 @@
-"""The Mark page as it is laid out: the Inspector down the whole height, the recipient's name
-among the card's own lines, controls that are slid and clicked rather than typed, the recipients'
-bar, and the output's quality in words."""
+"""The Mark page as it is laid out, in the order of work: the film and the people who get a copy on
+the left, the preview between, the copy's settings down the right with nothing to scroll for, and
+controls that are slid and clicked rather than typed."""
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QComboBox, QPushButton
+from PySide6.QtWidgets import QComboBox, QLabel, QPushButton
 
 from selamark_app import model
-from selamark_app.model import CARD_PLACES, CardLook, parse_seconds, quality_name, seconds_text
+from selamark_app.model import (CARD_PLACES, MARK_STRENGTHS, CardLook, parse_seconds, quality_name,
+                                seconds_text)
 from selamark_app.viewer import SAMPLE_NAME
+from selamark_app.widgets import Sheet
 
 
 def shown(window, size=(1600, 1000)):
@@ -18,51 +20,149 @@ def shown(window, size=(1600, 1000)):
     return w, w.mark
 
 
-def test_the_inspector_runs_the_whole_height_of_the_page(window):
-    """It stopped where the recipients began, so its settings had half the window and had to be
-    scrolled; the list of names ran under it, empty."""
-    w, m = shown(window)
-    top = m.inspector.mapTo(m, QPoint(0, 0))
-    assert top.y() == 0 and m.inspector.height() == m.main.height(), "from the top of the page to the render bar"
-    names = m.recipients_panel.mapTo(m, QPoint(0, 0))
-    assert names.x() + m.recipients_panel.width() <= top.x(), "the recipients end where the Inspector starts"
-    assert m.viewer.mapTo(m, QPoint(0, 0)).x() + m.viewer.width() <= top.x()
+def at(m, w):
+    return w.mapTo(m, QPoint(0, 0))
+
+
+def test_the_page_reads_in_the_order_of_work(window):
+    """Names were typed under the preview and everything else about the job at the right: the eye
+    went left, down, right and down again. The film and the people who get a copy are now one
+    column on the left, the preview has the whole height, and the panels are numbered."""
+    w, m = shown(window, (1440, 900))
+    film, names, view, insp = (at(m, x) for x in (m.source_panel, m.recipients_panel, m.viewer, m.inspector))
+    assert film.x() == names.x() == 0 and names.y() >= film.y() + m.source_panel.height(), "names under the film"
+    assert view.x() >= m.source_panel.width() and view.y() == 0 and m.viewer.height() == m.main.height()
+    assert insp.x() >= view.x() + m.viewer.width() and insp.y() == 0 and m.inspector.height() == m.main.height()
+    assert [p.step.text() for p in (m.source_panel, m.recipients_panel, m.inspector)] == ["1", "2", "3"]
+    assert m.recipients_panel.title.text() == "WHO GETS A COPY"
+    assert m.table.isColumnHidden(2), "a narrow list: the file's name is in each row's tooltip"
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "no control is cut off"
-    assert m.inspector_body.minimumSizeHint().height() <= m.inspector.height(), "nothing to scroll for at this height"
 
 
-def test_panel_sizes_stored_for_the_old_row_of_three_are_not_given_to_the_new_panels(window, make_store):
+def test_everything_in_the_right_panel_is_in_sight_with_nothing_to_scroll(window, fake_source):
+    """With its three sections open the panel needed 965 px of the 738 a 1440 by 900 window gave."""
+    w, m = shown(window, (1440, 900))
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    for sec in m.sections:
+        assert sec.head.isChecked(), "every section is open as the page comes"
+    room = m.inspector_scroll.viewport().height()
+    assert m.inspector_body.sizeHint().height() <= room, "as it comes"
+    m.card_when.buttons[1].click()                  # a name that comes and goes has two more rows
+    m.fine_btn.click()                              # and so has an exact position
+    QTest.qWait(20)
+    assert m.card_x.isVisible() and m.card_fade.isVisible()
+    assert m.inspector_body.sizeHint().height() <= room, "with every row it can have"
+    assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "and none of them cut off"
+    assert not m.inspector_scroll.verticalScrollBar().isVisible()
+
+
+def test_panel_sizes_stored_for_an_older_layout_are_not_given_to_the_new_panels(window, make_store):
     store = make_store()
     w = window(store)
-    old = w.mark.split.saveState()
+    old = w.mark.main.saveState()
     w.close()
-    store.save_layout("mark/top", old)              # what 0.9.0 kept: a row of three
-    store.save_layout("mark/split", old)
+    for key in ("mark/top", "mark/split", "mark/top2", "mark/split2", "mark/main2"):    # what 0.9.0 and 0.10.0 kept
+        store.save_layout(key, old)
     again = window(store).mark
-    assert again.top.count() == 2 and again.main.count() == 2
-    again.main.setSizes([900, 400])
+    assert again.main.count() == 3 and again.left.count() == 2
+    again.main.setSizes([320, 700, 400])
     again.save_layout()
     third = window(store).mark
-    assert abs(third.main.sizes()[1] - again.main.sizes()[1]) <= 2, "the Inspector's width is remembered"
+    assert abs(third.main.sizes()[2] - again.main.sizes()[2]) <= 2, "the right panel's width is remembered"
 
 
-def test_the_recipients_name_is_among_the_cards_own_lines(window, fake_source, qtbot):
-    """The picture showed a name nobody had typed ("Recipient Name"), and whose card it was could
-    only be picked in the viewer's header. The name is now the first of the card's lines in the
-    Inspector, and says it is a sample until there are recipients."""
+def test_names_are_typed_in_one_place_and_the_preview_says_whose_copy_it_shows(window, fake_source, qtbot):
+    """A Name list sat above Header and Footer: it looked like the place to type a name, and only
+    picked one. Names are typed in the list on the left; clicking one shows that person's copy."""
     w, m = shown(window)
     assert m.load_source(fake_source())
-    assert m.card_name is m.viewer.recipient and m.inspector.isAncestorOf(m.card_name)
-    assert not m.viewer.findChildren(QComboBox), "and no longer in the viewer's header"
-    form = m.card_form.layout()
-    rows = {w_: form.getItemPosition(form.indexOf(w_))[0] for w_ in (m.card_name, m.header, m.footer)}
-    assert rows[m.card_name] < rows[m.header] < rows[m.footer]
-    assert SAMPLE_NAME in m.card_name.placeholderText() and "sample" in m.card_name.placeholderText()
-    assert m.card_name_hint.isVisible() and "sample" in m.card_name_hint.text().lower()
-    m.add_names(["Name One", "Name Two"])
-    assert not m.card_name_hint.isVisible() and m.card_name.isEnabled()
-    m.card_name.setCurrentText("Name Two")
-    assert m.viewer.card_spec.name == "Name Two", "picking a name here is picking whose card the viewer shows"
+    assert not [c for c in m.inspector.findChildren(QComboBox) if c is m.viewer.recipient]
+    assert SAMPLE_NAME in m.viewer.who.text() and "sample" in m.viewer.who.text()
+    m.add_input.setText("Name One")
+    m.add_btn.click()
+    m.add_names(["Name Two"])
+    assert m.viewer.who.text() == "Copy for Name One" and m.viewer.card_spec.name == "Name One"
+    m.table.selectRow(1)
+    assert m.viewer.who.text() == "Copy for Name Two" and m.viewer.card_spec.name == "Name Two"
+    said = " ".join(lb.text() for lb in m.card_form.findChildren(QLabel))
+    assert "every copy" in said, "Header and Footer are the job's, not one person's"
+
+
+def test_the_name_on_the_picture_is_switched_in_its_sections_header(window, fake_source, qtbot):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    sec = m.sections[0]
+    assert sec.head.text() == "NAME ON THE PICTURE" and sec.isAncestorOf(m.visible) and not m.card_form.isAncestorOf(m.visible)
+    assert m.visible.isChecked() and m.visible.toolTip()
+    QTest.mouseClick(m.visible, Qt.MouseButton.LeftButton)
+    assert not m.visible.isChecked() and not m.header.isEnabled() and not m.viewer.card_spec.visible
+    m.add_names(["Name One"])
+    assert m.current_job().visible is False
+
+
+def test_the_hidden_mark_is_a_named_choice_that_says_what_was_tested(window, fake_source, qtbot):
+    """It was "Strength 1.2 grey levels", "Segment 1.0 s" and a filter typed by hand."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    sec = m.sections[2]
+    assert sec.head.text() == "HIDDEN MARK" and [b.text() for b in m.strength.buttons] == [n for _, n, _ in MARK_STRENGTHS]
+    assert m.strength.currentText() == "Standard" and m.mark_tag.text() == "TESTED"
+    assert "simulated" in m.mark_note.text() and "mark not found" in m.mark_note.text()
+    m.strength.buttons[2].click()
+    assert m.current_job().alpha == 1.8 and m.mark_tag.text() == "NOT TESTED" and "Not tested" in m.mark_note.text()
+    m.strength.buttons[0].click()
+    assert m.current_job().alpha == 0.8 and m.mark_tag.text() == "NOT TESTED"
+    m.alpha.setValue(1.5)                            # an expert's own number, in Advanced
+    assert m.strength.currentIndex() == -1 and "1.5" in m.mark_note.text() and m.mark_tag.text() == "NOT TESTED"
+    m.strength.buttons[1].click()
+    assert m.current_job().alpha == 1.2 and m.mark_tag.text() == "TESTED"
+    m.seg.setValue(2.0)
+    assert m.mark_tag.text() == "NOT TESTED" and "2 s" in m.mark_note.text(), "only 1.2 with 1 s was tested"
+    assert "segment" in m.adv_note.text(), "what Advanced holds that is not as it comes"
+
+
+def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fake_source, qtbot):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    hidden = (m.keys, m.encoder, m.parallel, m.alpha, m.seg, m.pre_filter)
+    assert not any(x.isVisible() for x in hidden)
+    assert m.card_x.isHidden() and m.card_y.isHidden()
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    assert sheet is not None and all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.keys, m.encoder, m.parallel))
+    said = " ".join(lb.text() for lb in sheet.findChildren(QLabel))
+    assert "PRIVATE" in said and "Never" in said, "the warning about the key is said in full"
+    m.parallel.setValue(4)
+    sheet.buttons["Done"].click()
+    QTest.qWait(20)
+    assert not m.keys.isVisible() and "4 at once" in m.more_note.text(), "what is not as it comes is said"
+    m.add_names(["Name One"])
+    assert m.current_job().parallel == 4 and m.current_job().keys_dir == m.keys.path()
+    m.adv_btn.click()
+    sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
+    assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.alpha, m.seg, m.pre_filter))
+    sheet.buttons["Done"].click()
+    assert m.fine_btn.text() == "Exact position"
+    m.fine_btn.click()
+    assert m.card_x.isVisible() and m.card_y.isVisible() and m.fine_btn.text() == "Hide exact position"
+    m.card_x.setValue(33)
+    assert m.look().x == 0.33
+
+
+def test_the_main_button_counts_the_copies_and_the_bar_says_what_comes_next(window, fake_source, qtbot):
+    """"Render All", and "Open a source and add recipients to render" whatever was missing."""
+    w, m = shown(window)
+    assert m.render_btn.text() == "Render Copies" and "film" in m.bar.stage.text() and "1" in m.bar.stage.text()
+    assert not m.render_btn.isEnabled() and not m.queue_btn.isEnabled(), "nothing to make yet: nothing to press"
+    assert m.load_source(fake_source())
+    assert "who gets a copy" in m.bar.stage.text() and "2" in m.bar.stage.text() and not m.render_btn.isEnabled()
+    m.add_names(["Name One"])
+    assert m.render_btn.text() == "Render 1 Copy" and m.bar.stage.text() == "Ready to make 1 copy"
+    assert m.render_btn.isEnabled() and m.queue_btn.isEnabled()
+    m.add_names(["Name Two", "Name Three"])
+    assert m.render_btn.text() == "Render 3 Copies"
 
 
 def test_size_opacity_and_fade_are_slid_or_typed(window, fake_source, qtbot):
@@ -104,13 +204,13 @@ def test_a_card_that_comes_and_goes_is_on_for_a_while_and_off_for_a_while(window
     assert m.card_when.currentText() == "All the time" and m.card_show.isHidden()
     m.card_when.buttons[1].click()
     assert m.look().timed and m.card_show.isVisible() and m.card_off.isVisible() and m.card_fade.isVisible()
+    assert at(m, m.card_show).y() == at(m, m.card_off).y(), "on for and off for are read as one line"
     for typed, want in (("1:30", 90.0), ("2 min", 120.0), ("45", 45.0), ("0:20:00", 1200.0)):
         m.card_show.lineEdit().setText(typed)
         m.card_show.interpretText()
         assert m.look().show_s == want and m.look().every_s == want + m.card_off.value(), typed
     m.card_off.setValue(1)
     assert (m.look().show_s, m.look().every_s) == (1200.0, 1201.0)
-    assert "On for 20:00, then off for 1 s" in m.card_when_note.text()
     m.add_names(["Name One"])
     from sela_mark.embed import check_card
 
@@ -132,14 +232,15 @@ def test_a_length_of_time_is_written_and_read_the_way_it_is_said():
 def test_quality_is_a_named_level_on_a_slider_that_is_better_to_the_right(window, fake_source, qtbot):
     """Quality was a bare "17", and a lower number was the better one."""
     w, m = shown(window)
-    assert m.crf.value() == 17 and m.crf.name.text() == "High · 17"
+    assert m.crf.value() == 17 and m.crf.name.text() == "High" and "17" in m.crf.name.toolTip()
     assert "same as the source" in m.quality_note.text() and "a copy" not in m.quality_note.text()
     assert m.load_source(fake_source())
     m.add_names(["Name One"])
-    assert "a copy (estimate)" in m.quality_note.text(), "what one copy will weigh, once there is a source"
+    assert "a copy" in m.quality_note.text(), "what one copy will weigh, once there is a source"
+    assert m.quality_note.sizeHint().height() < 2 * m.quality_note.fontMetrics().height(), "said in one line"
     before = m.quality_note.text()
     m.crf.slider.setValue(m.crf.slider.value() + 6)             # to the right
-    assert m.crf.value() == 11 and m.crf.name.text() == "Master · 11" and m.current_job().crf == 11
+    assert m.crf.value() == 11 and m.crf.name.text() == "Master" and m.current_job().crf == 11
     assert m.quality_note.text() != before
     m.crf.slider.setValue(m.crf.slider.minimum())               # all the way left
     assert m.crf.value() == 30 and quality_name(30) == "Smallest"
@@ -152,7 +253,7 @@ def test_quality_is_a_named_level_on_a_slider_that_is_better_to_the_right(window
 def test_how_many_copies_are_made_at_once_says_so(window):
     """It was called "Parallel"."""
     w, m = shown(window)
-    labels = [lb.text() for lb in m.inspector.findChildren(type(m.card_name_hint))]
+    labels = [lb.text() for lb in m.more_form.findChildren(QLabel)]
     assert "At once" in labels and "Parallel" not in labels
     m.parallel.setValue(1)
     assert m.parallel.text() == "1 copy"
@@ -164,19 +265,23 @@ def test_the_recipients_bar_says_what_can_be_done(window, fake_source, qtbot):
     """Its actions were small grey words in the panel's header."""
     w, m = shown(window)
     bar = m.add_input.parentWidget()
-    assert bar.objectName() == "ToolRow" and bar.height() >= 40
+    assert bar.objectName() == "ToolRow" and bar.height() >= 70, "two rows: a name to add, then the list's actions"
     for b, text in ((m.add_btn, "Add"), (m.paste_btn, "Paste List"), (m.import_btn, "Import File"),
-                    (m.remove_btn, "Remove")):
+                    (m.remove_btn, "")):
         assert isinstance(b, QPushButton) and b.text() == text and not b.icon().isNull() and b.parentWidget() is bar
         assert b.height() >= 26 and b.toolTip()
-    assert "type a name" in m.add_input.placeholderText() and m.add_input.actions(), "with its own picture"
+    assert bar.minimumSizeHint().width() <= m.left.minimumWidth(), "nothing in it is cut off in the narrow column"
+    assert "type a name" in m.add_input.placeholderText().lower() and m.add_input.actions(), "with its own picture"
     m.add_input.setText("Name One")
     m.add_btn.click()
     assert [r.name for r in m.rows] == ["Name One"] and m.add_input.text() == ""
     assert m.recipients_panel.count.text() == "1"
+    m.table.clearSelection()
+    assert not m.remove_btn.isEnabled(), "nothing picked: nothing to remove"
     m.table.selectRow(0)
+    assert m.remove_btn.isEnabled()
     m.remove_btn.click()
-    assert not m.rows
+    assert not m.rows and not m.remove_btn.isEnabled()
 
 
 def test_import_file_asks_for_a_file(window, monkeypatch, tmp_path):
@@ -218,3 +323,150 @@ def test_a_time_is_typed_key_by_key_and_taken_when_it_is_whole(window, fake_sour
     QTest.keyClicks(m.card_size.box, "0")
     QTest.keyClick(m.card_size.box, Qt.Key.Key_Return)
     assert m.look().size == 150 and m.card_size.slider.value() == 150
+
+
+# ---- found in the review of 0.11.0 ----
+
+def test_a_name_still_in_the_box_is_part_of_the_job(window, fake_source, fake_render, qtbot):
+    """The last name was typed and Render pressed without Enter: it was left out, and nothing said so."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    m.add_input.setText("Name Two")
+    assert m.add_to_queue() and m.queue[0].names == ("Name One", "Name Two") and m.add_input.text() == ""
+    m.clear_queue()
+    m.add_input.setText("name one")                 # a name the list has: the job waits, and says why
+    assert not m.add_to_queue() and m.rows_msg.text.text() and m.add_input.text() == "name one"
+    m.add_input.clear()
+    m.show_job(m.current_job())
+    m.add_input.setText("Name Nine")                # a queued job put on the page takes nothing typed for another
+    m.show_job(m.current_job())
+    assert m.add_input.text() == "" and [r.name for r in m.rows] == ["Name One", "Name Two"]
+
+
+def test_the_strength_shows_nothing_that_reads_as_more_protection(window, fake_source):
+    """Three bars lit for Stronger read as "best protected", for a setting nobody has tested."""
+    w, m = shown(window)
+    assert not hasattr(m, "mark_bars")
+    said = " ".join(lb.text() for lb in m.sections[2].findChildren(QLabel))
+    assert "nobody sees" not in said, "Stronger may be seen"
+    for i, tested in ((0, False), (1, True), (2, False)):
+        m.strength.buttons[i].click()
+        assert "mark not found" in m.mark_note.text(), "what a trace may answer is said for every choice"
+        assert m.mark_tag.text() == ("TESTED" if tested else "NOT TESTED")
+        assert m.mark_tag.property("state") == ("" if tested else "off")
+
+
+def test_what_is_wrong_with_a_field_in_a_sheet_is_said_in_the_sheet(window, fake_source, monkeypatch, qtbot):
+    """The words came up on the page, under the sheet that had the field."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    m.keys.set_path(m.copies.path() / "keys", emit=True)
+    assert sheet.isAncestorOf(m.keys_msg) and m.keys_msg.isVisible() and "inside" in m.keys_msg.text.text().lower()
+    assert "More settings" in m.folder_msg.text.text(), "and the page says where the field is"
+    sheet.close()                                   # closed any way at all, the form is the page's again
+    QTest.qWait(20)
+    assert m.more_form.parentWidget() is m and not m.more_form.isVisible()
+    from selamark_app import mark_page
+    monkeypatch.setattr(mark_page, "available_filters", lambda: {"scale"})
+    m.adv_btn.click()
+    sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
+    m.pre_filter.setText("nosuchfilter=1")
+    m.pre_filter.editingFinished.emit()
+    assert sheet.isAncestorOf(m.filter_msg) and m.filter_msg.isVisible() and "nosuchfilter" in m.filter_msg.text.text()
+    m.seg.setFocus()
+    m.seg.lineEdit().setText("2.0")                 # typed, and Done pressed without leaving the box
+    sheet.buttons["Done"].click()
+    assert m.seg.value() == 2.0 and "Advanced" in m.pre_filter_msg.text.text()
+
+
+def test_more_settings_says_only_what_is_not_as_it_comes(window, fake_source):
+    w, m = shown(window)
+    assert m.more_note.text() == "", "as it comes: nothing to say, and no encoder's name on the page"
+    m.set_encoders(["x264", "nvenc"], "nvenc")      # found on this computer after the page opened
+    assert "NVENC" in m.more_note.text().upper()
+    m.set_encoders(["x264", "nvenc"], "x264")
+    m.parallel.setValue(2)
+    assert m.more_note.text() == "changed: 2 at once"
+
+
+def test_a_long_name_in_the_previews_title_widens_nothing(window, fake_source):
+    w, m = shown(window, (1440, 900))
+    assert m.load_source(fake_source())
+    before = w.minimumSizeHint().width()
+    m.add_names(["<b>Name</b> " + "Long " * 60])
+    assert w.minimumSizeHint().width() == before
+    assert m.viewer.who.textFormat() == Qt.TextFormat.PlainText and "<b>Name</b>" in m.viewer.who.text()
+    for tip in (m.viewer.who.toolTip(), m.model.data(m.model.index(0, 1), Qt.ItemDataRole.ToolTipRole)):
+        assert "&lt;b&gt;Name&lt;/b&gt;" in tip and "<b>" not in tip, "a tooltip shows the name as written, too"
+
+
+def test_every_cell_of_a_row_names_its_copys_file(window, fake_source):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    for col in (0, 1, 3):
+        assert "NameOne" in m.model.data(m.model.index(0, col), Qt.ItemDataRole.ToolTipRole), col
+    assert "rename" in m.model.data(m.model.index(0, 1), Qt.ItemDataRole.ToolTipRole)
+    assert "see that person's copy" in m.names_hint.text() and m.names_hint.isVisible()
+
+
+def test_a_message_closed_by_its_own_button_leaves_no_empty_strip(window, fake_source):
+    w, m = shown(window)
+    m.rows_msg.show_message("Something to say.", "info")
+    m._sync_msg_wrap()
+    assert m.msg_wrap.isVisible()
+    m.rows_msg.close_btn.click()
+    assert not m.msg_wrap.isVisible()
+
+
+
+def test_the_settings_say_they_are_ready_as_they_come(window):
+    """A first look at the third panel read as a form to fill in before anything could be made."""
+    w, m = shown(window, (1440, 900))
+    assert m.settings_hint.isVisible() and "ready" in m.settings_hint.text().lower()
+    assert m.inspector.header.isAncestorOf(m.settings_hint), "in the panel's header: no height taken from the settings"
+    assert m.inspector.minimumSizeHint().width() <= 320, "and no width asked for"
+
+
+# ---- found in the last review of 0.11.0 ----
+
+def test_the_first_name_typed_and_not_added_can_be_rendered(window, fake_source, fake_render, qtbot):
+    """Render took a name still in the box, but with no one in the list yet it could not be pressed."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    assert not m.render_btn.isEnabled()
+    m.add_input.setText("Name One")
+    assert m.render_btn.isEnabled() and m.queue_btn.isEnabled()
+    assert "Enter" in m.bar.stage.text(), "and the bar says what to do with it"
+    m.add_input.setText("   ")
+    assert not m.render_btn.isEnabled() and "who gets a copy" in m.bar.stage.text()
+    m.add_input.setText("Name One")
+    assert m.add_to_queue() and m.queue[0].names == ("Name One",)
+
+
+def test_a_name_the_list_would_not_take_is_said_to_be_why(window, fake_source, fake_render, qtbot):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    m.add_input.setText("name one")
+    assert not m.add_to_queue()
+    assert m.rows_msg.text.text().startswith("The name still in the box was not added")
+
+
+def test_a_message_closed_in_a_sheet_gives_its_room_back(window, fake_source):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    QTest.qWait(20)
+    plain = sheet.card.height()
+    m.keys.set_path(m.copies.path() / "keys", emit=True)
+    QTest.qWait(20)
+    assert m.keys_msg.isVisible() and sheet.card.height() > plain
+    m.keys_msg.close_btn.click()
+    QTest.qWait(20)
+    assert sheet.card.height() == plain
+

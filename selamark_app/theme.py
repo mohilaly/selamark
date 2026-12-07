@@ -227,9 +227,11 @@ QSplitter::handle:vertical { height: 1px; }
 #PanelHeader { background: $header; border-bottom: 1px solid $line; min-height: 28px; max-height: 28px; }
 #PanelTitle { background: transparent; color: $dim; font-size: 11px; font-weight: 600; letter-spacing: 0.7px; }
 #PanelCount { background: transparent; color: $faint; font-size: 11px; font-weight: 600; }
-#SectionHeader { background: $panel; border: none; border-bottom: 1px solid $line; color: $dim;
+#PanelStep { background: $accent; color: $on_accent; border-radius: 8px; font-size: 10px; font-weight: 700; }
+#SectionBar { background: $panel; border-bottom: 1px solid $line; }
+#SectionHeader { background: transparent; border: none; color: $dim;
     font-size: 11px; font-weight: 600; letter-spacing: 0.7px; text-align: left; padding: 0 8px; min-height: 26px; }
-#SectionHeader:hover { color: $text; background: $header; }
+#SectionHeader:hover { color: $text; }
 #SectionBody { background: $panel; }
 
 QLabel { background: transparent; }
@@ -240,6 +242,9 @@ QLabel[role="mono"] { font-family: "JetBrains Mono", Consolas, Menlo; font-size:
 QLabel[role="empty"] { color: $faint; font-size: 12px; }
 QLabel[role="private"] { color: $accent; font-size: 9px; font-weight: 700; letter-spacing: 0.8px;
     border: 1px solid $accent_lo; border-radius: 3px; padding: 1px 5px; }
+QLabel[role="tag"] { color: $accent; font-size: 9px; font-weight: 700; letter-spacing: 0.8px;
+    border: 1px solid $accent_lo; border-radius: 3px; padding: 1px 5px; }
+QLabel[role="tag"][state="off"] { color: #f2c47c; border-color: #5c4724; }
 #PrefsTitle { font-size: 15px; font-weight: 600; color: $text; }
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
@@ -287,7 +292,11 @@ QPushButton[kind="bar-danger"] { color: $red; }
 QPushButton[kind="bar-danger"]:hover { background: #3a2321; border-color: $red; }
 QPushButton[kind="bar"]:disabled, QPushButton[kind="bar-accent"]:disabled, QPushButton[kind="bar-danger"]:disabled {
     color: $disabled; background: $panel; border-color: $header; }
-#ToolRow { background: $panel; border-bottom: 1px solid $line; min-height: 42px; max-height: 42px; }
+QPushButton[kind="link"] { background: transparent; border: none; color: $accent; padding: 0; min-height: 18px;
+    text-align: left; }
+QPushButton[kind="link"]:hover, QPushButton[kind="link"]:focus { color: $accent_hi; text-decoration: underline; }
+QPushButton[kind="link"]:disabled { color: $disabled; background: transparent; }
+#ToolRow { background: $panel; border-bottom: 1px solid $line; }
 #AddName { min-height: 26px; padding-left: 4px; }
 
 #Segment { background: $raised; color: $dim; border: 1px solid $edge; border-radius: 0; padding: 0 8px; min-height: 22px; }

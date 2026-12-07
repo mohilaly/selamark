@@ -161,7 +161,7 @@ def test_preferences_name_the_quality_and_how_many_at_once(window, make_store):
     from selamark_app.widgets import QualityBox
     w = window(make_store())
     dlg = PrefsDialog(w.prefs, [w.prefs.encoder], w)
-    assert isinstance(dlg.crf, QualityBox) and dlg.crf.name.text() == "High · 17"
+    assert isinstance(dlg.crf, QualityBox) and dlg.crf.name.text() == "High"
     assert "same as the source" in dlg.quality_note.text() and dlg.parallel.text() == "8 copies"
     dlg.crf.setValue(23)
     assert dlg.prefs().crf == 23 and "Small" in dlg.crf.name.text()

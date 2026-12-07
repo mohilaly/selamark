@@ -23,7 +23,7 @@ def test_jobs_and_finished_copies_show_their_picture(qtbot, window, media, monke
     assert m.load_source(media["clip"])
     m.job_name.setText("thumbs")
     m.add_names(["Name One", "Name Two"])
-    copy_cell = m.model.index(1, 2)
+    copy_cell = m.model.index(1, 1)           # beside the name: the file's own column is not shown
     assert m.model.data(copy_cell, Qt.ItemDataRole.DecorationRole) is None, "no picture before the copy exists"
     assert m.render()
     wait_idle(qtbot, m)
