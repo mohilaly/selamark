@@ -260,17 +260,33 @@ def quality_line(crf: int) -> str:
     return quality_words(crf).split(". ")[0].rstrip(".")
 
 
-# The hidden mark's strength as a choice of three (grey levels of 255, what it is called, what to
-# expect). Only Standard, with a pattern that changes every second, has bench results: the others
-# say so, and nothing here says a stronger mark survives more.
-MARK_TESTED = (1.2, 1.0)        # strength, and how often the pattern changes (s)
+# The hidden mark: its strength as a choice of three (grey levels of 255, what it is called, what
+# its tests showed), and how often its pattern changes. The page offers only what was put through
+# the attack bench and passed every case (`bench/strength_grid.py`; the README's "Bench results"
+# has every figure): each strength with each pattern length here, 19 cases each, on 8 December
+# 2026. A pattern every 2 s or 4 s read worse in every case (4 s could not name a 20 s excerpt),
+# so neither is offered. A phone recording of a screen was simulated in the bench; one real
+# recording of a Standard copy was traced that day. Every note says which.
+MARK_TESTED = (1.2, 1.0)        # what a job starts with: strength, and how often the pattern changes (s)
+MARK_SEGMENTS = (0.5, 1.0)
+PHONE_SIMULATED = "Phone recording: simulated only; a real one may give “mark not found”."
 MARK_STRENGTHS = (
-    (0.8, "Lighter", "Changes the picture less. Not tested: a leaked copy may come back “mark not found”."),
-    (1.2, "Standard", "Tested against re-encoding, scaling and cropping. Phone recording of a screen: simulated "
-                      "tests only, so a real one may come back “mark not found”."),
-    (1.8, "Stronger", "Changes the picture more, and may show in flat areas. Not tested: a leaked copy may come "
-                      "back “mark not found”."),
+    (0.8, "Lighter", f"Changes the picture least. Passed Standard's tests. {PHONE_SIMULATED}"),
+    (1.2, "Standard", "Tested against re-encoding, scaling and cropping. Phone recording: one real one traced, the "
+                      "rest simulated; yours may come back “mark not found”."),
+    (1.8, "Stronger", f"Changes the picture most; may show in flat areas. Passed Standard's tests. {PHONE_SIMULATED}"),
 )
+# (strength, pattern length) -> what did not pass, in words ("": every case named the right people).
+# Beside what the page offers: the two longer patterns as Stronger, for a job that still holds one.
+MARK_BENCH: dict[tuple[float, float], str] = {(a, seg): "" for a, _, _ in MARK_STRENGTHS for seg in MARK_SEGMENTS} | {
+    (1.8, 2.0): "", (1.8, 4.0): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
+TESTED_TIP = ("Copies made with these settings were re-encoded, shrunk, cropped, cut to short clips, filmed in "
+              "simulation and mixed together, 19 cases in all, and each trace named the right people. The figures "
+              "are in the README, under Bench results.")
+ADVANCED_WORDS = ("Both patterns were put through the same tests as Standard, with each of the three strengths. "
+                  "Change it only if you know why.")
+SEGMENT_HINT = ("How often the hidden pattern changes. Every 0.5 s puts twice as much of a copy's code in each "
+                "minute of film, so a short clip is read more clearly. Every 1 s is what SELAMARK has always used.")
 
 
 def mark_choice(alpha: float) -> int:
@@ -278,18 +294,29 @@ def mark_choice(alpha: float) -> int:
     return next((i for i, (a, _, _) in enumerate(MARK_STRENGTHS) if abs(a - alpha) < 0.005), -1)
 
 
+def mark_bench(alpha: float, seg_seconds: float) -> str | None:
+    """What the bench showed for these settings: "" when every case passed, what did not pass, or
+    None when they were never put through it."""
+    return next((said for (a, seg), said in MARK_BENCH.items()
+                 if abs(a - alpha) < 0.005 and abs(seg - seg_seconds) < 0.005), None)
+
+
 def mark_tested(alpha: float, seg_seconds: float) -> bool:
-    return abs(alpha - MARK_TESTED[0]) < 0.005 and abs(seg_seconds - MARK_TESTED[1]) < 0.005
+    return mark_bench(alpha, seg_seconds) is not None
 
 
 def mark_words(alpha: float, seg_seconds: float) -> str:
     """What the hidden mark's settings mean, for the line under the choice."""
-    i, seg = mark_choice(alpha), abs(seg_seconds - MARK_TESTED[1]) >= 0.005
-    if i >= 0 and not seg:
+    i, usual = mark_choice(alpha), abs(seg_seconds - MARK_TESTED[1]) < 0.005
+    said = mark_bench(alpha, seg_seconds)
+    if said is None:
+        what = f"{alpha:g} grey levels" if i < 0 else MARK_STRENGTHS[i][1]
+        return (f"{what}{'' if usual else f', a pattern every {seg_seconds:g} s'}. Not tested: a leaked copy may "
+                "come back “mark not found”.")
+    if usual and not said:
         return MARK_STRENGTHS[i][2]
-    what = f"{alpha:g} grey levels" if i < 0 else MARK_STRENGTHS[i][1]
-    return (f"{what}{f', changing every {seg_seconds:g} s' if seg else ''}. Not tested (only Standard, changing every "
-            "1 s, is): a leaked copy may come back “mark not found”.")
+    return (f"{MARK_STRENGTHS[i][1]}, a pattern every {seg_seconds:g} s. {said or 'Passed the same 19 tests.'} "
+            f"{PHONE_SIMULATED}")
 
 
 STAGE_WORDS = {
@@ -631,9 +658,9 @@ class TraceOutcome:
     earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
 
 PRESENCE_FOUND = 5.0                   # sela_mark.detect.PRESENT: mark counts as found above this
-PHONE_NOTE = ("Filmed off a screen with a phone? That is tested on simulated recordings only, so a real phone "
-              "recording of a marked copy can come back “mark not found” or “too damaged to tell”: neither "
-              "clears anyone.")
+PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
+              "so a phone recording of a marked copy can come back “mark not found” or “too damaged to tell”: "
+              "neither clears anyone.")
 
 
 # ---------- the search: one file in, every job this computer knows ----------

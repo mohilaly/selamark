@@ -12,7 +12,8 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent, QPainter, QPen,
                            QValidator)
 from PySide6.QtGui import Qt as GuiQt      # QtGui's part of the Qt namespace: mightBeRichText
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
+                               QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
                                QSlider, QToolButton, QVBoxLayout, QWidget)
 
@@ -389,9 +390,11 @@ class InlineMessage(QFrame):
 
 
 class DropZone(QFrame):
-    """Drop a file here, or click to browse."""
+    """Drop a file here, or click to browse. `dropped` gives the first file of a drop, `dropped_all`
+    every one of them."""
 
     dropped = Signal(Path)
+    dropped_all = Signal(list)
     browse = Signal()
 
     def __init__(self, title: str, hint: str, icon_name: str = "film"):
@@ -446,7 +449,10 @@ class DropZone(QFrame):
 
     def dropEvent(self, e: QDropEvent) -> None:
         set_prop(self, "hover", False)
-        self.dropped.emit(Path(e.mimeData().urls()[0].toLocalFile()))
+        paths = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            self.dropped.emit(paths[0])
+            self.dropped_all.emit(paths)
 
 
 class PathField(QWidget):
@@ -721,6 +727,44 @@ class Sheet(QWidget):
 
     def paintEvent(self, e) -> None:
         QPainter(self).fillRect(self.rect(), QColor(0, 0, 0, 150))
+
+
+class ChoiceBox(QComboBox):
+    """A number picked from a few, each with its words: the ones a setting was tested with. A
+    number that is none of them (an older job's, a queued one's) is shown as it is, with `other`'s
+    words, so the page never shows one number and makes another; it goes when a listed one is
+    picked. `value()` and `setValue()` as a spin box has them."""
+
+    valueChanged = Signal(float)
+
+    def __init__(self, choices: list[tuple[float, str]], other: str = "{:g}"):
+        super().__init__()
+        self._n, self._other = len(choices), other
+        for v, text in choices:
+            self.addItem(text, float(v))
+        self.currentIndexChanged.connect(self._picked)
+
+    def value(self) -> float:
+        return float(self.currentData())
+
+    def setValue(self, v: float) -> None:
+        i = next((k for k in range(self.count()) if abs(self.itemData(k) - v) < 0.005), -1)
+        if i < 0:                       # not one of the choices: shown as it is
+            self.blockSignals(True)
+            while self.count() > self._n:
+                self.removeItem(self._n)
+            self.addItem(self._other.format(v), float(v))
+            self.blockSignals(False)
+            i = self._n
+        self.setCurrentIndex(i)
+
+    def _picked(self, i: int) -> None:
+        if 0 <= i < self._n and self.count() > self._n:     # a listed one again: the odd number goes
+            self.blockSignals(True)
+            self.removeItem(self._n)
+            self.blockSignals(False)
+        if i >= 0:
+            self.valueChanged.emit(self.value())
 
 
 class SliderBox(QWidget):
