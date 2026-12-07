@@ -335,10 +335,12 @@ def read_luma(path: str | Path, chain: str, size: tuple[int, int], start: float 
 
 
 def grab_frame(path: str | Path, t_seconds: float, size: tuple[int, int],
-               pre_filter: str | None = None) -> np.ndarray:
+               pre_filter: str | None = None, info: Info | None = None) -> np.ndarray:
     """The RGB frame (h, w, 3) at `t_seconds`, read through the source chain embed uses and
-    scaled to `size`. Seeks before decoding, so any point of a long film comes back quickly."""
-    info = probe(path)
+    scaled to `size`. Seeks before decoding, so any point of a long film comes back quickly.
+    `info` is the file's `probe`, when the caller already holds it."""
+    if info is None:
+        info = probe(path)
     w, h = size
     vf = f"{source_chain(info, pre_filter)},scale={w}:{h}:flags={'area' if w <= info.width else 'bicubic'},format=rgb24"
     out = _run([ffmpeg_paths()[0], "-v", "error", "-nostdin", "-ss", f"{max(0.0, t_seconds):.6f}", "-i", str(path),

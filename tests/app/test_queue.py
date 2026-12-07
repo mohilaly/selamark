@@ -3,6 +3,7 @@ its place, and Render Queue makes them one after another. Only what the window s
 tested here: sources and renders are fakes (conftest)."""
 from conftest import open_sheet, wait_idle
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu
 
 import fake_engine
@@ -206,16 +207,31 @@ def test_a_job_on_the_page_that_is_not_queued_is_asked_about(window, make_store,
 
 def test_nothing_queued_starts_in_a_window_that_is_closing(window, make_store, fake_source, fake_render, monkeypatch,
                                                          qtbot):
+    """The first job is made; the window shuts down before the next one's turn comes."""
     seen = made(monkeypatch)
     store = make_store()
     w, m = page(window, fake_source, store)
     assert m.add_to_queue()
     queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
+    turns = []
+
+    class Held(QTimer):                 # the next job's turn is held until the window has gone
+        @staticmethod
+        def singleShot(ms, *args):
+            if getattr(args[-1], "__func__", None) is mark_page.MarkPage._queue_next:
+                turns.append(args[-1])
+            else:
+                QTimer.singleShot(ms, *args)
+    monkeypatch.setattr(mark_page, "QTimer", Held)
     assert m.render_queue()
+    qtbot.waitUntil(lambda: bool(turns), timeout=30_000)
     w.shutdown()
+    for turn in turns:
+        turn()
     qtbot.wait(300)
-    assert len(seen) <= 1 and not m.driver.busy, "the second job was not started after the window went"
-    assert len(store.queue()) >= 1, "and it is still in the queue"
+    assert [j.source.name for j in seen] == ["Fake Clip.mp4"] and not m.driver.busy, \
+        "the second job was not started after the window went"
+    assert [j.source.name for j in store.queue()] == ["Second Film.mp4"], "and it is still in the queue"
 
 
 # ---- found in review ----

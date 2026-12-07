@@ -86,7 +86,7 @@ class Thumbs(QObject):
         try:
             info = probe(path)
             h = max(2, round(WIDTH * info.height / max(1, info.width) / 2) * 2)
-            img = to_qimage(grab_frame(path, info.duration * AT, (WIDTH, h)))
+            img = to_qimage(grab_frame(path, info.duration * AT, (WIDTH, h), info=info))
         except Exception:       # noqa: BLE001 - a missing picture is not an error worth a word
             return None
         self.folder.mkdir(parents=True, exist_ok=True)

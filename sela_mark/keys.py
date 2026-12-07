@@ -84,7 +84,3 @@ def log10_false_alarm_bound(s: float, y: np.ndarray, p: np.ndarray) -> float:
     from scipy.optimize import minimize_scalar      # here: importing SciPy takes a second, and the app's
     res = minimize_scalar(log_bound, bounds=(0.0, 50.0), method="bounded")    # engine process starts on it
     return min(res.fun, 0.0) / math.log(10)
-
-
-def false_alarm_bound(s: float, y: np.ndarray, p: np.ndarray) -> float:
-    return 10 ** log10_false_alarm_bound(s, y, p)

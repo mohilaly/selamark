@@ -32,7 +32,7 @@ def test_pictures_are_checked_across_the_whole_lined_up_stretch_not_at_one_midpo
 def test_a_suspect_that_lines_up_nowhere_has_no_moments():
     seen = film.Look(Fraction(24), (0.0,), (track(600, seed=7),))
     lu = film.lined_up(track(2400), seen)
-    assert lu.seconds < film.needed(seen) and len(lu.moments) <= film.PICTURES
+    assert lu.seconds < film.needed(seen) and lu.moments == ()
     assert film.lined_up(track(2400), film.Look(Fraction(24), (), ())) == film.Lineup(0.0, ())
 
 

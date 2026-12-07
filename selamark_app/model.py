@@ -1107,6 +1107,15 @@ class Library:
         return Library(tuple(out))
 
 
+def file_stamp(path: Path) -> tuple[int, int] | None:
+    """A file's size and modified time: while they hold, it is the file that was probed."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
 @dataclass(frozen=True)
 class ClipFacts:
     path: Path
@@ -1122,6 +1131,7 @@ class ClipFacts:
     chain: str = field(default="", compare=False)
     sar: Fraction = Fraction(1)        # pixel shape: 64/45 makes 720 x 576 a 16:9 picture
     info: Info | None = field(default=None, compare=False)     # the file as probed, its odd size too
+    stamp: tuple[int, int] | None = field(default=None, compare=False)    # its file_stamp before it was probed
 
     @property
     def aspect(self) -> float:

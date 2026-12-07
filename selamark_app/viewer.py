@@ -21,10 +21,10 @@ from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPaintEv
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from sela_mark.embed import Settings, card_level, preview_card
-from sela_mark.video import ffmpeg_paths, grab_frame, source_chain
+from sela_mark.video import Info, ffmpeg_paths, grab_frame, source_chain
 
 from . import theme
-from .model import CARD_XY, ClipFacts, timecode
+from .model import CARD_XY, ClipFacts, file_stamp, timecode
 from .theme import C
 from .widgets import ElidedLabel, HugLabel, label, plain_tip, shortcut, tool_button
 
@@ -85,14 +85,18 @@ class FrameGrabber(QObject):
     def __init__(self):
         super().__init__()
         self._cv = threading.Condition()
-        self._want: tuple[Path, int, float, tuple[int, int], str | None] | None = None
+        # (path, frame, seconds, size, pre-filter, the film's probe, its file_stamp then)
+        self._want: tuple[Path, int, float, tuple[int, int], str | None, Info | None, tuple | None] | None = None
         self._stop = False
         self.busy = False
         threading.Thread(target=self._loop, daemon=True, name="selamark-grab").start()
 
-    def request(self, path: Path, frame: int, t: float, size: tuple[int, int], pre_filter: str | None) -> None:
+    def request(self, path: Path, frame: int, t: float, size: tuple[int, int], pre_filter: str | None,
+                info: Info | None = None, stamp: tuple[int, int] | None = None) -> None:
+        """`info`: the file as probed when it was opened, and `stamp` its file_stamp then: while the file
+        still has that stamp, a frame does not probe it again."""
         with self._cv:
-            self._want = (path, frame, t, size, pre_filter)
+            self._want = (path, frame, t, size, pre_filter, info, stamp)
             self._cv.notify()
 
     def stop(self) -> None:
@@ -107,11 +111,13 @@ class FrameGrabber(QObject):
                     self._cv.wait()
                 if self._stop:
                     return
-                path, frame, t, size, pre = self._want
+                path, frame, t, size, pre, info, stamp = self._want
                 self._want = None
                 self.busy = True
             try:
-                signal, args = self.ready, ((path, pre), frame, to_qimage(grab_frame(path, t, size, pre)))
+                if info is not None and file_stamp(path) != stamp:      # replaced since: probed again
+                    info = None
+                signal, args = self.ready, ((path, pre), frame, to_qimage(grab_frame(path, t, size, pre, info)))
             except Exception as e:      # noqa: BLE001 - shown in the viewer, never fatal
                 signal, args = self.failed, ((path, pre), str(e))
             finally:
@@ -614,7 +620,8 @@ class Viewer(QFrame):
             if self.view.frame is None:
                 self.view.empty_text, self.view.empty_hint = "Opening…", self.facts.path.name
                 self.view.update()
-            self.grabber.request(self.facts.path, frame, frame / float(self.facts.fps), size, self._pre_filter)
+            self.grabber.request(self.facts.path, frame, frame / float(self.facts.fps), size, self._pre_filter,
+                                 self.facts.info, self.facts.stamp)
 
     def _show_clip(self, size: tuple[int, int]) -> None:
         """The clip's facts, and the size the picture and card are drawn at when the screen is smaller."""

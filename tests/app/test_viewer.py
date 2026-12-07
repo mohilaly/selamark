@@ -1,14 +1,17 @@
 """The viewer: scrub, step, and play at the clip's own rate."""
+import os
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import FFMPEG
+from conftest import FFMPEG, reencode
 from PySide6.QtGui import QImage
 
-from selamark_app import viewer
+from sela_mark import video
+from selamark_app import engine, viewer
 from selamark_app.model import timecode
 from sela_mark.embed import Settings
 from selamark_app.viewer import card_for_view, card_qimage
@@ -44,6 +47,83 @@ def test_scrub_step_and_shuttle(qtbot, window, media):
     v.shuttle(-1)
     qtbot.waitUntil(lambda: v.pos < 40, timeout=10_000)
     v.shuttle(0)
+
+
+def counted_probes(monkeypatch) -> list[str]:
+    """The name of each file probed from now on."""
+    real, probed = video.probe, []
+
+    def counted(path, *a, **kw):
+        probed.append(Path(path).name)
+        return real(path, *a, **kw)
+    monkeypatch.setattr(video, "probe", counted)
+    monkeypatch.setattr(engine, "probe", counted)
+    return probed
+
+
+def test_a_film_is_probed_once_however_many_frames_it_shows(qtbot, window, media, monkeypatch):
+    """Opening a film reads its facts once; each paused frame after that is read with them."""
+    probed = counted_probes(monkeypatch)
+    w = window()
+    v = w.mark.viewer
+    assert w.mark.load_source(media["clip"])
+    qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
+    with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, frame, img: frame == 100):
+        v.seek(100)
+    assert probed == [media["clip"].name]
+
+
+def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(qtbot, window, media, tmp_path, monkeypatch):
+    """A paused frame is read with the facts of the file as it is: a new modified time alone, or a new length
+    alone, and it is probed again."""
+    film = tmp_path / "Film.mp4"
+    film.write_bytes(media["clip"].read_bytes())
+    probed = counted_probes(monkeypatch)
+    w = window()
+    v = w.mark.viewer
+    assert w.mark.load_source(film)
+    qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
+    assert probed == ["Film.mp4"]
+    opened = film.stat()
+
+    def probes_to_show(frame: int) -> int:
+        with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, f, img: f == frame):
+            v.seek(frame)
+        return len(probed)
+
+    film.write_bytes(film.read_bytes())                                     # the same length, a new modified time
+    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns + 5_000_000_000))
+    assert film.stat().st_size == opened.st_size
+    retimed = probes_to_show(50)
+    assert retimed > 1, "a new modified time alone probes the file again"
+
+    film.write_bytes(reencode(media["clip"], tmp_path / "smaller.mp4", "-vf", "scale=320:180").read_bytes())
+    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns))             # a new length, the opening's time
+    assert film.stat().st_size != opened.st_size and film.stat().st_mtime_ns == opened.st_mtime_ns
+    assert probes_to_show(100) > retimed, "a new length alone probes the file again"
+    assert set(probed) == {"Film.mp4"}, "each frame probes the file as it is now, as before"
+
+
+def test_a_film_changed_while_it_is_probed_is_probed_again(qtbot, window, media, tmp_path, monkeypatch):
+    """The film's stamp is taken before it is probed: a file replaced during the probe is probed again."""
+    film = tmp_path / "Film.mp4"
+    film.write_bytes(media["clip"].read_bytes())
+    smaller = reencode(media["clip"], tmp_path / "smaller.mp4", "-vf", "scale=320:180").read_bytes()
+    real, probed = video.probe, []
+
+    def probe_then_replace(path, *a, **kw):
+        info = real(path, *a, **kw)
+        if not probed:
+            film.write_bytes(smaller)       # replaced just after it was read
+        probed.append(Path(path).name)
+        return info
+    monkeypatch.setattr(video, "probe", probe_then_replace)
+    monkeypatch.setattr(engine, "probe", probe_then_replace)
+    w = window()
+    v = w.mark.viewer
+    assert w.mark.load_source(film)
+    qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
+    assert len(probed) > 1, "the first frame probed the file as it is now"
 
 
 @pytest.mark.slow
@@ -110,15 +190,6 @@ def test_typing_the_footer_on_a_4k_source_stays_light_and_shows_the_exact_card(q
     qtbot.waitUntil(lambda: v.card_spec.name == long_name and v.view.card is not None
                     and v.view.card.size() == want.size(), timeout=5_000)
     assert v.view.notice == "", "a name that fits the 3840x2160 copy is not refused by a smaller preview"
-
-
-def test_card_follows_the_first_recipient_once_names_are_added(qtbot, window, media):
-    w = window()
-    m = w.mark
-    assert m.load_source(media["clip"])
-    m.add_names(["Name One", "Name Two"])
-    assert m.viewer.recipient.currentText() == "Name One"
-    assert m.viewer.card_spec.name == "Name One"
 
 
 def notice_drawn(view) -> bool:

@@ -51,7 +51,7 @@ card_level(t: float, s: Settings) -> float   # how strongly the card shows t sec
 # opposite), card_size and card_opacity (percent), card_show_s / card_every_s / card_fade_s (0 / 0: all the time;
 # else shown card_show_s at the start of every card_every_s, fading over card_fade_s). As they come they draw the
 # card of 0.8.0. A value out of range is a ValueError before any work.
-grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
+grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None, info=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
 source_chain(info: Info, pre_filter=None) -> str   # the chain a source is read through before marking, and its original when tracing
 check_filters(chain) -> None               # FilterUnavailable, naming them, if the ffmpeg in use lacks a filter of the chain
 chain_filters(chain) -> list[str]; available_filters() -> frozenset[str]

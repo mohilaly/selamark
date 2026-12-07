@@ -58,14 +58,17 @@ def test_everything_in_the_right_panel_is_in_sight_with_nothing_to_scroll(window
 
 
 def test_panel_sizes_stored_for_an_older_layout_are_not_given_to_the_new_panels(window, make_store):
+    scratch = window(make_store("scratch")).mark
+    scratch.main.setSizes([40, 1400, 160])          # nothing like the new panels' own sizes
+    old = scratch.main.saveState()
     store = make_store()
-    w = window(store)
-    old = w.mark.main.saveState()
-    w.close()
     for key in ("mark/top", "mark/split", "mark/top2", "mark/split2", "mark/main2"):    # what 0.9.0 and 0.10.0 kept
         store.save_layout(key, old)
     again = window(store).mark
-    assert again.main.count() == 3 and again.left.count() == 2
+    fresh = window(make_store("fresh")).mark
+    QTest.qWait(50)
+    assert again.main.sizes() == fresh.main.sizes(), "an older layout's panel sizes are not used"
+    assert again.left.sizes() == fresh.left.sizes(), "nor given to the panels on the left"
     again.main.setSizes([320, 700, 400])
     again.save_layout()
     third = window(store).mark

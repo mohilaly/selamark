@@ -20,15 +20,16 @@ from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFaile
 from sela_mark.video import probe, source_chain
 
 from .model import (KEYS_INSIDE_COPIES, ClipFacts, LibraryEntry, MarkJob, Problem, ProblemKind, ScoreRow,
-                    TraceOutcome, Verdict, size_text)
+                    TraceOutcome, Verdict, file_stamp, size_text)
 
 
 def clip_facts(path: Path) -> ClipFacts:
+    stamp = file_stamp(path)        # before the probe: a file changed while it is probed is probed again
     info = probe(path)
     frames = round(info.duration * float(info.fps))
     return ClipFacts(Path(path), info.width // 2 * 2, info.height // 2 * 2, info.fps, info.duration,
                      frames, info.has_audio, info.audio_codec, info.interlaced, Path(path).stat().st_size,
-                     source_chain(info), info.sar, info)
+                     source_chain(info), info.sar, info, stamp)
 
 
 def settings_for(job: MarkJob) -> Settings:
