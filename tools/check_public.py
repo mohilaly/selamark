@@ -41,7 +41,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("a cloud-drive folder", re.compile(r"One[D]rive|Dropbox [(]|Google [D]rive/|Cloud[S]torage/")),
     ("a network share", re.compile(r"(?<![\\\w])\\\\[A-Za-z0-9][A-Za-z0-9.-]*\\[A-Za-z0-9$]")),
     # (not a Windows library named in code, as Inno Setup's 'OpenProcess@kernel32.dll': there is no .dll domain)
-    ("an e-mail address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.)(?![A-Za-z0-9-]+\.dll\b)"
+    ("an e-mail address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.)(?![A-Za-z0-9-]+\.dll(?![\w.-]))"
                                      r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
     ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("an access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b")),

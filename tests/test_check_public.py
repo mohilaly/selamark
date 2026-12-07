@@ -47,6 +47,8 @@ def test_a_term_ending_in_an_underscore_matches_as_a_prefix(tmp_path):
     ("\\\\" + "nas01\\films", "a network share"),
     ("mail me at some.one" + "@" + "studio.com", "an e-mail address"),
     ("mail me at dll" + "@" + "studio.com", "an e-mail address"),
+    ("mail me at me" + "@" + "host.dll.studio.org", "an e-mail address"),
+    ("mail me at me" + "@" + "mail.dll-studio.com", "an e-mail address"),
     ("-----BEGIN RSA " + "PRIVATE KEY-----", "a private key"),
     ("token gh" + "p_" + "a" * 36, "an access token"),
 ])
