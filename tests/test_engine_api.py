@@ -89,6 +89,18 @@ def test_grab_frame_is_the_frame_embed_reads(clip):
 
 
 @pytest.mark.slow
+def test_grab_frame_given_the_probe_reads_the_same_frame_without_probing(clip, monkeypatch):
+    from sela_mark import video
+    info = probe(clip)
+    want = grab_frame(clip, 2.0, (320, 180))
+
+    def no_probe(*a, **kw):
+        raise AssertionError("probed again")
+    monkeypatch.setattr(video, "probe", no_probe)
+    assert np.array_equal(grab_frame(clip, 2.0, (320, 180), info=info), want)
+
+
+@pytest.mark.slow
 def test_probe_names_a_file_that_is_not_a_video(tmp_path):
     text, sound = tmp_path / "notes.mp4", tmp_path / "sound.m4a"
     text.write_text("not a video", encoding="utf-8")
