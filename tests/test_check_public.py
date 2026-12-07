@@ -46,6 +46,7 @@ def test_a_term_ending_in_an_underscore_matches_as_a_prefix(tmp_path):
     ("D:\\One" + "Drive - Studio\\Projects", "a cloud-drive folder"),
     ("\\\\" + "nas01\\films", "a network share"),
     ("mail me at some.one" + "@" + "studio.com", "an e-mail address"),
+    ("mail me at dll" + "@" + "studio.com", "an e-mail address"),
     ("-----BEGIN RSA " + "PRIVATE KEY-----", "a private key"),
     ("token gh" + "p_" + "a" * 36, "an access token"),
 ])
@@ -61,6 +62,7 @@ def test_generic_patterns_find_private_paths_addresses_and_keys(line, what):
     "/" + "home/runner/work",
     "someone" + "@" + "example.com",
     "https://github.com/owner/repo/releases",
+    "external 'OpenProcess" + "@" + "kernel32.dll stdcall';",
 ])
 def test_ordinary_text_passes(line):
     assert cp.check_text("a.md", line, []) == []
