@@ -1,25 +1,27 @@
 """Trace page: drop a file; selamark searches every job this computer knows and answers in one
 card: who, which copy, how sure, how it was found, which jobs were searched. The evidence (the two
 files side by side, the hidden mark, the evidence along the film, every recipient against the bar)
-waits behind Show Evidence."""
+waits behind Show Evidence. Several files dropped together are traced one after another: a list
+says of each who it names, and the file picked there is the one the page shows."""
 from __future__ import annotations
 
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, QStandardPaths, Qt, QUrl, Signal
+from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QRect, QRectF, QSignalBlocker, QSize, QStandardPaths, Qt,
+                            QUrl, Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QProgressBar, QPushButton,
-                               QScrollArea, QSpinBox, QSplitter, QStyledItemDelegate, QTableView, QToolButton,
-                               QVBoxLayout, QWidget)
+                               QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+                               QProgressBar, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyle,
+                               QStyledItemDelegate, QTableView, QToolButton, QVBoxLayout, QWidget)
 
 from sela_mark.checks import checks_log
 
 from . import engine, report, theme
-from .answer import Words, copy_files, earlier_text, shared_text, tried_text, words
+from .answer import Words, and_text, copy_files, earlier_text, shared_text, short_words, tried_text, words
 from .driver import RunDriver
 from .evidence import code_data, code_words, counted, coverage_words, naming_bar, odds_bar, standings
 from .evidence_view import (PRINT, CodeLayout, CodeLegend, CodeStrip, EvidenceTimeline, Legend, PairViewer,
@@ -38,6 +40,38 @@ from .widgets import (ActionBar, DropZone, ElidedLabel, EmptyState, FactsGrid, I
 
 EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
 VIDEO_FILTER = "Video files (*.mp4 *.mov *.mkv *.avi *.m4v *.webm *.ts *.3gp);;All files (*)"
+SAID = Qt.ItemDataRole.UserRole + 1         # a file in the list: what is said of it
+SAID_TONE = Qt.ItemDataRole.UserRole + 2    # and the tone of that (a key of theme.TONE)
+
+
+@dataclass(eq=False)
+class Suspect:
+    """One file to trace: the search made for it, and that search once it ended (None while it
+    waits or is going on)."""
+    facts: ClipFacts
+    request: SearchRequest | None = None
+    run: Run | None = None
+
+
+def file_words(f: Suspect, running: bool) -> tuple[str, str]:
+    """What the list says of a file, and its tone."""
+    if running:
+        return "Tracing…", "warning"
+    if f.run is None:
+        return "Waiting", "neutral"
+    if f.run.phase is Phase.DONE and f.run.outcome is not None:
+        said, tone = short_words(f.run.outcome)
+        return said, tone.value
+    return ("Could not be traced", "warning") if f.run.phase is Phase.FAILED else ("Not traced", "neutral")
+
+
+def traced_words(files: list[Suspect]) -> tuple[str, bool]:
+    """Several files, all searched: how many, how many of them name someone, and whether any does."""
+    done = [f.run.outcome for f in files if f.run is not None and f.run.phase is Phase.DONE and f.run.outcome]
+    named = sum(o.answer in (Answer.EXACT, Answer.MATCH) for o in done)
+    failed = sum(f.run is not None and f.run.phase is Phase.FAILED for f in files)
+    return (f"{len(done)} {'file' if len(done) == 1 else 'files'} traced: {named} {'names' if named == 1 else 'name'} "
+            "someone" + (f"; {failed} could not be traced" if failed else "")), named > 0
 
 
 class ScoresModel(QAbstractTableModel):
@@ -163,6 +197,35 @@ def dot(colour: str, filled: bool, px: int = 16) -> QPixmap:
     p.drawEllipse(QRectF(px / 2 - r, px / 2 - r, 2 * r, 2 * r))
     p.end()
     return pm
+
+
+class SuspectDelegate(QStyledItemDelegate):
+    """A file in the list of suspects: its name, and under it what its search found. The dot has
+    the answer's colour; the words keep to the text colours."""
+
+    ROW = 40
+
+    def sizeHint(self, opt, index: QModelIndex) -> QSize:
+        return QSize(80, self.ROW)
+
+    def paint(self, p: QPainter, opt, index: QModelIndex) -> None:
+        r: QRect = opt.rect
+        on = bool(opt.state & QStyle.StateFlag.State_Selected)
+        tone = index.data(SAID_TONE) or "neutral"
+        p.save()
+        if on:
+            p.fillRect(r, QColor(C["select"]))
+        p.drawPixmap(r.left() + 6, r.top() + 4, dot(TONE[tone], tone != "neutral"))
+        line = QRect(r.left() + 28, r.top() + 4, r.width() - 36, 16)
+        for text, colour, font in ((index.data(Qt.ItemDataRole.DisplayRole), C["text"], theme.ui_font(12)),
+                                   (index.data(SAID) or "", C["text"] if on or tone in ("positive", "info")
+                                    else C["dim"], theme.ui_font(11))):
+            p.setFont(font)
+            p.setPen(QColor(colour))
+            p.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, line.width()))
+            line.translate(0, 17)
+        p.restore()
 
 
 class StepsView(QWidget):
@@ -409,9 +472,11 @@ class TracePage(QWidget):
         super().__init__()
         self.store = store
         self.library = library
-        self.suspect: ClipFacts | None = None
+        self.files: list[Suspect] = []      # the files to trace, in the order they are traced
+        self.shown: Suspect | None = None   # the one in view
+        self._running: Suspect | None = None
+        self._picked = False                # a file was picked in the list: the view no longer follows the search
         self.first: Path | None = None      # a job to try first (Jobs page, Trace a File)
-        self._started: tuple[SearchRequest, ClipFacts] | None = None
         self._evidence_for: SearchOutcome | None = None
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
@@ -426,10 +491,16 @@ class TracePage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self.drop = DropZone("Drop a video to trace", "SELAMARK searches every job on this computer; "
-                             "or click to browse", "search-file")
-        self.drop.dropped.connect(self.load_suspect)
+        self.drop = DropZone("Drop a video to trace", "One file or several. SELAMARK searches every job on this "
+                             "computer; or click to browse", "search-file")
+        self.drop.dropped_all.connect(self.load_suspects)
         self.drop.browse.connect(self.browse_suspect)
+        self.files_view = QListWidget()         # several files: each with what its search found
+        self.files_view.setObjectName("SuspectList")
+        self.files_view.setItemDelegate(SuspectDelegate(self.files_view))
+        self.files_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.files_view.currentRowChanged.connect(self._pick)
+        self.files_view.hide()
         self.suspect_facts = FactsGrid(["File", "Picture", "Duration", "Size"], paths=("File",))
         self.suspect_msg = InlineMessage()
         self.jobs_note = label("", "hint", wrap=True)
@@ -447,6 +518,7 @@ class TracePage(QWidget):
         sb.setSpacing(8)
         sb.addWidget(self.drop)
         sb.addWidget(self.suspect_msg)
+        sb.addWidget(self.files_view)
         sb.addWidget(self.suspect_facts)
         sb.addWidget(self.jobs_note)
         sb.addWidget(self.first_row)
@@ -688,80 +760,189 @@ class TracePage(QWidget):
 
     # ---------- the suspect ----------
 
+    @property
+    def suspect(self) -> ClipFacts | None:
+        """The file in view."""
+        return self.shown.facts if self.shown is not None else None
+
     def browse_suspect(self) -> None:
-        got, _ = QFileDialog.getOpenFileName(self, "Open the suspect file", self.store.last_folder("suspect"),
-                                             VIDEO_FILTER)
+        got, _ = QFileDialog.getOpenFileNames(self, "Open the suspect file, or several",
+                                              self.store.last_folder("suspect"), VIDEO_FILTER)
         if got:
-            self.load_suspect(Path(got))
+            self.load_suspects([Path(g) for g in got])
 
     def load_suspect(self, path: Path) -> bool:
         """Show the file and search for it at once."""
+        return self.load_suspects([path])
+
+    def load_suspects(self, paths: list[Path]) -> bool:
+        """Show these files in place of the ones that were here, and search for each at once, one
+        after another. A file that cannot be opened is named and left out."""
         if self.driver.busy:
             return False
         self.suspect_msg.clear()
-        try:
-            f = engine.clip_facts(path)
-        except Exception as e:      # noqa: BLE001
-            self.suspect_msg.show_message(engine.explain(e).message)
+        files, bad = [], []
+        for path in dict.fromkeys(Path(p) for p in paths):
+            try:
+                files.append(Suspect(engine.clip_facts(path)))
+            except Exception as e:      # noqa: BLE001
+                bad.append((path.name, engine.explain(e).message))
+        if bad:
+            self.suspect_msg.show_message(bad[0][1] if len(paths) == 1 else
+                                          f"Left out, as {'it' if len(bad) == 1 else 'they'} could not be opened: "
+                                          f"{and_text([name for name, _ in bad])}. {bad[0][1]}")
+        if not files:
             return False
-        self.store.save_last_folder("suspect", path)
-        self.suspect = f
-        self.suspect_facts.set({"File": f.path.name, "Picture": f"{f.width} × {f.height}",
-                                "Duration": clock_text(f.duration), "Size": size_text(f.size_bytes)})
-        self.drop.set_text(f.path.name, "Drop another file to trace it instead")
+        self.store.save_last_folder("suspect", files[0].facts.path)
+        self.files, self.shown, self._picked = files, files[0], False
+        with QSignalBlocker(self.files_view):
+            self.files_view.clear()
+            for f in files:
+                item = QListWidgetItem(f.facts.path.name)
+                item.setToolTip(str(f.facts.path))
+                self.files_view.addItem(item)
+                self._say(f)
+            self.files_view.setCurrentRow(0)
+        self.files_view.setFixedHeight(min(6, len(files)) * SuspectDelegate.ROW + 4)
+        self.files_view.setVisible(len(files) > 1)
+        if len(files) > 1:
+            self.drop.set_text(f"{len(files)} files", "Drop other files to trace them instead")
+        else:
+            self.drop.set_text(files[0].facts.path.name, "Drop another file to trace it instead")
+        self._show_file()
         self.driver.edited()
         self.trace()
         self._show_state()
         return True
 
+    def _show_file(self) -> None:
+        f = self.suspect
+        self.suspect_facts.set({"File": f.path.name, "Picture": f"{f.width} × {f.height}",
+                                "Duration": clock_text(f.duration), "Size": size_text(f.size_bytes)} if f else {})
+
+    def _say(self, f: Suspect) -> None:
+        """The list's line for this file: what its search found, or where it stands."""
+        item = self.files_view.item(self.files.index(f))
+        said, tone = file_words(f, f is self._running)
+        item.setData(SAID, said)
+        item.setData(SAID_TONE, tone)
+
+    def _pick(self, row: int) -> None:
+        """A file picked in the list comes into view, with its own answer. One that still waits has
+        nothing to show: the view stays where it was."""
+        f = self.files[row] if 0 <= row < len(self.files) else None
+        if f is None or f is self.shown:
+            return
+        if f.run is None and f is not self._running:
+            with QSignalBlocker(self.files_view):
+                self.files_view.setCurrentRow(self.files.index(self.shown))
+            return
+        self._picked = True
+        self._view(f)
+        self._show_state()
+
+    def _view(self, f: Suspect) -> None:
+        """Put this file in view: its facts, and what its search came to if it has ended."""
+        self.shown = f
+        with QSignalBlocker(self.files_view):
+            self.files_view.setCurrentRow(self.files.index(f))
+        self._show_file()
+        self.result_msg.clear()
+        self.card.evidence_btn.setChecked(False)
+        if f.run is not None:
+            self._show_ended(f.run)
+
     # ---------- the search ----------
 
     def trace(self) -> bool:
+        """Search for every file here, one after another, from the first."""
         if self.driver.busy:
             return False
         self.result_msg.clear()
-        if self.suspect is None:
+        if not self.files:
             self.result_msg.show_message("Choose the suspect file first: drop it on the left or click to browse.")
             return False
-        jobs = self.jobs()
-        if not jobs:
+        if not self.jobs():
             self.result_msg.show_message("There are no jobs on this computer to search yet. Make copies on the Mark "
                                          "page first, or add a job's manifest on the Jobs page.", "info")
             return False
-        request = SearchRequest(self.suspect.path, jobs, self.store.data_dir / "cache", self.first,
-                                float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
-        self._started = (request, self.suspect)
+        for f in self.files:
+            f.request, f.run = None, None
+            self._say(f)
+        self._picked = False
+        self.driver.edited()            # the search that ended last no longer stands for any file here
+        return self._next()
+
+    def _next(self) -> bool:
+        """Start the search of the first file that still waits. False when none does."""
+        f = next((f for f in self.files if f.run is None), None)
+        if f is None:
+            return False
+        f.request = SearchRequest(f.facts.path, self.jobs(), self.store.data_dir / "cache", self.first,
+                                  float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
+        self._running = f
+        self._say(f)
+        if not self._picked:            # the view follows the search until a file is picked
+            self._view(f)
         self.log.clear()
-        self.driver.start(EngineProcess(run_search, request))
+        try:
+            self.driver.start(EngineProcess(run_search, f.request))
+        except Exception:
+            self._running = None
+            self._say(f)
+            raise
         return True
 
     def cancel(self) -> None:
         self.driver.cancel()
 
     @property
+    def run(self) -> Run:
+        """The search of the file in view: the one that ended for it, or the one going on."""
+        f = self.shown
+        return f.run if f is not None and f.run is not None else self.driver.run
+
+    @property
     def outcome(self) -> SearchOutcome | None:
-        return self.driver.run.outcome
+        return self.run.outcome
 
     @property
     def result(self) -> report.Report | None:
-        """The finished search, with the job it answers from and the suspect it was made for."""
-        run = self.driver.run
-        if run.phase is not Phase.DONE:
+        """The finished search of the file in view, with the job it answers from."""
+        run = self.run
+        if run.phase is not Phase.DONE or self.shown is None:
             return None
         o = run.outcome
-        return report.Report(o, self._entry(o.manifest) if o.manifest else None, self._started[1])
+        return report.Report(o, self._entry(o.manifest) if o.manifest else None, self.shown.facts)
 
     def _on_run(self, run: Run, ev) -> None:
         if isinstance(ev, Logged):
             self.log.appendPlainText(ev.text)
-        elif isinstance(ev, Finished):
-            self._show_answer(ev.outcome)
-        elif isinstance(ev, Failed):
-            self.result_msg.show_message(ev.problem.message)
-        elif isinstance(ev, CancelledEv):
-            self.result_msg.show_message("Trace cancelled.", "info")
+        elif isinstance(ev, (Finished, Failed, CancelledEv)):
+            f, self._running = self._running, None
+            if f is not None:
+                f.run = run
+                self._say(f)
+            if isinstance(ev, CancelledEv):         # nothing is started after a cancel
+                for g in self.files:
+                    if g.run is None:
+                        g.run = Run(Phase.CANCELLED)
+                        self._say(g)
+            if f is None or f is self.shown:
+                self._show_ended(run)
+            if self._next():                        # its start shows the state and says the page is busy
+                return
         self._show_state()
-        self.busy_changed.emit(run.busy)
+        self.busy_changed.emit(self.driver.busy)
+
+    def _show_ended(self, run: Run) -> None:
+        """What a search that ended came to, for the file in view: its answer, or why there is none."""
+        if run.phase is Phase.DONE and run.outcome is not None:
+            self._show_answer(run.outcome)
+        elif run.phase is Phase.FAILED and run.problem is not None:
+            self.result_msg.show_message(run.problem.message)
+        elif run.phase is Phase.CANCELLED:
+            self.result_msg.show_message("Trace cancelled.", "info")
 
     def _show_answer(self, o: SearchOutcome) -> None:
         job = self._entry(o.manifest) if o.manifest else None
@@ -789,7 +970,7 @@ class TracePage(QWidget):
         self._evidence_for = o
         t, ev = o.trace, o.trace.evidence
         entry = self._entry(o.manifest)
-        suspect = self._started[1]
+        suspect = self.shown.facts
         original = entry.original_path if entry else engine.manifest_original(o.manifest)
         size, pre = engine.manifest_picture(o.manifest)
         self.pair.set_trace(TraceSource(o.manifest, suspect.path, original, Fraction(ev.fps), suspect.fps,
@@ -811,7 +992,7 @@ class TracePage(QWidget):
         self._shown_id = rid
         who = next((r.name for r in t.rows if r.id == rid), t.accused[0] if t.accused else "")
         data = TimelineData(ev, float(Fraction(ev.fps)), ev.agreement.get(rid) if rid else None, who,
-                            self._started[1].path.name)
+                            self.shown.facts.path.name)
         self.timeline.set_data(data)
         self.timeline.set_playhead(self.pair.moment.original)
         self.timeline_title.setText("EVIDENCE ALONG THE FILM" + (f"  ·  AGREEMENT WITH {who.upper()}"
@@ -840,11 +1021,12 @@ class TracePage(QWidget):
                                            if d.read is not None else [], self._code_named))
 
     def _show_state(self) -> None:
-        run = self.driver.run
-        busy = run.busy
+        queue = self.driver.run             # the search going on, whichever file it is for
+        run = self.run                      # the search of the file in view
+        busy, live = queue.busy, run.busy   # live: the file in view is the one being traced
         done = run.phase is Phase.DONE and run.outcome is not None
-        self.empty.setVisible(not busy and not done)
-        self.steps.setVisible(busy)
+        self.empty.setVisible(not live and not done)
+        self.steps.setVisible(live)
         self.card.setVisible(done)
         shown = done and self.card.evidence_btn.isChecked() and self._evidence_for is run.outcome
         self.evidence.setVisible(shown)
@@ -856,17 +1038,23 @@ class TracePage(QWidget):
         if shown:
             self.table.setFixedHeight(28 + 26 * min(12, len(self.scores.rows)) + 2)
         self.trace_btn.setEnabled(not busy)
-        self.cancel_btn.setEnabled(run.phase is Phase.RUNNING)
+        self.cancel_btn.setEnabled(queue.phase is Phase.RUNNING)
         self.pdf_btn.setEnabled(done)
         for w in (self.drop, self.settings_body):
             w.setEnabled(not busy)
-        if run.phase is Phase.RUNNING:
+        if live:
             self.steps.show_run(run)
-            self.bar.show_progress(run.done, f"{run.message or 'Starting the engine'}   ·   {run.done:.0%}",
-                                   duration_text(run.seconds_left(time.monotonic())))
-        elif run.phase is Phase.CANCELLING:
-            self.steps.show_run(run)
-            self.bar.show_progress(run.done, "Cancelling…")
+        many = len(self.files) > 1
+        if queue.phase is Phase.RUNNING:
+            which = (f"File {self.files.index(self._running) + 1} of {len(self.files)}   ·   "
+                     if many and self._running is not None else "")
+            self.bar.show_progress(queue.done, f"{which}{queue.message or 'Starting the engine'}   ·   "
+                                               f"{queue.done:.0%}", duration_text(queue.seconds_left(time.monotonic())))
+        elif queue.phase is Phase.CANCELLING:
+            self.bar.show_progress(queue.done, "Cancelling…")
+        elif many and queue.phase in (Phase.DONE, Phase.FAILED) and all(f.run is not None for f in self.files):
+            said, named = traced_words(self.files)
+            self.bar.show_progress(1, said, "", "done" if named else "")
         elif done:       # green only when a person is named; a finished search that names nobody stays plain
             named = run.outcome.answer in (Answer.EXACT, Answer.MATCH)
             self.bar.show_progress(1, "Trace finished", "", "done" if named else "")

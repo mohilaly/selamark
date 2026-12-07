@@ -118,8 +118,9 @@ def test_export_says_what_to_do_when_its_folder_is_a_file(window, tmp_path, monk
     monkeypatch.setattr(trace_page, "reports_folder", lambda store: blocked)
     t = window().trace
     o = SearchOutcome(Answer.OTHER_FILM, (Tried(M, "jobA", Film.OTHER),), 0, 1e-6, suspect_sha256=SHA)
-    t.driver.run = Run(Phase.DONE, outcome=o)
-    t._started = (SearchRequest(Path("found.mp4"), (), tmp_path / "cache"), facts())
+    t.files = [trace_page.Suspect(facts(), SearchRequest(Path("found.mp4"), (), tmp_path / "cache"),
+                                  Run(Phase.DONE, outcome=o))]
+    t.shown = t.files[0]
     assert t.export_pdf() is None
     said = t.result_msg.text.text()
     assert t.result_msg.isVisibleTo(t) and str(blocked) in said and "Choose a folder you can write to" in said, said

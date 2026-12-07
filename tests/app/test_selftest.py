@@ -86,7 +86,9 @@ def test_the_self_test_passes_from_source(tmp_path):
                   "trace the second job's copy, nothing chosen", "restart keeps the library",
                   "restart keeps the settings", "reopened after that quit: the jobs, the settings, nothing half made",
                   "the window says its name in capitals and its version",
-                  "a card set to come and go is on the copy when it shows and off when it does not"):
+                  "a card set to come and go is on the copy when it shows and off when it does not",
+                  "three files traced in turn: the list says who each names, and each opens its own answer",
+                  "reveal shows the mark painted into the named copy, and the hidden code given and read"):
         assert check in names
 
 

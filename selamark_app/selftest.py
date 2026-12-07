@@ -273,8 +273,10 @@ def _journey(out: Path, record, report: dict) -> None:
     from sela_mark.video import available_encoders, ffmpeg_paths
 
     from . import theme
+    from .evidence import code_counts
     from .main_window import MainWindow
     from .model import Answer, CardLook, Phase, app_title
+    from .trace_page import SAID
 
     ffmpeg, _ = ffmpeg_paths()
     report["ffmpeg"] = ffmpeg
@@ -411,9 +413,14 @@ def _journey(out: Path, record, report: dict) -> None:
            repr(mo))
     pair.reveal_btn.setChecked(True)
     record("reveal shows the hidden mark", wait(lambda: pair.left.heat is not None, 60), pair.left.notice)
+    code = w.trace.code.data
+    read, same = code_counts(code) if code is not None else (0, 0)
+    record("reveal shows the mark painted into the named copy, and the hidden code given and read",
+           wait(lambda: pair.right.heat is not None, 60) and w.trace.code_box.isVisible() and code is not None
+           and code.who == "Name Two" and read > 0 and same / read > 0.8, w.trace.code_words.text())
     shot(w, "03-trace-match")
     pdf = w.trace.export_pdf(out / "report-match.pdf")
-    record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 4,
+    record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 7,
            str(pdf))
     pair.reveal_btn.setChecked(False)
     plain = reencode(clip, media / "plain.mp4", "-vf", "scale=480:-2")
@@ -427,6 +434,16 @@ def _journey(out: Path, record, report: dict) -> None:
                     "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(other)], check=True, **hide)
     o = trace(other)
     record("trace another film: not our film", o is not None and o.answer is Answer.OTHER_FILM, said(o))
+    t = w.trace
+    t.load_suspects([leak, plain, copies[2]])
+    wait(lambda: not t.driver.busy, 600)
+    listed = [t.files_view.item(i).data(SAID) for i in range(t.files_view.count())]
+    t.files_view.setCurrentRow(0)
+    record("three files traced in turn: the list says who each names, and each opens its own answer",
+           listed == ["Match · Name Two", "No mark found", "Exact copy · اسم تجريبي"] and t.outcome is not None
+           and t.outcome.answer is Answer.MATCH and t.suspect.path == leak and t.card.head.text() == "Name Two",
+           repr(listed))
+    shot(w, "03c-trace-several")
 
     moved = media / "moved" / clip.name
     moved.parent.mkdir(exist_ok=True)
