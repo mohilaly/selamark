@@ -137,15 +137,16 @@ def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fa
     m.parallel.setValue(4)
     sheet.buttons["Done"].click()
     QTest.qWait(20)
-    assert not m.keys.isVisible() and "4 at once" in m.more_note.text()
+    assert not m.keys.isVisible() and "4 at once" in m.more_note.text(), "what is not as it comes is said"
     m.add_names(["Name One"])
     assert m.current_job().parallel == 4 and m.current_job().keys_dir == m.keys.path()
     m.adv_btn.click()
     sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
     assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.alpha, m.seg, m.pre_filter))
     sheet.buttons["Done"].click()
+    assert m.fine_btn.text() == "Exact position"
     m.fine_btn.click()
-    assert m.card_x.isVisible() and m.card_y.isVisible()
+    assert m.card_x.isVisible() and m.card_y.isVisible() and m.fine_btn.text() == "Hide exact position"
     m.card_x.setValue(33)
     assert m.look().x == 0.33
 
@@ -154,10 +155,12 @@ def test_the_main_button_counts_the_copies_and_the_bar_says_what_comes_next(wind
     """"Render All", and "Open a source and add recipients to render" whatever was missing."""
     w, m = shown(window)
     assert m.render_btn.text() == "Render Copies" and "film" in m.bar.stage.text() and "1" in m.bar.stage.text()
+    assert not m.render_btn.isEnabled() and not m.queue_btn.isEnabled(), "nothing to make yet: nothing to press"
     assert m.load_source(fake_source())
-    assert "who gets a copy" in m.bar.stage.text() and "2" in m.bar.stage.text()
+    assert "who gets a copy" in m.bar.stage.text() and "2" in m.bar.stage.text() and not m.render_btn.isEnabled()
     m.add_names(["Name One"])
     assert m.render_btn.text() == "Render 1 Copy" and m.bar.stage.text() == "Ready to make 1 copy"
+    assert m.render_btn.isEnabled() and m.queue_btn.isEnabled()
     m.add_names(["Name Two", "Name Three"])
     assert m.render_btn.text() == "Render 3 Copies"
 
@@ -273,9 +276,12 @@ def test_the_recipients_bar_says_what_can_be_done(window, fake_source, qtbot):
     m.add_btn.click()
     assert [r.name for r in m.rows] == ["Name One"] and m.add_input.text() == ""
     assert m.recipients_panel.count.text() == "1"
+    m.table.clearSelection()
+    assert not m.remove_btn.isEnabled(), "nothing picked: nothing to remove"
     m.table.selectRow(0)
+    assert m.remove_btn.isEnabled()
     m.remove_btn.click()
-    assert not m.rows
+    assert not m.rows and not m.remove_btn.isEnabled()
 
 
 def test_import_file_asks_for_a_file(window, monkeypatch, tmp_path):
@@ -317,3 +323,107 @@ def test_a_time_is_typed_key_by_key_and_taken_when_it_is_whole(window, fake_sour
     QTest.keyClicks(m.card_size.box, "0")
     QTest.keyClick(m.card_size.box, Qt.Key.Key_Return)
     assert m.look().size == 150 and m.card_size.slider.value() == 150
+
+
+# ---- found in the review of 0.11.0 ----
+
+def test_a_name_still_in_the_box_is_part_of_the_job(window, fake_source, fake_render, qtbot):
+    """The last name was typed and Render pressed without Enter: it was left out, and nothing said so."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    m.add_input.setText("Name Two")
+    assert m.add_to_queue() and m.queue[0].names == ("Name One", "Name Two") and m.add_input.text() == ""
+    m.clear_queue()
+    m.add_input.setText("name one")                 # a name the list has: the job waits, and says why
+    assert not m.add_to_queue() and m.rows_msg.text.text() and m.add_input.text() == "name one"
+    m.add_input.clear()
+    m.show_job(m.current_job())
+    m.add_input.setText("Name Nine")                # a queued job put on the page takes nothing typed for another
+    m.show_job(m.current_job())
+    assert m.add_input.text() == "" and [r.name for r in m.rows] == ["Name One", "Name Two"]
+
+
+def test_the_strength_shows_nothing_that_reads_as_more_protection(window, fake_source):
+    """Three bars lit for Stronger read as "best protected", for a setting nobody has tested."""
+    w, m = shown(window)
+    assert not hasattr(m, "mark_bars")
+    said = " ".join(lb.text() for lb in m.sections[2].findChildren(QLabel))
+    assert "nobody sees" not in said, "Stronger may be seen"
+    for i, tested in ((0, False), (1, True), (2, False)):
+        m.strength.buttons[i].click()
+        assert "mark not found" in m.mark_note.text(), "what a trace may answer is said for every choice"
+        assert m.mark_tag.text() == ("TESTED" if tested else "NOT TESTED")
+        assert m.mark_tag.property("state") == ("" if tested else "off")
+
+
+def test_what_is_wrong_with_a_field_in_a_sheet_is_said_in_the_sheet(window, fake_source, monkeypatch, qtbot):
+    """The words came up on the page, under the sheet that had the field."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.more_btn.click()
+    sheet = w.findChild(Sheet)
+    m.keys.set_path(m.copies.path() / "keys", emit=True)
+    assert sheet.isAncestorOf(m.keys_msg) and m.keys_msg.isVisible() and "inside" in m.keys_msg.text.text().lower()
+    assert "More settings" in m.folder_msg.text.text(), "and the page says where the field is"
+    sheet.close()                                   # closed any way at all, the form is the page's again
+    QTest.qWait(20)
+    assert m.more_form.parentWidget() is m and not m.more_form.isVisible()
+    from selamark_app import mark_page
+    monkeypatch.setattr(mark_page, "available_filters", lambda: {"scale"})
+    m.adv_btn.click()
+    sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
+    m.pre_filter.setText("nosuchfilter=1")
+    m.pre_filter.editingFinished.emit()
+    assert sheet.isAncestorOf(m.filter_msg) and m.filter_msg.isVisible() and "nosuchfilter" in m.filter_msg.text.text()
+    m.seg.setFocus()
+    m.seg.lineEdit().setText("2.0")                 # typed, and Done pressed without leaving the box
+    sheet.buttons["Done"].click()
+    assert m.seg.value() == 2.0 and "Advanced" in m.pre_filter_msg.text.text()
+
+
+def test_more_settings_says_only_what_is_not_as_it_comes(window, fake_source):
+    w, m = shown(window)
+    assert m.more_note.text() == "", "as it comes: nothing to say, and no encoder's name on the page"
+    m.set_encoders(["x264", "nvenc"], "nvenc")      # found on this computer after the page opened
+    assert "NVENC" in m.more_note.text().upper()
+    m.set_encoders(["x264", "nvenc"], "x264")
+    m.parallel.setValue(2)
+    assert m.more_note.text() == "changed: 2 at once"
+
+
+def test_a_long_name_in_the_previews_title_widens_nothing(window, fake_source):
+    w, m = shown(window, (1440, 900))
+    assert m.load_source(fake_source())
+    before = w.minimumSizeHint().width()
+    m.add_names(["<b>Name</b> " + "Long " * 60])
+    assert w.minimumSizeHint().width() == before
+    assert m.viewer.who.textFormat() == Qt.TextFormat.PlainText and "<b>Name</b>" in m.viewer.who.toolTip()
+
+
+def test_every_cell_of_a_row_names_its_copys_file(window, fake_source):
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    for col in (0, 1, 3):
+        assert "NameOne" in m.model.data(m.model.index(0, col), Qt.ItemDataRole.ToolTipRole), col
+    assert "rename" in m.model.data(m.model.index(0, 1), Qt.ItemDataRole.ToolTipRole)
+    assert "see that person's copy" in m.names_hint.text() and m.names_hint.isVisible()
+
+
+def test_a_message_closed_by_its_own_button_leaves_no_empty_strip(window, fake_source):
+    w, m = shown(window)
+    m.rows_msg.show_message("Something to say.", "info")
+    m._sync_msg_wrap()
+    assert m.msg_wrap.isVisible()
+    m.rows_msg.close_btn.click()
+    assert not m.msg_wrap.isVisible()
+
+
+
+def test_the_settings_say_they_are_ready_as_they_come(window):
+    """A first look at the third panel read as a form to fill in before anything could be made."""
+    w, m = shown(window, (1440, 900))
+    assert m.settings_hint.isVisible() and "ready" in m.settings_hint.text().lower()
+    assert m.inspector.header.isAncestorOf(m.settings_hint), "in the panel's header: no height taken from the settings"
+    assert m.inspector.minimumSizeHint().width() <= 320, "and no width asked for"

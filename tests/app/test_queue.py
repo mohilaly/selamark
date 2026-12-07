@@ -64,9 +64,9 @@ def test_a_job_is_kept_for_later_and_the_page_is_free_for_the_next(window, make_
 def test_a_job_that_cannot_be_made_is_not_queued(window, fake_source, fake_render):
     w = window()
     m = w.mark
-    assert not m.add_to_queue() and "Open a source video first" in m.rows_msg.text.text()
+    assert not m.add_to_queue() and "Open the film first" in m.rows_msg.text.text()
     assert m.load_source(fake_source())
-    assert not m.add_to_queue() and "Add at least one recipient" in m.rows_msg.text.text()
+    assert not m.add_to_queue() and "Add who gets a copy" in m.rows_msg.text.text()
     assert m.queue == [] and for_copies(m)
 
 

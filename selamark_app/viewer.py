@@ -26,7 +26,7 @@ from sela_mark.video import ffmpeg_paths, grab_frame, source_chain
 from . import theme
 from .model import CARD_XY, ClipFacts, timecode
 from .theme import C
-from .widgets import label, shortcut, tool_button
+from .widgets import ElidedLabel, HugLabel, label, shortcut, tool_button
 
 MAX_PREVIEW = (1280, 720)
 CARD_DELAY_MS = 150                          # typing in the inspector redraws the card once it pauses
@@ -431,8 +431,8 @@ class Viewer(QFrame):
         self.title = label("PREVIEW", name="PanelTitle")
         # Whose copy the picture shows: the person picked in the list of recipients. With nobody
         # there yet it is a sample name, and says so.
-        self.who = label("", "value")
-        self.clip = label("", "hint")
+        self.who = HugLabel("", "value")        # a long name shortens: it never widens the window
+        self.clip = ElidedLabel("", "hint")
         t.addWidget(self.title)
         t.addWidget(self.who)
         t.addWidget(self.clip, 1)
@@ -550,7 +550,8 @@ class Viewer(QFrame):
             self.who.setText("")
             return
         self.who.setText(f"Copy for {name}" if name else f"“{SAMPLE_NAME}” is a sample, until you add who gets a copy")
-        self.who.setToolTip("Click a name in the list to see that person's copy" if name else "")
+        if name:                                # the whole name, cut short or not, and how to see another's
+            self.who.setToolTip(f"{self.who.text()}\nClick a name in the list to see that person's copy")
 
     def _update_card(self) -> None:
         spec = self.card_spec

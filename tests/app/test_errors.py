@@ -29,7 +29,7 @@ def test_form_refusals(window, media, tmp_path):
     w = window()
     m = w.mark
     assert not m.render()
-    assert "Open a source video first" in msg(m.rows_msg)
+    assert "Open the film first" in msg(m.rows_msg)
 
     bogus = tmp_path / "notes.mp4"
     bogus.write_text("not a video", encoding="utf-8")

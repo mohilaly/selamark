@@ -121,7 +121,7 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
 
     w.apply_prefs(replace(w.prefs, header="Private screening copy", encoder="x264", crf=19))
     w.mark.left.setSizes([400, 400])
-    kept = w.mark.left.sizes()[1]
+    kept = w.mark.left.sizes()[0]           # the film's panel: a message above the bar may take room from the list
     w.shutdown()
 
     w2 = window(make_store())
@@ -129,7 +129,7 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     assert w2.mark.header.text() == "Private screening copy" and w2.mark.crf.value() == 19
     assert [e.manifest for e in w2.library.entries] == [manifest]
     assert w2.jobs.model.rowCount() == 1
-    assert abs(w2.mark.left.sizes()[1] - kept) <= 2, "panel sizes remembered"
+    assert abs(w2.mark.left.sizes()[0] - kept) <= 2, "panel sizes remembered"
 
     w2.show_page(2)
     w2.jobs.remove_selected()

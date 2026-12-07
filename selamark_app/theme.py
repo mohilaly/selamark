@@ -244,7 +244,7 @@ QLabel[role="private"] { color: $accent; font-size: 9px; font-weight: 700; lette
     border: 1px solid $accent_lo; border-radius: 3px; padding: 1px 5px; }
 QLabel[role="tag"] { color: $accent; font-size: 9px; font-weight: 700; letter-spacing: 0.8px;
     border: 1px solid $accent_lo; border-radius: 3px; padding: 1px 5px; }
-QLabel[role="tag"][state="off"] { color: $dim; border-color: $edge_hi; }
+QLabel[role="tag"][state="off"] { color: #f2c47c; border-color: #5c4724; }
 #PrefsTitle { font-size: 15px; font-weight: 600; color: $text; }
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {

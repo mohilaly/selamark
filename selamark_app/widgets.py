@@ -10,7 +10,7 @@ from typing import Callable
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent, QPainter, QPen,
                            QValidator)
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
                                QSlider, QToolButton, QVBoxLayout, QWidget)
 
@@ -232,6 +232,42 @@ class ElidedLabel(QLabel):
     def _elide(self) -> None:
         w = max(20, self.width())
         super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, w))
+
+
+class HugLabel(QLabel):
+    """One line of plain text that is as wide as its words when there is room, and shortens at its
+    end when there is not: it never makes its window wider. The whole of it is in the tooltip."""
+
+    def __init__(self, text: str = "", role: str = "value"):
+        super().__init__()
+        self.setProperty("role", role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._full = ""
+        self.setText(text)
+
+    def setText(self, text: str) -> None:
+        self._full = text
+        self.setToolTip(text)
+        self.updateGeometry()
+        self._elide()
+
+    def text(self) -> str:
+        """All of it, whatever part of it there is room to show."""
+        return self._full
+
+    def sizeHint(self) -> QSize:
+        return QSize(self.fontMetrics().horizontalAdvance(self._full) + 2, super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._elide()
+
+    def _elide(self) -> None:
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(1, self.width())))
 
 
 class FactsGrid(QWidget):
@@ -632,11 +668,28 @@ class Sheet(QWidget):
         self.window().removeEventFilter(self)
         for w in self._covered:
             w.setEnabled(True)
-        if self.body is not None:           # the form is its owner's again, out of sight
+        self._covered = []
+        self._give_back()
+        self.close()
+
+    def refit(self) -> None:
+        """The body changed its height (a message came or went)."""
+        self._fit()
+
+    def _give_back(self) -> None:
+        """The form is its owner's again, out of sight, with a number still being typed in it taken."""
+        if self.body is not None:
+            w = self.focusWidget()
+            if isinstance(w, QAbstractSpinBox) and self.body.isAncestorOf(w):
+                w.interpretText()
             self.body.hide()
             self.body.setParent(self._body_home)
             self.body = None
-        self.close()
+
+    def closeEvent(self, e) -> None:
+        if self.body is not None or self._covered:      # closed some other way than by one of its buttons
+            self.dismiss()
+        super().closeEvent(e)
 
     def eventFilter(self, obj, ev) -> bool:
         if obj is self.window() and ev.type() == QEvent.Type.Resize:
@@ -835,26 +888,6 @@ class Switch(QAbstractButton):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(C["disabled"] if not live else C["on_accent"] if on else C["text"]))
         p.drawEllipse(QRectF(x, track.top() + 2, d, d))
-
-
-class LevelBars(QWidget):
-    """Three bars, some of them lit: how much of something, at a glance."""
-
-    def __init__(self):
-        super().__init__()
-        self.lit = 0
-        self.setFixedSize(24, 16)
-
-    def set(self, lit: int) -> None:
-        self.lit = lit
-        self.update()
-
-    def paintEvent(self, e) -> None:
-        p = QPainter(self)
-        p.setPen(Qt.PenStyle.NoPen)
-        for i, h in enumerate((6, 11, 16)):
-            p.setBrush(QColor(C["accent"] if i < self.lit and self.isEnabled() else C["edge"]))
-            p.drawRoundedRect(QRectF(i * 8, 16 - h, 6, h), 1, 1)
 
 
 class AnchorGrid(QWidget):
