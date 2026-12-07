@@ -44,9 +44,15 @@ a = Analysis(
     datas=datas,
     hiddenimports=hidden,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "PySide6.QtWebEngineCore", "PySide6.QtQml",
-              "PySide6.QtQuick", "PySide6.Qt3DCore"],
+              "PySide6.QtQuick", "PySide6.Qt3DCore", "PySide6.QtNetwork"],
     noarchive=False,
 )
+# Never loaded by the app (no process of the installed self-test loads them): OpenCV's own video plugin on Windows
+# (video goes through the bundled ffmpeg), Qt's TLS and network-information plugins (the update check uses
+# Python's ssl; with PySide6.QtNetwork left out, OpenSSL is packaged only where Python's ssl links it), and
+# Pillow's AVIF and WebP codecs (imported only if present). Qt's network library stays: a Qt plugin links it.
+UNUSED = ("opencv_videoio_ffmpeg", "plugins/tls/", "plugins/networkinformation/", "PIL/_avif.", "PIL/_webp.")
+a.binaries = [b for b in a.binaries if not any(u in b[0].replace("\\", "/") for u in UNUSED)]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
