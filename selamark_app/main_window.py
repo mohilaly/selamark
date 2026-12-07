@@ -411,9 +411,10 @@ class MainWindow(QMainWindow):
 
     def show_update_outcome(self) -> Sheet | None:
         """At a start after Update Now: whether it worked, once."""
+        noted = (self.update_folder / update.PENDING).exists()
         got = update.outcome(self.update_folder)
-        if not update.others_running(self.running_folder):
-            update.clear_leftovers(self.update_folder)
+        if not noted and not update.others_running(self.running_folder):
+            update.clear_leftovers(self.update_folder)      # never at the start that reads a note
         if got is None:
             return None
         ok, text = got

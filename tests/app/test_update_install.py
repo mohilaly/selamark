@@ -1014,6 +1014,25 @@ def test_a_hand_over_that_fails_keeps_the_window_open(installing, github, qtbot,
     assert "Setup.exe could not start" in open_sheet(w).text.text()
 
 
+def test_the_first_start_after_an_update_leaves_what_the_installer_still_uses(window):
+    """The new version may open while Setup is still finishing: it says it is updated, and the
+    attempt's files go at a later start."""
+    import sela_mark
+    w = window()
+    folder = w.store.data_dir / "update"
+    attempt = folder / "selamark-99.0.0-abc123"
+    attempt.mkdir(parents=True)
+    busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        note(folder, to=sela_mark.__version__, attempt=attempt.name, helper=busy.pid)
+        assert w.show_update_outcome().title.text() == "SELAMARK is updated"
+        assert attempt.exists()
+    finally:
+        busy.kill()
+        busy.wait()
+    assert w.show_update_outcome() is None and not attempt.exists(), "a later start clears it"
+
+
 @pytest.mark.parametrize("installed", [True, False])
 def test_the_next_start_says_whether_the_update_was_installed(window, installed):
     import sela_mark
