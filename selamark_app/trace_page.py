@@ -21,10 +21,10 @@ from sela_mark.checks import checks_log
 from . import engine, report, theme
 from .answer import Words, copy_files, earlier_text, shared_text, tried_text, words
 from .driver import RunDriver
-from .evidence import counted, coverage_words, naming_bar, odds_bar, standings
-from .evidence_view import (PRINT, EvidenceTimeline, Legend, PairViewer, StandingsChart, StandingsLayout,
-                            TimelineData, TimelineLayout, TraceSource, paint_standings, paint_timeline, picture,
-                            reveal_picture)
+from .evidence import code_data, code_words, counted, coverage_words, naming_bar, odds_bar, standings
+from .evidence_view import (PRINT, CodeLayout, CodeLegend, CodeStrip, EvidenceTimeline, Legend, PairViewer,
+                            StandingsChart, StandingsLayout, TimelineData, TimelineLayout, TraceSource, paint_code,
+                            paint_standings, paint_timeline, picture, reveal_picture)
 from .model import (BOUND_HEAD, PHONE_NOTE, PRESENCE_FOUND, SEARCH_STEPS, Answer, CancelledEv, ClipFacts, Failed, Finished,
                     Library, LibraryEntry, Logged, Phase, Run, ScoreRow, SearchOutcome, SearchRequest,
                     TraceOutcome, Verdict, breaks_at_separators, clock_text, duration_text, odds_text, original_gap,
@@ -505,12 +505,30 @@ class TracePage(QWidget):
         self.coverage.setContentsMargins(12, 0, 12, 0)
         self.legend = Legend()
         self.timeline_box = well(self.timeline_title, tl_body, self.legend)
+        # The hidden code itself: the bits the shown copy was given, beside the bits read from the file.
+        self.code = CodeStrip()
+        self.code_title = label("", name="PanelTitle")
+        self.code_words = label("", "hint", wrap=True)
+        self.code_words.setContentsMargins(12, 0, 12, 0)
+        code_body = QWidget()
+        kb = QVBoxLayout(code_body)
+        kb.setContentsMargins(0, 0, 0, 0)
+        kb.setSpacing(4)
+        kb.addWidget(self.code)
+        kb.addWidget(self.code_words)
+        self.code_legend = CodeLegend()
+        self.code_box = well(self.code_title, code_body, self.code_legend)
+        self.code_box.hide()                # shown with the mark: Reveal Hidden Mark opens both
         self.chart = StandingsChart()
         self.chart.picked.connect(self._show_recipient)
         self.facts = FactsBox()
         self.pair.moved.connect(lambda m: self.timeline.set_playhead(m.original))
+        self.pair.moved.connect(lambda m: self.code.set_playhead(m.original))
         self.timeline.seeked.connect(self.pair.show_original)
+        self.code.seeked.connect(self.pair.show_original)
+        self.pair.reveal_btn.toggled.connect(lambda on: self.code_box.setVisible(on and self.code.data is not None))
         self._shown_id: str | None = None
+        self._code_named = False            # the code strip shows a copy the trace named
         self.scores = ScoresModel()
         self.table = QTableView()
         self.table.setModel(self.scores)
@@ -554,6 +572,7 @@ class TracePage(QWidget):
         evl.setContentsMargins(0, 0, 0, 0)
         evl.setSpacing(10)
         evl.addWidget(self.pair, 1)
+        evl.addWidget(self.code_box)
         evl.addWidget(self.timeline_box)
         evl.addWidget(ranked_row)
         self._show_details(False)
@@ -798,6 +817,27 @@ class TracePage(QWidget):
         self.timeline_title.setText("EVIDENCE ALONG THE FILM" + (f"  ·  AGREEMENT WITH {who.upper()}"
                                                                  if rid and not ev.exact else ""))
         self.coverage.setText(coverage_words(ev) + ("" if ev.exact else f" {block_words(data)}"))
+        self._show_code(rid or (t.rows[0].id if ev.exact and t.rows else None), who)
+
+    def _show_code(self, rid: str | None, who: str) -> None:
+        """The hidden code of this recipient's copy beside what was read, and that copy's mark
+        beside the suspect's when the mark is revealed. An exact copy shows the copy it is."""
+        t = self.outcome.trace
+        given = engine.recipient_code(self.outcome.manifest, rid) if rid else None
+        self.code_box.setVisible(given is not None and self.pair.reveal_btn.isChecked())
+        self.pair.show_copy_of(rid if given is not None else None, who)
+        if given is None:
+            self.code.set_data(None)
+            self._code_named = False
+            return
+        d = code_data(t.evidence, given, who)
+        self.code.set_data(d)
+        self.code.set_playhead(self.pair.moment.original)
+        self.code_legend.set_read(d.read is not None)
+        self.code_title.setText(f"THE HIDDEN CODE  ·  COPY MADE FOR {who.upper()}")
+        self._code_named = any(r.id == rid and (r.accused or r.exact) for r in t.rows)
+        self.code_words.setText(code_words(d, [r.bit_agreement for r in t.rows if r.id != rid and not r.exact]
+                                           if d.read is not None else [], self._code_named))
 
     def _show_state(self) -> None:
         run = self.driver.run
@@ -811,6 +851,7 @@ class TracePage(QWidget):
         if not done and self._evidence_for is not None:
             self.pair.set_trace(None, None, 1.0, ("", ""))
             self.timeline.set_data(None)
+            self.code.set_data(None)
             self._evidence_for = None
         if shown:
             self.table.setFixedHeight(28 + 26 * min(12, len(self.scores.rows)) + 2)
@@ -884,10 +925,18 @@ class TracePage(QWidget):
             p, rect, d, PRINT, at)) if d else None
         chart = picture(report.PAGE_W, StandingsLayout.height(len(rows)), lambda p, rect: paint_standings(
             p, rect, rows, bar, PRINT, self._shown_id)) if rows else None
+        # On paper the shown copy's own mark and code stand beside the file's only when the trace named that copy.
+        k, seg = (self.code.data, self.code.at) if self._code_named else (None, None)
+        code = picture(report.PAGE_W, CodeLayout.height(k) + 4, lambda p, rect: paint_code(
+            p, rect, k, PRINT, seg)) if k is not None else None
+        marks = shown is not None and not exact
         return report.Pictures(shown.suspect if shown else None, shown.original if shown else None,
                                self.pair.left_tc.text(), self.pair.right_tc.text(),
-                               reveal_picture(shown, self.pair.right.aspect) if shown and not exact else None,
-                               timeline, chart, d.who if d and d.track is not None else "")
+                               reveal_picture(shown, self.pair.right.aspect) if marks else None,
+                               timeline, chart, d.who if d and d.track is not None else "",
+                               reveal_picture(shown, self.pair.right.aspect, given=True)
+                               if marks and k is not None else None,
+                               code, self.code_words.text() if k is not None else "", k.who if k is not None else "")
 
     def shutdown(self) -> None:
         self.pair.shutdown()

@@ -13,7 +13,7 @@ from PIL import Image
 
 from sela_mark.card import REGULAR
 from sela_mark import pattern as pt
-from sela_mark.detect import detect, mark_residual
+from sela_mark.detect import detect, mark_given, mark_residual, recipient_code
 from sela_mark.embed import Manifest, Settings, embed, preview_card, render_visible
 from sela_mark.errors import NoFfmpeg, NotAVideo
 from sela_mark.progress import Cancelled
@@ -369,6 +369,55 @@ def test_mark_residual_shows_the_hidden_mark(marked, clip, tmp_path):
         return float(np.sqrt(np.mean(r ** 2)))
     copy = rms(next(marked["out"].glob("mk_r002_*.mp4")))
     assert copy > 3 * rms(plain) and rms(clip) < 1e-3      # the test clip is noisy: its re-encode is too
+
+
+@pytest.mark.slow
+def test_mark_given_is_the_mark_the_copy_holds(marked):
+    """What the key gave one recipient's copy at one moment, made from the key and the original
+    alone, is what `mark_residual` finds in that copy there, and not what it finds in the other
+    recipient's copy where their codes differ."""
+    m = Manifest.load(marked["manifest"])
+    a, b = (r.id for r in m.recipients)
+    codes = {rid: recipient_code(marked["manifest"], rid) for rid in (a, b)}
+    n_segs = -(-m.n_frames // m.seg_frames)
+    assert codes[a].shape == (n_segs, 4) and set(np.unique(codes[a])) <= {-1, 1}
+    seg = next(k for k in range(1, n_segs - 1) if np.all(codes[a][k] == -codes[b][k]) or
+               np.sum(codes[a][k] != codes[b][k]) >= 3)      # a second their copies were painted (nearly) opposite
+    frame = seg * m.seg_frames + m.seg_frames // 2
+
+    def alike(x, y):
+        return float(np.sum(x * y) / (np.linalg.norm(x) * np.linalg.norm(y)))
+    given = {rid: mark_given(marked["manifest"], None, frame, rid) for rid in (a, b)}
+    found = {rid: mark_residual(marked["manifest"], marked["out"] / r.file, None, frame, frame)
+             for rid, r in zip((a, b), m.recipients)}
+    for rid in (a, b):
+        assert given[rid].shape == found[rid].shape == pt.grid_size(m.width, m.height)[::-1]
+        assert 0.3 < float(np.sqrt(np.mean(given[rid] ** 2))) < 3, "in grey levels, about the strength set"
+    assert alike(given[a], found[a]) > 0.5 and alike(given[b], found[b]) > 0.5
+    assert alike(given[a], found[b]) < 0 and alike(given[b], found[a]) < 0
+    edge = mark_given(marked["manifest"], None, seg * m.seg_frames, a)
+    assert np.abs(edge).max() < 0.5 * np.abs(given[a]).max(), "it fades in at the start of each segment, as painted"
+    assert mark_given(marked["manifest"], None, frame, "r999") is None
+    assert mark_given(marked["manifest"], None, m.n_frames + 5 * m.seg_frames, a) is None
+    assert recipient_code(marked["manifest"], "r999") is None
+
+
+@pytest.mark.slow
+def test_the_evidence_keeps_each_bit_as_it_was_read(marked, leak):
+    """Per segment and tile, between -1 and 1: held against `recipient_code`, it is the share of
+    bits that agree which each row reports. An exact copy is not read, so it has none."""
+    res = detect(marked["manifest"], leak, log=lambda *_: None)
+    m = Manifest.load(marked["manifest"])
+    soft = np.array(res.evidence.soft)
+    assert soft.shape == (-(-m.n_frames // m.seg_frames), 4) and np.abs(soft).max() <= 1
+    read = soft != 0
+    assert read.sum() == res.usable_bits
+    for row in res.rows:
+        code = recipient_code(marked["manifest"], row["id"])
+        assert (np.sign(soft[read]) == code[read]).mean() == pytest.approx(row["bit_agreement"], abs=1e-9)
+    assert res.rows[0]["bit_agreement"] > 0.8
+    exact = detect(marked["manifest"], next(marked["out"].glob("mk_r002_*.mp4")), log=lambda *_: None)
+    assert exact.evidence.soft == []
 
 
 @pytest.mark.slow

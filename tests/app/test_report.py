@@ -80,9 +80,14 @@ def test_a_heading_stays_on_the_page_of_its_picture(qapp):
     """"Evidence along the film" could end a page with its chart on the next. However long
     the list of jobs above it, every heading starts the page its picture is on, and a picture's
     caption stays on its page too."""
+    from selamark_app import theme
+    theme.apply(qapp)                   # the app's own fonts: the pages break where the app's do
     pics = report.Pictures(picture(320, 180), picture(320, 180), "00:00:01:00", "00:00:01:00", picture(320, 180),
-                           picture(h=150), picture(h=220), "Name One")
-    for n in range(0, 60, 2):
+                           picture(h=150), picture(h=220), "Name One", picture(320, 180), picture(h=120),
+                           "38 of the 40 bits read from this file are the ones the copy made for Name One carries.",
+                           "Name One")
+    seen = set()
+    for n in range(0, 60):
         tried = tuple(Tried(Path(f"job{i}.manifest.json"), f"job{i}", Film.OTHER) for i in range(n))
         o = SearchOutcome(Answer.MATCH, (Tried(M, "jobA", Film.SAME, verdict=Verdict.MATCH),) + tried, 1, 1e-6, M,
                           match(), suspect_sha256=SHA)
@@ -91,14 +96,16 @@ def test_a_heading_stays_on_the_page_of_its_picture(qapp):
         b = doc.begin()
         while b.isValid():
             if b.text() in ("Evidence along the film", "The same moment in both files", "The hidden mark",
-                            "Every recipient against the bar for naming"):
+                            "The hidden code", "Every recipient against the bar for naming"):
+                seen.add(b.text())
                 below = b.next()
-                if b.text() == "Evidence along the film":
+                if b.text() in ("Evidence along the film", "The hidden code"):
                     below = below.next()             # the picture's caption
-                top = doc.documentLayout().blockBoundingRect(b).top()
-                end = doc.documentLayout().blockBoundingRect(below).bottom()
+                # where the lines are: a caption that did not fit the foot of a page is on the next
+                top, end = report.block_span(doc, b)[0], report.block_span(doc, below)[1]
                 assert int(top // h) == int((end - 1) // h), (n, b.text())
             b = b.next()
+    assert "The hidden code" in seen
 
 
 def test_export_says_what_to_do_when_its_folder_is_a_file(window, tmp_path, monkeypatch):

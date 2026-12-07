@@ -3,10 +3,12 @@ the same moment, the hidden mark on demand, the evidence along the film in block
 recipient against the bar. Frames are decoded off the UI thread; the PDF carries the same pictures."""
 import threading
 
+import pytest
 from conftest import reencode, wait_idle
 from PySide6.QtCore import QPoint, QRect, Qt
 
 from selamark_app import evidence_view
+from selamark_app.evidence import code_counts
 from selamark_app.model import Phase, Verdict
 
 
@@ -67,13 +69,29 @@ def test_a_match_shows_both_frames_the_mark_the_timeline_and_the_bar(qtbot, wind
     assert tl.playhead == v.moment.original
     frames_shown(qtbot, v)
 
+    # Reveal Hidden Mark: what the suspect holds at the left, what the named copy was given at the
+    # right, and under them the code itself, given and read.
+    code, rows = t.code, t.outcome.trace.rows
+    assert not t.code_box.isVisible() and v.right.heat is None
     v.reveal_btn.setChecked(True)
-    qtbot.waitUntil(lambda: v.left.heat is not None, timeout=30_000)
+    qtbot.waitUntil(lambda: v.left.heat is not None and v.right.heat is not None, timeout=30_000)
     assert "amplified" in v.left.caption and "noise" in v.left.caption
+    assert "Name Two" in v.right.caption and "key" in v.right.caption, "drawn from the key, and it says so"
+    assert t.code_box.isVisible() and code.data.who == "Name Two" and "NAME TWO" in t.code_title.text()
+    read, same = code_counts(code.data)
+    assert read == t.outcome.trace.usable_bits and same / read == pytest.approx(rows[0].bit_agreement)
+    assert f"{same:,} of the {read:,} bits" in t.code_words.text() and "does not name" not in t.code_words.text()
+    assert code.at == v.moment.original // 24, "the strip marks the second in view"
+    qtbot.mouseClick(code, Qt.MouseButton.LeftButton, pos=code.point_for(3))
+    assert v.moment.original // 24 == 3 and code.at == 3 and tl.playhead == v.moment.original
+    named = t.export_pdf(tmp_path / "named.pdf").read_bytes().count(b"/Subtype /Image")
+    assert named >= 7, "both frames, both marks, the code, the timeline and the chart"
 
-    other = t.outcome.trace.rows[1].id
+    other = rows[1].id
     qtbot.mouseClick(chart, Qt.MouseButton.LeftButton, pos=chart.row_point(1))
-    assert chart.selected == other and tl.data.who == t.outcome.trace.rows[1].name, "the timeline follows the pick"
+    assert chart.selected == other and tl.data.who == rows[1].name, "the timeline follows the pick"
+    assert code.data.who == rows[1].name and f"does not name {rows[1].name}" in t.code_words.text()
+    qtbot.waitUntil(lambda: rows[1].name in v.right.caption, timeout=30_000)
 
     v.example(1)
     assert v.moment in v.samples
@@ -81,6 +99,9 @@ def test_a_match_shows_both_frames_the_mark_the_timeline_and_the_bar(qtbot, wind
 
     pdf = t.export_pdf(tmp_path / "report.pdf").read_bytes()
     assert pdf.count(b"/Subtype /Image") >= 4, "frames, the mark, the timeline and the chart"
+    assert pdf.count(b"/Subtype /Image") == named - 2, "on paper, no mark or code of a copy the trace did not name"
+    v.reveal_btn.setChecked(False)
+    assert not t.code_box.isVisible() and v.right.heat is None, "and the original is itself again"
 
 
 def test_an_exact_copy_and_an_unmarked_file_show_why(qtbot, window, media, tmp_path, monkeypatch):
@@ -101,11 +122,17 @@ def test_an_exact_copy_and_an_unmarked_file_show_why(qtbot, window, media, tmp_p
     def no_mark(*a, **kw):
         raise AssertionError("an exact copy's report computes no hidden mark")
     monkeypatch.setattr(evidence_view, "mark_residual", no_mark)
+    monkeypatch.setattr(evidence_view, "mark_given", no_mark)
     monkeypatch.setattr(trace_page, "reveal_picture", no_mark)
     assert t.export_pdf(tmp_path / "exact.pdf") is not None, t.result_msg.text.text()
     monkeypatch.undo()
     t.pair.reveal_btn.setChecked(True)
-    qtbot.waitUntil(lambda: t.pair.left.heat is not None, timeout=30_000)
+    qtbot.waitUntil(lambda: t.pair.left.heat is not None and t.pair.right.heat is not None, timeout=30_000)
+    # the copy it is: that copy's mark at the right, and the code it carries (nothing was read)
+    assert "Name One" in t.pair.right.caption
+    assert t.code_box.isVisible() and t.code.data.who == "Name One" and t.code.data.read is None
+    assert "byte for byte" in t.code_words.text() and "Nothing needed reading" in t.code_words.text()
+    assert t.code.layout_().read is None, "one lane: the code given"
 
     plain = reencode(media["clip"], tmp_path / "plain.mp4", "-vf", "scale=480:-2")
     assert t.load_suspect(plain)

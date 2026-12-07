@@ -32,6 +32,14 @@ MARGIN = 2 / 2.54 * DPI     # 2 cm, as Qt keeps when it prints a document
 MARK_NOTE = ("What the suspect file holds beyond the original at this moment, lined up and amplified 100 times "
              "so the invisible mark can be seen: warm where the file is brighter, cool where it is darker. "
              "It includes compression noise; the verdict rests on the statistics, not on this picture.")
+GIVEN_NOTE = ("The picture on the right is made from the job's key and the original alone: it is the mark that copy "
+              "was given at this moment. Where the two look alike, the file carries that copy's mark.")
+CODE_NOTE = ("A column for each step of the code around the moment shown above, a row for each part of the picture: "
+             "the bit the copy was given (top), the bit read from the file (middle, fainter where it was read less "
+             "clearly) and whether the two are the same (bottom: green the same, red not). Orange is 1, blue is 0. "
+             "The orange frame marks the moment shown above.")
+CODE_NOTE_EXACT = ("A column for each step of the code around the moment shown above, a row for each part of the "
+                   "picture. Orange is 1, blue is 0. The orange frame marks the moment shown above.")
 DIFF_NOTE = ("What the suspect file holds beyond the original at this moment, lined up and amplified 100 times: "
              "warm where the file is brighter, cool where it is darker. It is mostly compression noise: no mark "
              "of ours was found in this file.")
@@ -48,6 +56,10 @@ class Pictures:
     timeline: QImage | None
     standings: QImage | None
     who: str                        # whose agreement the timeline shows
+    given: QImage | None = None     # the mark painted into the shown recipient's copy at the same moment
+    code: QImage | None = None      # the code that copy was given, beside the bits read from the file
+    code_words: str = ""
+    code_who: str = ""              # whose copy `given` and `code` are of
 
 
 @dataclass(frozen=True)
@@ -78,9 +90,19 @@ def pictures_html(r: Report) -> str:
     if pics.mark is not None and not exact:
         marked = r.outcome.trace.verdict in (Verdict.MATCH, Verdict.NO_MATCH)       # our mark is there
         title, note = ("The hidden mark", MARK_NOTE) if marked else ("Difference from the original", DIFF_NOTE)
-        out.append(f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}'>"
-                   f"<img src='mark.png' width='{half}'></td><td width='12'></td><td valign='top' class='cap'>"
-                   f"{note}</td></tr></table>")
+        if pics.given is not None:
+            out.append(f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}' valign='top'>"
+                       f"<img src='mark.png' width='{half}'><br><span class='cap'>Found in the suspect file</span></td>"
+                       f"<td width='12'></td><td width='{half}' valign='top'><img src='given.png' width='{half}'><br>"
+                       f"<span class='cap'>Painted into the copy made for {html.escape(pics.code_who)}</span></td>"
+                       f"</tr></table><p class='cap'>{note} {GIVEN_NOTE}</p>")
+        else:
+            out.append(f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}'>"
+                       f"<img src='mark.png' width='{half}'></td><td width='12'></td><td valign='top' class='cap'>"
+                       f"{note}</td></tr></table>")
+    if pics.code is not None:
+        out.append(f"<h3>The hidden code</h3><p><img src='code.png' width='{PAGE_W}'></p>"
+                   f"<p class='cap'>{html.escape(pics.code_words)} {CODE_NOTE if not exact else CODE_NOTE_EXACT}</p>")
     if pics.timeline is not None:
         if exact:
             words = ("Every frame of the suspect file is the issued copy's own: the file is byte for byte the copy. "
@@ -110,7 +132,7 @@ def add_pictures(doc: QTextDocument, pics: Pictures | None) -> None:
     if pics is None:
         return
     for name, img in (("suspect.png", pics.suspect), ("original.png", pics.original),
-                      ("mark.png", pics.mark),
+                      ("mark.png", pics.mark), ("given.png", pics.given), ("code.png", pics.code),
                       ("timeline.png", pics.timeline), ("standings.png", pics.standings)):
         if img is not None:
             doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(name), img)
@@ -211,11 +233,25 @@ log beside its key.</p>
 </body></html>"""
 
 
+def block_span(doc: QTextDocument, b) -> tuple[float, float]:
+    """Where a block's lines are on the document's pages, top and bottom. A paragraph that did not
+    fit the foot of a page has its lines on the next one while `blockBoundingRect` still gives the
+    place it would have had, so the lines are asked. (A block in a table cell places its lines
+    from the cell, not the document: for it the rectangle is right.)"""
+    r = doc.documentLayout().blockBoundingRect(b)
+    tl = b.layout()
+    if tl is None or not tl.lineCount() or QTextCursor(b).currentTable() is not None:
+        return r.top(), r.bottom()
+    y0 = tl.position().y()
+    lines = [tl.lineAt(i) for i in range(tl.lineCount())]
+    return y0 + min(ln.y() for ln in lines), y0 + max(ln.y() + ln.height() for ln in lines)
+
+
 def keep_sections_together(doc: QTextDocument) -> None:
     """A section (a heading and what follows, up to the next heading) that would run over a page
     break starts the next page, when it fits on one; a longer one at least keeps its heading with
     its first block. So a heading never ends a page, nor a caption leave its picture."""
-    lay, h = doc.documentLayout(), doc.pageSize().height()
+    h = doc.pageSize().height()
     room = h - 2 * MARGIN
     auto = QTextBlockFormat.PageBreakFlag.PageBreak_Auto
 
@@ -230,9 +266,9 @@ def keep_sections_together(doc: QTextDocument) -> None:
                 section.append(nxt)
                 nxt = nxt.next()
             if f.headingLevel() and f.pageBreakPolicy() == auto and len(section) > 1:
-                top = lay.blockBoundingRect(b).top()
-                bottom = max(lay.blockBoundingRect(x).bottom() for x in section)
-                first = lay.blockBoundingRect(section[1]).bottom()
+                top = block_span(doc, b)[0]
+                bottom = max(block_span(doc, x)[1] for x in section)
+                first = block_span(doc, section[1])[1]
                 if page(top) != page(bottom - 1) and (bottom - top <= room or page(top) != page(first - 1)):
                     f.setPageBreakPolicy(QTextBlockFormat.PageBreakFlag.PageBreak_AlwaysBefore)
                     QTextCursor(b).setBlockFormat(f)

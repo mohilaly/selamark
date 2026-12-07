@@ -6,9 +6,12 @@ import numpy as np
 import pytest
 
 from sela_mark.detect import Evidence
-from selamark_app.evidence import (FULL_SCALE, Moment, TimeMap, block_segments, blocks, clips, columns,
-                                   coverage_words, detail_range, heat_rgba, naming_bar, running_total, standings)
-from selamark_app.evidence_view import SCREEN, z_colour
+from PySide6.QtCore import QRectF
+
+from selamark_app.evidence import (FULL_SCALE, Moment, TimeMap, block_segments, blocks, clips, code_counts, code_data,
+                                   code_window, code_words, columns, coverage_words, detail_range, heat_rgba,
+                                   naming_bar, running_total, standings)
+from selamark_app.evidence_view import HEAD_W, SCREEN, CodeLayout, z_colour
 from selamark_app.model import ScoreRow, TraceOutcome, Verdict
 
 
@@ -129,3 +132,51 @@ def test_heat_shows_sign_and_strength_and_leaves_nothing_where_nothing_differs()
     warm, cool = rgba[0, 1], rgba[0, 2]
     assert warm[0] > warm[2] and cool[2] > cool[0] and warm[3] == cool[3] > 200
     assert 0 < rgba[0, 3, 3] < warm[3]
+
+
+# ---- the hidden code: what a copy was given, beside what was read ----
+
+GIVEN = np.array([[1, -1, 1, 1], [-1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]], np.int8)
+
+
+def test_the_code_strip_counts_the_bits_read_as_given():
+    ev = evidence([(0, 0), (24, 24), (48, 48)], n_frames=96, covered=[24, 24, 24, 0])
+    ev.soft = [[0.9, -0.8, 0.7, 0.2], [-0.6, 0.5, 0.0, -0.9], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
+    d = code_data(ev, GIVEN, "Name One")
+    assert d.segments == 4 and d.covered.tolist() == [True, True, True, False] and d.read.shape == (4, 4)
+    assert code_counts(d) == (7, 6), "seven bits read, one of them the other way"
+    words = code_words(d, [0.57, 0.71])
+    assert words.startswith("6 of the 7 bits read from this file are the ones the copy made for Name One carries (86%).")
+    assert "57% to 71%" in words and "shares some bits" in words and "does not name" not in words
+    assert "The other copy’s code fits 57% of them" in code_words(d, [0.57])
+    assert code_words(d, [0.57], named=False).endswith("This does not name Name One: a person is named only past "
+                                                       "the bar below.")
+    ev.soft = [[0.0] * 4] * 4
+    assert "No bit could be read" in code_words(code_data(ev, GIVEN, "Name One"), [])
+
+
+def test_an_exact_copy_has_only_the_code_it_was_given():
+    ev = evidence([(0, 0)], n_frames=96, covered=[24] * 4, exact=True)
+    d = code_data(ev, GIVEN, "Name One")
+    assert d.read is None and code_counts(d) == (0, 0)
+    words = code_words(d, [])
+    assert "byte for byte the copy made for Name One" in words and "4 bits every 1 s" in words
+    L = CodeLayout(d, QRectF(0, 0, 800, 200), 0)
+    assert L.read is None and L.same is None and L.bottom < CodeLayout(code_data(
+        evidence([(0, 0)], n_frames=96, covered=[24] * 4), GIVEN, "x"), QRectF(0, 0, 800, 200), 0).bottom + 1
+
+
+def test_a_long_films_code_is_shown_around_the_moment_in_view():
+    assert code_window(12, 5, 100) == (0, 12), "a short film: all of it"
+    assert code_window(7200, 0, 100) == (0, 100)
+    assert code_window(7200, 3600, 100) == (3550, 3650), "the second in view sits in the middle"
+    assert code_window(7200, 7199, 100) == (7100, 7200)
+    n = 7200
+    ev = evidence([(0, 0)], n_frames=n * 24, covered=[24] * n)
+    d = code_data(ev, np.ones((n, 4), np.int8), "Name One")
+    L = CodeLayout(d, QRectF(0, 0, 1000, 200), 3600)
+    assert L.first <= 3600 < L.stop and L.stop - L.first == int((1000 - HEAD_W - 8) // 9)
+    assert L.seg_at(L.x_of(3600) + 1) == 3600 and L.seg_at(HEAD_W - 5) is None
+    short = CodeLayout(code_data(evidence([(0, 0)], n_frames=96, covered=[24] * 4), GIVEN, "x"),
+                       QRectF(0, 0, 1000, 200), 0)
+    assert short.x_of(4) == pytest.approx(1000 - 8), "a short film's code takes the whole width, as its timeline does"
