@@ -1,4 +1,5 @@
 """The viewer: scrub, step, and play at the clip's own rate."""
+import os
 import subprocess
 import threading
 import time
@@ -73,7 +74,8 @@ def test_a_film_is_probed_once_however_many_frames_it_shows(qtbot, window, media
 
 
 def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(qtbot, window, media, tmp_path, monkeypatch):
-    """A paused frame is read with the facts of the file as it is: replaced, it is probed again."""
+    """A paused frame is read with the facts of the file as it is: a new modified time alone, or a new length
+    alone, and it is probed again."""
     film = tmp_path / "Film.mp4"
     film.write_bytes(media["clip"].read_bytes())
     probed = counted_probes(monkeypatch)
@@ -82,10 +84,24 @@ def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(qtbot, windo
     assert w.mark.load_source(film)
     qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
     assert probed == ["Film.mp4"]
+    opened = film.stat()
+
+    def probes_to_show(frame: int) -> int:
+        with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, f, img: f == frame):
+            v.seek(frame)
+        return len(probed)
+
+    film.write_bytes(film.read_bytes())                                     # the same length, a new modified time
+    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns + 5_000_000_000))
+    assert film.stat().st_size == opened.st_size
+    retimed = probes_to_show(50)
+    assert retimed > 1, "a new modified time alone probes the file again"
+
     film.write_bytes(reencode(media["clip"], tmp_path / "smaller.mp4", "-vf", "scale=320:180").read_bytes())
-    with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, frame, img: frame == 50):
-        v.seek(50)
-    assert len(probed) > 1 and set(probed) == {"Film.mp4"}, "each frame probes the file as it is now, as before"
+    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns))             # a new length, the opening's time
+    assert film.stat().st_size != opened.st_size and film.stat().st_mtime_ns == opened.st_mtime_ns
+    assert probes_to_show(100) > retimed, "a new length alone probes the file again"
+    assert set(probed) == {"Film.mp4"}, "each frame probes the file as it is now, as before"
 
 
 def test_a_film_changed_while_it_is_probed_is_probed_again(qtbot, window, media, tmp_path, monkeypatch):
