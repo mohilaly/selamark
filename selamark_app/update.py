@@ -50,7 +50,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QLockFile, QObject, Signal
 
 from sela_mark import __version__
 
@@ -177,10 +177,14 @@ class Release:
     def asset(self, name: str | None) -> Asset | None:
         return next((a for a in self.assets if a.name == name), None) if name else None
 
+    def signed(self) -> bool:
+        """Whether the release carries the list of files and the list's signature. Whether the
+        signature is right is known only once read."""
+        return all(self.asset(n) for n in (SUMS, SUMS_SIG))
+
     def installable(self) -> bool:
-        """Whether the release has what Update Now needs: this computer's installer, the list of
-        files and the list's signature. Whether the signature is right is known only once read."""
-        return all(self.asset(n) for n in (installer_name(self.version), SUMS, SUMS_SIG))
+        """Whether the release has what Update Now needs: signed, with this computer's installer."""
+        return self.signed() and self.asset(installer_name(self.version)) is not None
 
     def short_notes(self, max_lines: int = 10, max_chars: int = 700) -> str:
         """The notes as plain lines, cut short with a pointer to the release page."""
@@ -330,7 +334,10 @@ class _StayOnTheApi(urllib.request.HTTPRedirectHandler):
         target = urllib.parse.urljoin(req.full_url, newurl)
         if not allowed_api_url(target) or (_local(target) and not _local(req.full_url)):
             raise UpdateError(Problem.SERVER, f"redirected off {API_HOST} to {target}")
-        return super().redirect_request(req, fp, code, msg, headers, target)
+        new = super().redirect_request(req, fp, code, msg, headers, target)
+        if fp is not None:
+            fp.close()                      # its body is never read (urllib would read all of it)
+        return new
 
 
 def _retry_after(headers, now: float) -> float | None:
@@ -375,7 +382,10 @@ class _StayOnGitHubFiles(urllib.request.HTTPRedirectHandler):
         target = urllib.parse.urljoin(req.full_url, newurl)
         if not download_redirect_ok(req.full_url, target):
             raise UpdateError(Problem.SERVER, f"a download redirected to {target}")
-        return super().redirect_request(req, fp, code, msg, headers, target)
+        new = super().redirect_request(req, fp, code, msg, headers, target)
+        if fp is not None:
+            fp.close()                      # its body is never read (urllib would read all of it)
+        return new
 
 
 def _open(url: str, timeout: float, download: bool = False):
@@ -422,14 +432,14 @@ def fetch_latest(url: str = LATEST_URL, timeout: float = TIMEOUT_S) -> Release:
 def _get(url: str, cap: int, sink: Callable[[bytes], None], progress: Callable[[int, int], None] | None = None,
          cancel: threading.Event | None = None, size: int | None = None) -> None:
     """Stream one release file to `sink`. More than `cap` bytes, or than the release said it has,
-    is DAMAGED; `cancel` set stops it (CANCELLED)."""
+    is DAMAGED; `cancel` set stops it (CANCELLED) at the next bytes in, or the next 30 s of none."""
+    _go_on(cancel)
     try:
         with _open(url, DOWNLOAD_TIMEOUT_S, download=True) as r:
             got, total = 0, size or int(r.headers.get("Content-Length") or 0) or 0
             while True:
-                if cancel is not None and cancel.is_set():
-                    raise UpdateError(Problem.CANCELLED)
-                chunk = r.read(1 << 20)
+                _go_on(cancel)
+                chunk = r.read1(1 << 20)            # what has come in: Stop never waits for a full chunk
                 if not chunk:
                     break
                 got += len(chunk)
@@ -442,12 +452,12 @@ def _get(url: str, cap: int, sink: Callable[[bytes], None], progress: Callable[[
         raise UpdateError(Problem.OFFLINE, str(e)) from None
 
 
-def _small(rel: Release, name: str, cap: int) -> bytes:
+def _small(rel: Release, name: str, cap: int, cancel: threading.Event | None = None) -> bytes:
     a = rel.asset(name)
     if a is None:
         raise UpdateError(Problem.NOT_SIGNED, f"the release has no {name}")
     parts: list[bytes] = []
-    _get(a.url, cap, parts.append, size=a.size)
+    _get(a.url, cap, parts.append, cancel=cancel, size=a.size)
     return b"".join(parts)
 
 
@@ -468,7 +478,7 @@ def download_installer(rel: Release, folder: Path, progress: Callable[[int, int]
     inst = rel.asset(name)
     if inst is None:
         raise UpdateError(Problem.NO_INSTALLER, f"no {name or 'installer for this computer'} in release {rel.tag}")
-    sums = signed_sums(_small(rel, SUMS, MAX_SUMS), _small(rel, SUMS_SIG, 1024))
+    sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))
     want = sums.get(name)
     if want is None:
         raise UpdateError(Problem.NOT_SIGNED, f"{name} is not in the signed {SUMS}")
@@ -557,9 +567,11 @@ MAX_NOTE = 4096
 MAC_RESULT = "result.txt"           # the macOS helper's last word, in the attempt's folder
 INSTALL_LOG = "install.log"         # Setup's log (Windows), in the attempt's folder
 OLD_APP = re.compile(r"\.SELAMARK\.app\.old-\d+")      # the helper keeps the old app so until the new one starts
+HELPER_APPS = re.compile(r"\.SELAMARK\.app\.(?:old|new)-\d+")    # and what it leaves if stopped half-way
 MAC_HELPER = r"""#!/bin/sh
 # SELAMARK's update helper (selamark_app/update.py): wait for SELAMARK to quit, put the new
-# SELAMARK.app in its place, open it. If the new one cannot go in, the old one is put back. The old
+# SELAMARK.app beside the old one (a copy, when the update folder is on another disk), swap the two
+# by renaming, and open the new one. If the new one cannot go in, the old one is put back. The old
 # one is kept beside it, hidden, until the new one has started.
 pid=$1; staged=$2; target=$3; result=$4; opener=$5
 n=0
@@ -567,17 +579,26 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
   n=$((n + 1))
   if [ "$n" -ge 600 ]; then
-    echo "SELAMARK did not quit within 2 minutes, so the new version was not put in place." > "$result"
+    echo "SELAMARK did not quit within 2 minutes, so nothing was changed." > "$result"
     exit 1
   fi
 done
+new="$(dirname "$target")/.$(basename "$target").new-$$"
 old="$(dirname "$target")/.$(basename "$target").old-$$"
-if ! mv "$target" "$old" 2>>"$result.log"; then
-  echo "macOS did not let the old SELAMARK be moved aside, so the new version was not put in place." > "$result"
+if ! mv "$staged" "$new" 2>>"$result.log"; then
+  rm -rf "$new"
+  echo "macOS did not let the new SELAMARK be put beside the old one, so nothing was changed." > "$result"
   "$opener" "$target"
   exit 1
 fi
-if ! mv "$staged" "$target" 2>>"$result.log"; then
+if ! mv "$target" "$old" 2>>"$result.log"; then
+  rm -rf "$new"
+  echo "macOS did not let the old SELAMARK be moved aside, so nothing was changed." > "$result"
+  "$opener" "$target"
+  exit 1
+fi
+if ! mv "$new" "$target" 2>>"$result.log"; then
+  rm -rf "$new"
   if mv "$old" "$target" 2>>"$result.log"; then
     echo "macOS did not let the new SELAMARK be put in place; the old one is back." > "$result"
     "$opener" "$target"
@@ -696,13 +717,24 @@ def _held(path: Path, digest: str):
         yield
 
 
+def _write_note(folder: Path, note: dict) -> None:
+    """The note, written whole as a new file and then renamed into place: never through a link
+    or a file already there, never half-written."""
+    fd, tmp = tempfile.mkstemp(prefix=".pending-", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(note, f)
+        os.replace(tmp, folder / PENDING)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def hand_over(rel: Release, ready: Ready, folder: Path, pid: int | None = None) -> None:
-    """Start what installs `ready` once this app has quit, and note it for the next start. The
-    caller quits right after."""
+    """Start what installs `ready` once this app has quit, then note it for the next start. The
+    caller quits right after; if it cannot (an UpdateError here), the installer, still waiting
+    for it, gives up without installing (after a minute on Windows, two on macOS)."""
     pid = os.getpid() if pid is None else pid
-    note = {"from": __version__, "to": rel.version, "attempt": ready.attempt.name}
-    pending = folder / PENDING
-    pending.write_text(json.dumps(note), encoding="utf-8")
     try:
         if _here()[0] == "darwin":
             target = running_bundle()
@@ -720,13 +752,12 @@ def hand_over(rel: Release, ready: Ready, folder: Path, pid: int | None = None) 
             with _held(ready.path, ready.digest):
                 started = subprocess.Popen(cmd, cwd=str(ready.attempt), close_fds=True, creationflags=flags)
     except OSError as e:
-        pending.unlink(missing_ok=True)
         raise UpdateError(Problem.INSTALL, str(e)) from None
-    except UpdateError:
-        pending.unlink(missing_ok=True)
-        raise
-    with contextlib.suppress(OSError):     # the installer's process: a start while it works waits for it
-        pending.write_text(json.dumps({**note, "helper": started.pid}), encoding="utf-8")
+    try:
+        _write_note(folder, {"from": __version__, "to": rel.version, "attempt": ready.attempt.name,
+                             "helper": started.pid})
+    except OSError as e:
+        raise UpdateError(Problem.INSTALL, f"the note for the next start could not be written: {e}") from None
 
 
 def _note(folder: Path) -> dict | None:
@@ -745,7 +776,7 @@ def _note(folder: Path) -> dict | None:
         data = json.loads(raw.decode("utf-8"))
         to = data["to"]
         parse_version(to)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
     attempt, helper = data.get("attempt"), data.get("helper")
     return {"to": to,
@@ -800,17 +831,19 @@ def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None
         pending.unlink(missing_ok=True)
         return None
     to, attempt = note["to"], folder / note["attempt"] if note["attempt"] else None
-    if (current != to and note["helper"] is not None and _running(note["helper"])
-            and not (attempt is not None and (attempt / MAC_RESULT).exists())):
+    working = (note["helper"] is not None and _running(note["helper"])
+               and not (attempt is not None and (attempt / MAC_RESULT).exists()))
+    if current != to and working:
         return None                         # the installer is still at work: the version it leaves says how it went
     pending.unlink(missing_ok=True)
     if current == to:
-        clear_old(folder)
-        bundle = running_bundle() if _here()[0] == "darwin" else None
-        if bundle is not None:
-            for p in bundle.parent.iterdir():
-                if OLD_APP.fullmatch(p.name) and p.is_dir() and not p.is_symlink():
-                    shutil.rmtree(p, ignore_errors=True)
+        if not working:                     # else a later start clears it (clear_leftovers)
+            clear_old(folder)
+            bundle = running_bundle() if _here()[0] == "darwin" else None
+            if bundle is not None:
+                for p in bundle.parent.iterdir():
+                    if HELPER_APPS.fullmatch(p.name) and p.is_dir() and not p.is_symlink():
+                        shutil.rmtree(p, ignore_errors=True)
         return True, f"SELAMARK is updated to {to}. Your jobs, keys and settings are as they were."
     why = _words(attempt / MAC_RESULT) if attempt is not None else ""
     text = f"SELAMARK {to} was not installed; this is still {current}."
@@ -819,6 +852,42 @@ def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None
     if attempt is not None and (attempt / INSTALL_LOG).is_file():
         text += f"\n\nThe installer's log: {attempt / INSTALL_LOG}"
     return False, text + f"\n\nYou can try Update Now again, or get the installer from {RELEASES_PAGE}."
+
+
+def clear_leftovers(folder: Path) -> None:
+    """At a start with no other SELAMARK open: what earlier attempts left (a stopped download, one
+    put off with Not Now, one cleared away while its installer still ran), but an attempt handed
+    over and waiting for its outcome."""
+    if folder.is_dir():
+        note = _note(folder)
+        clear_old(folder, keep=note.get("attempt") if note else None)
+
+
+# ---------- other copies of SELAMARK ----------
+
+def register_running(folder: Path) -> QLockFile | None:
+    """This copy's mark in `folder` while it runs: a lock file named by its process id, which
+    others_running sees in other copies and which ends with this process."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(folder / f"{os.getpid()}.lock"))
+    lock.setStaleLockTime(0)                # only its process ending makes it stale, never its age
+    return lock if lock.tryLock(0) else None
+
+
+def others_running(folder: Path) -> bool:
+    """Whether another copy of SELAMARK runs on this computer for this user. A mark left by a copy
+    that ended without letting go is removed."""
+    mine = f"{os.getpid()}.lock"
+    for p in sorted(folder.glob("*.lock")) if folder.is_dir() else []:
+        if p.name == mine:
+            continue
+        other = QLockFile(str(p))
+        other.setStaleLockTime(0)
+        if other.tryLock(0):                # its copy has ended
+            other.unlock()
+        elif other.error() == QLockFile.LockError.LockFailedError:
+            return True
+    return False
 
 
 def _browse(url: str) -> None:
@@ -866,6 +935,7 @@ class Downloader(QObject):
         self.release, self.folder = release, folder
         self.stop = threading.Event()
         self._shown = 0
+        self._thread: threading.Thread | None = None
 
     def _progress(self, got: int, total: int) -> None:
         if got - self._shown >= (1 << 20) or got == total:     # about once a megabyte
@@ -884,7 +954,16 @@ class Downloader(QObject):
                 self.failed.emit(e)
             except Exception as e:                                  # noqa: BLE001 (never take the app down)
                 self.failed.emit(UpdateError(Problem.INSTALL, repr(e)))
-        threading.Thread(target=work, daemon=True, name="selamark-update-download").start()
+        self._thread = threading.Thread(target=work, daemon=True, name="selamark-update-download")
+        self._thread.start()
+
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def wait(self, timeout: float) -> None:
+        """Until the worker has ended (after a stop it clears its attempt), for at most `timeout` s."""
+        if self._thread is not None:
+            self._thread.join(timeout)
 
 
 def now_utc() -> datetime:

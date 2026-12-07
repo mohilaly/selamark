@@ -1,5 +1,6 @@
-"""Updates: the app reads the latest release from GitHub's API and offers a newer one. Get It opens
-the release's page on github.com in the browser, and only a page under the repository's releases;
+"""Updates: the app reads the latest release from GitHub's API and offers a newer one. Release Page
+and Get It open the release's page on github.com in the browser, and only a page under the
+repository's releases;
 Update Now (test_update_install.py) installs only what the release key signed. Every case runs
 against a local HTTP server that answers as GitHub would; nothing here reaches the internet."""
 import json
@@ -311,17 +312,19 @@ def sheet_title(w):
 
 
 def test_check_for_updates_offers_a_newer_release_and_opens_its_page(updating, github, qtbot):
+    """This release carries no signature (test_update_install.py has signed ones): it is offered
+    as unsigned, with its page."""
     w, opened = updating
     github.publish("v99.0.0", body="## Faster traces\n\n- <b>not markup</b> & more")
     w.check_for_updates()
     qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is available", timeout=10000)
     s = open_sheet(w)
-    assert list(s.buttons) == ["Later", "Get It"]
+    assert list(s.buttons) == ["Later", "Release Page"]
     text = s.text.text()
     assert f"You have {sela_mark.__version__}. Released 20 Dec 2026." in text
     assert "<b>not markup</b> & more" in text, "notes are shown as written"
-    assert "SHA256SUMS.txt" in text and "browser" in text
-    s.buttons["Get It"].click()
+    assert "not signed with SELAMARK's release key" in text
+    s.buttons["Release Page"].click()
     assert opened == [PAGE + "v99.0.0"]
     assert github.hits == ["/repos/owner/selamark/releases/latest"], "nothing is downloaded"
 

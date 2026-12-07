@@ -47,7 +47,8 @@ Filename: "{app}\selamark.exe"; Flags: nowait; Check: Relaunch
 [Code]
 // Update Now starts this Setup and quits; /waitpid=<its process id> makes Setup wait (up to a
 // minute) until SELAMARK has closed, so it replaces no file in use. If it is still open after that,
-// Setup installs nothing and says so in its log. Without /waitpid Setup goes on at once, as before.
+// or Setup cannot tell (any failure to look at the process but "no such process"), Setup installs
+// nothing and says so in its log. Without /waitpid Setup goes on at once, as before.
 function OpenProcess(dwDesiredAccess: Cardinal; bInheritHandle: Boolean; dwProcessId: Cardinal): Cardinal;
   external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(hHandle: Cardinal; dwMilliseconds: Cardinal): Cardinal;
@@ -57,13 +58,17 @@ function CloseHandle(hObject: Cardinal): Boolean;
 
 function InitializeSetup(): Boolean;
 var
-  Pid, Handle, Waited: Cardinal;
+  Pid, Handle, Waited, Err: Cardinal;
 begin
   Result := True;
   Pid := StrToIntDef(ExpandConstant('{param:waitpid|0}'), 0);
   if Pid > 0 then begin
     Handle := OpenProcess($00100000, False, Pid);       { SYNCHRONIZE }
-    if Handle <> 0 then begin
+    Err := DLLGetLastError;
+    if (Handle = 0) and (Err <> 87) then begin          { 87: no such process, so it has closed }
+      Log(Format('Could not tell whether SELAMARK (process %d) has closed (error %d): nothing installed', [Pid, Err]));
+      Result := False;
+    end else if Handle <> 0 then begin
       Waited := WaitForSingleObject(Handle, 60000);     { 0: it closed }
       CloseHandle(Handle);
       if Waited <> 0 then begin

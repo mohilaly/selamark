@@ -210,6 +210,66 @@ def test_a_stopped_download_leaves_nothing(github, tmp_path):
     assert e.value.problem is Problem.CANCELLED and not any(tmp_path.iterdir())
 
 
+def test_stop_ends_a_download_that_trickles_in(tmp_path, monkeypatch):
+    """A server that sends a byte now and then never makes Stop wait for a whole chunk."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Trickle(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(1 << 20))
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Trickle)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    t = time.monotonic()
+    try:
+        with pytest.raises(UpdateError) as e:
+            update._get(f"http://127.0.0.1:{server.server_port}/x", 1 << 21, lambda c: None, cancel=stop)
+    finally:
+        server.shutdown()
+    assert e.value.problem is Problem.CANCELLED and time.monotonic() - t < 3
+
+
+def test_a_redirect_is_followed_without_reading_its_body():
+    class Body:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+        def read(self, *a):
+            raise AssertionError("the redirect's body is never read")
+    import urllib.request
+    body = Body()
+    req = urllib.request.Request(update.DOWNLOADS + "v1.0.0/selamark-1.0.0-win64-setup.exe")
+    new = update._StayOnGitHubFiles().redirect_request(
+        req, body, 302, "Found", {}, "https://release-assets.githubusercontent.com/x")
+    assert new is not None and body.closed
+
+
+def test_stop_before_the_signed_list_arrives_downloads_nothing(github, tmp_path):
+    publish(github)
+    stop = threading.Event()
+    stop.set()
+    rel = latest(github)
+    github.hits.clear()
+    with pytest.raises(UpdateError) as e:
+        update.download_installer(rel, tmp_path, cancel=stop)
+    assert e.value.problem is Problem.CANCELLED and github.hits == [], "not even the list is asked for"
+
+
 def test_a_file_already_in_the_way_is_neither_used_nor_written_through(github, tmp_path):
     """The installer is written only as a new file: one already there (planted, or a link elsewhere)
     is not taken as the download, not written to and not deleted."""
@@ -381,7 +441,11 @@ def test_the_installer_script_waits_and_opens_it_again():
     assert "{param:waitpid|0}" in iss and "WaitForSingleObject" in iss
     assert "{param:relaunch|no}" in iss and 'Check: Relaunch' in iss
     code = iss[iss.index("function InitializeSetup"):]
-    assert "Result := False" in code[code.index("WaitForSingleObject"):code.index("end else")]
+    wait = code.index("WaitForSingleObject")
+    assert "Result := False" in code[wait:code.index("end else", wait)]
+    after = code[code.index("DLLGetLastError"):]
+    assert "(Err <> 87)" in after and "Result := False" in after, \
+        "only 'no such process' counts as closed; any other failure to look installs nothing"
 
 
 class Started:
@@ -410,6 +474,27 @@ def test_the_hand_over_starts_the_installer_and_notes_it(monkeypatch, tmp_path):
         assert kw["creationflags"] & subprocess.DETACHED_PROCESS, "it outlives this app"
     note = json.loads((tmp_path / update.PENDING).read_text(encoding="utf-8"))
     assert note == {"from": update.__version__, "to": "99.0.0", "attempt": ready.attempt.name, "helper": 31337}
+
+
+def test_the_note_is_written_once_the_installer_has_started(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(update.subprocess, "Popen",
+                        lambda cmd, **kw: seen.append((tmp_path / update.PENDING).exists()) or Started())
+    update.hand_over(REL, a_ready(tmp_path), tmp_path, pid=4242)
+    assert seen == [False] and (tmp_path / update.PENDING).exists()
+    assert not [p for p in tmp_path.iterdir() if p.is_file() and p.name != update.PENDING], "no temporary file left"
+
+
+def test_the_note_never_writes_through_a_link_in_its_place(monkeypatch, tmp_path):
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("keep me")
+    try:
+        (tmp_path / update.PENDING).symlink_to(target)
+    except OSError:
+        pytest.skip("this account cannot make symbolic links")
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: Started())
+    update.hand_over(REL, a_ready(tmp_path), tmp_path, pid=4242)
+    assert target.read_text() == "keep me" and not (tmp_path / update.PENDING).is_symlink()
 
 
 def test_an_installer_changed_after_its_check_is_not_started(monkeypatch, tmp_path):
@@ -491,8 +576,10 @@ def test_the_mac_hand_over_starts_the_helper_from_the_attempts_folder(monkeypatc
 posix = pytest.mark.skipif(sys.platform == "win32" or shutil.which("sh") is None, reason="the helper is a sh script")
 
 
-def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, env: dict | None = None
+def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, refuse: tuple[str, ...] = ()
                ) -> tuple[subprocess.CompletedProcess, Path]:
+    """The helper, as hand_over starts it, against a stand-in app that quits after `wait` s. `refuse`:
+    patterns of the moves a stand-in mv refuses (by its first argument)."""
     target = tmp_path / "Applications" / "SELAMARK.app"
     (target / "Contents").mkdir(parents=True)
     (target / "Contents" / "old").write_text("old")
@@ -505,6 +592,14 @@ def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, env: dict | 
     opener = tmp_path / "opener.sh"
     opener.write_text('#!/bin/sh\necho "$1" >> "$(dirname "$0")/opened"\n', encoding="utf-8")
     opener.chmod(0o755)
+    env = None
+    if refuse:
+        bin_ = tmp_path / "bin"
+        bin_.mkdir()
+        cases = "".join(f'  {pat}) exit 1;;\n' for pat in refuse)
+        (bin_ / "mv").write_text(f'#!/bin/sh\ncase "$1" in\n{cases}esac\nexec /bin/mv "$@"\n')
+        (bin_ / "mv").chmod(0o755)
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"}
     app = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({wait})"])
     t = time.monotonic()
     done = subprocess.run(["sh", str(helper), str(app.pid), str(staged), str(target), str(tmp_path / "result.txt"),
@@ -531,29 +626,54 @@ def test_the_mac_helper_puts_the_new_app_in_place_after_the_app_quits(tmp_path):
 
 
 @posix
-def test_the_mac_helper_puts_the_old_app_back_when_the_new_one_cannot_go_in(tmp_path):
+def test_the_mac_helper_changes_nothing_when_the_new_app_cannot_be_put_beside_the_old(tmp_path):
     done, target = run_helper(tmp_path, staged_ok=False)
+    assert done.returncode == 1
+    assert (target / "Contents" / "old").exists() and beside(target) == ["SELAMARK.app"]
+    assert "nothing was changed" in (tmp_path / "result.txt").read_text()
+    assert (tmp_path / "opened").read_text().strip() == str(target)
+
+
+@posix
+def test_the_mac_helper_puts_the_old_app_back_when_the_new_one_cannot_go_in(tmp_path):
+    done, target = run_helper(tmp_path, refuse=("*.new-*",))
     assert done.returncode == 1
     assert (target / "Contents" / "old").exists(), "the old app is where it was"
     assert "old one is back" in (tmp_path / "result.txt").read_text()
     assert (tmp_path / "opened").read_text().strip() == str(target)
-    assert beside(target) == ["SELAMARK.app"]
+    assert beside(target) == ["SELAMARK.app"], "the new one beside it is cleared away"
 
 
 @posix
 def test_the_mac_helper_says_where_the_old_app_is_when_it_cannot_put_it_back(tmp_path):
-    """The new app cannot go in and the old one cannot go back (a stand-in mv refuses that move):
-    the result says so and where the old one is, never that it is back."""
-    bin_ = tmp_path / "bin"
-    bin_.mkdir()
-    (bin_ / "mv").write_text('#!/bin/sh\ncase "$1" in *.old-*) exit 1;; esac\nexec /bin/mv "$@"\n')
-    (bin_ / "mv").chmod(0o755)
-    done, target = run_helper(tmp_path, staged_ok=False, env={**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"})
+    """The new app cannot go in and the old one cannot go back: the result says so and where the
+    old one is, never that it is back."""
+    done, target = run_helper(tmp_path, refuse=("*.new-*", "*.old-*"))
     assert done.returncode == 1
     said = (tmp_path / "result.txt").read_text()
-    old = [n for n in beside(target) if n != "SELAMARK.app"]
+    old = [n for n in beside(target) if update.OLD_APP.fullmatch(n)]
     assert "is back" not in said and len(old) == 1 and old[0] in said
     assert not (tmp_path / "opened").exists(), "there is nothing to open"
+
+
+# ---------- other copies of SELAMARK ----------
+
+def test_other_running_copies_are_seen_and_ended_ones_are_not(tmp_path):
+    from PySide6.QtCore import QLockFile
+    folder = tmp_path / "running"
+    mine = update.register_running(folder)
+    assert mine is not None and not update.others_running(folder)
+    other = QLockFile(str(folder / "1.lock"))     # another copy holding its lock (here, this process)
+    assert other.tryLock(0)
+    try:
+        assert update.others_running(folder)
+    finally:
+        other.unlock()
+    ended = folder / "2.lock"                     # a copy that ended without letting go
+    subprocess.run([sys.executable, "-c", "import os, sys; from PySide6.QtCore import QLockFile; "
+                    "l = QLockFile(sys.argv[1]); assert l.tryLock(0); os._exit(0)", str(ended)], check=True)
+    assert ended.exists() and not update.others_running(folder)
+    mine.unlock()
 
 
 # ---------- the next start ----------
@@ -629,6 +749,16 @@ def test_a_damaged_note_is_dropped(tmp_path, body):
     assert update.outcome(tmp_path) is None and not (tmp_path / update.PENDING).exists()
 
 
+def test_a_note_too_deep_to_read_is_dropped(tmp_path, monkeypatch):
+    """Python 3.13 reads a note nested as deep as 4 KiB allows; a Python that cannot still starts."""
+    note(tmp_path)
+
+    def deep(*a, **k):
+        raise RecursionError("maximum recursion depth exceeded")
+    monkeypatch.setattr(update.json, "loads", deep)
+    assert update.outcome(tmp_path) is None and not (tmp_path / update.PENDING).exists()
+
+
 def test_a_start_while_the_installer_still_works_leaves_the_note_for_the_new_version(tmp_path):
     """The old version opened again while Setup (or the helper) runs: it says nothing and keeps the
     note, and the new version, or a start after the installer has ended, says how it went."""
@@ -643,6 +773,34 @@ def test_a_start_while_the_installer_still_works_leaves_the_note_for_the_new_ver
         busy.wait()
     ok, text = update.outcome(tmp_path, current="1.0.0")
     assert not ok and not (tmp_path / update.PENDING).exists()
+
+
+def test_a_copy_at_the_new_version_started_while_the_installer_works_leaves_its_files(tmp_path):
+    """Another copy already at the target version says it is updated, but clears nothing the
+    installer may still be using; a later start does."""
+    busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    attempt = tmp_path / "selamark-99.0.0-abc123"
+    (attempt / "SELAMARK.app").mkdir(parents=True)
+    try:
+        note(tmp_path, attempt=attempt.name, helper=busy.pid)
+        assert update.outcome(tmp_path, current="99.0.0")[0]
+        assert (attempt / "SELAMARK.app").exists()
+    finally:
+        busy.kill()
+        busy.wait()
+    update.clear_leftovers(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_start_with_no_note_clears_what_an_earlier_attempt_left(tmp_path):
+    (tmp_path / "selamark-99.0.0-abc123").mkdir(parents=True)
+    update.clear_leftovers(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+    note(tmp_path, attempt="selamark-99.0.0-abc123")
+    (tmp_path / "selamark-99.0.0-abc123").mkdir()
+    update.clear_leftovers(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pending.json", "selamark-99.0.0-abc123"], \
+        "a handed-over attempt waits for its outcome"
 
 
 def test_a_helper_that_has_had_its_last_word_is_not_waited_for(tmp_path):
@@ -749,16 +907,53 @@ def test_release_page_opens_the_release_instead(installing, github, qtbot):
     assert opened == [PAGE + "v99.0.0"] and not any("/dl/" in h for h in github.hits)
 
 
-def test_a_release_this_copy_cannot_install_is_offered_as_its_page(installing, github, qtbot, monkeypatch):
+def test_a_release_without_the_signature_is_not_offered_for_installing(installing, github, qtbot):
+    """Someone holding the repository could publish one: it is shown as unsigned, with no advice to
+    download and install it."""
     w, opened, handed = installing
     publish(github, without=(update.SUMS_SIG,))
     s = offered(w, github, qtbot)
-    assert list(s.buttons) == ["Later", "Get It"] and "no signed installer for this computer" in s.text.text()
-    s.dismiss()
+    assert list(s.buttons) == ["Later", "Release Page"]
+    assert "not signed with SELAMARK's release key" in s.text.text()
+    assert "Download the installer" not in s.text.text() and "SHA256SUMS" not in s.text.text()
+
+
+def test_a_signed_release_this_copy_cannot_install_is_offered_as_its_page(installing, github, qtbot, monkeypatch):
+    w, opened, handed = installing
     monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK cannot write to D:/Apps, where it is installed.")
     publish(github)
     s = offered(w, github, qtbot)
     assert list(s.buttons) == ["Later", "Get It"] and "cannot write to D:/Apps" in s.text.text()
+    assert "signature" in s.text.text(), "the check that counts is the signature's, not the checksum's"
+
+
+@pytest.mark.parametrize("when", ["before the download", "before the install"])
+def test_nothing_is_installed_while_another_selamark_is_open(installing, github, qtbot, monkeypatch, when):
+    w, opened, handed = installing
+    publish(github)
+    s = offered(w, github, qtbot)
+    if when == "before the install":
+        s.buttons["Update Now"].click()
+        qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is ready to install", timeout=20000)
+        s = open_sheet(w)
+    monkeypatch.setattr(update, "others_running", lambda folder: True)
+    s.buttons["Update Now" if when == "before the download" else "Restart and Install"].click()
+    assert title(w) == "Close the other SELAMARK first"
+    assert handed == [] and w.isVisible()
+
+
+def test_quitting_during_a_download_waits_for_it_to_clean_up(installing, github, qtbot):
+    w, opened, handed = installing
+    publish(github)
+    offered(w, github, qtbot)
+    github.gate.clear()                         # GitHub holds its answer
+    open_sheet(w).buttons["Update Now"].click()
+    d = w._downloader
+    threading.Timer(3, github.gate.set).start()     # longer than the window takes to close by itself
+    w.close()
+    assert not d.running(), "the worker ended before the window did"
+    folder = w.store.data_dir / "update"
+    assert not folder.exists() or not [p for p in folder.iterdir() if p.is_dir()]
 
 
 @pytest.mark.parametrize("when", ["before the download", "before the install"])

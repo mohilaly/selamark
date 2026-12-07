@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
         self._check_busy: Sheet | None = None
         self._downloader: update.Downloader | None = None
         self._install: tuple[update.Release, update.Ready] | None = None    # handed over as the window closes
+        self._running = update.register_running(self.running_folder)       # other copies see this one
         self.setWindowTitle(app_title())       # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1100, 700)
@@ -301,6 +302,11 @@ class MainWindow(QMainWindow):
         """Where Update Now keeps the download and its note for the next start."""
         return self.store.data_dir / "update"
 
+    @property
+    def running_folder(self) -> Path:
+        """Where each running copy of SELAMARK keeps its mark (update.register_running)."""
+        return self.store.data_dir / "running"
+
     def _offer(self, rel: update.Release) -> Sheet:
         """The new version, its date and notes. Update Now installs it when this copy can update itself
         and the release has a signed installer for this computer; otherwise Get It opens its page on
@@ -309,6 +315,11 @@ class MainWindow(QMainWindow):
         notes = rel.short_notes()
         head = f"You have {engine.ENGINE_VERSION}.{when}" + (f"\n\n{notes}" if notes else "")
         title = f"SELAMARK {rel.version} is available"
+        if not rel.signed():                # anyone holding the repository could publish one
+            return self._plain_sheet(title, head + "\n\nThis release is not signed with SELAMARK's release key, so "
+                                     "SELAMARK cannot tell that it is genuine and does not install it. Release Page "
+                                     "opens it on GitHub.",
+                                     [("Later", None), ("Release Page", lambda: self._get(rel))])
         why = update.cannot_install_here()
         if why is None and rel.installable():
             return self._plain_sheet(title, head + "\n\nUpdate Now downloads it, checks it is signed with SELAMARK's "
@@ -316,10 +327,10 @@ class MainWindow(QMainWindow):
                                      "keys and settings stay as they are.",
                                      [("Later", None), ("Release Page", lambda: self._get(rel)),
                                       ("Update Now", lambda: self.update_now(rel))])
-        why = why or "This release has no signed installer for this computer."
+        why = why or "This release has no installer for this computer."
         return self._plain_sheet(title, head + "\n\nGet It opens the release on GitHub in your browser. Download the "
-                                 "installer for this computer there; SHA256SUMS.txt beside it lets you check the "
-                                 "download (see SECURITY.md on GitHub). Your jobs, keys and settings stay as they are."
+                                 "installer for this computer there, and check its signature before you run it "
+                                 "(SECURITY.md on GitHub says how). Your jobs, keys and settings stay as they are."
                                  f"\n\n(Update Now is not available: {why})",
                                  [("Later", None), ("Get It", lambda: self._get(rel))])
 
@@ -335,10 +346,18 @@ class MainWindow(QMainWindow):
                                  f"A {what} is running, and SELAMARK closes to install an update. Choose Update Now "
                                  "again when it has finished.", [("OK", None)])
 
+    def _close_the_others(self) -> Sheet:
+        return self._plain_sheet("Close the other SELAMARK first",
+                                 "Another SELAMARK is open on this computer, and the update replaces the app it runs "
+                                 "from. Close it (finish or stop its render or trace first), then choose Update Now "
+                                 "again.", [("OK", None)])
+
     def update_now(self, rel: update.Release) -> Sheet | None:
         """Download and check the release's installer on a thread, with a sheet to follow it."""
         if self.busy():
             return self._wait_for_work()
+        if update.others_running(self.running_folder):
+            return self._close_the_others()
         if self._downloader is not None:
             return None
         d = self._downloader = update.Downloader(rel, self.update_folder, self)
@@ -384,6 +403,8 @@ class MainWindow(QMainWindow):
         for SELAMARK to be gone."""
         if self.busy():
             return self._wait_for_work()
+        if update.others_running(self.running_folder):
+            return self._close_the_others()
         self._install = (rel, ready)
         self.close()
         return None
@@ -391,6 +412,8 @@ class MainWindow(QMainWindow):
     def show_update_outcome(self) -> Sheet | None:
         """At a start after Update Now: whether it worked, once."""
         got = update.outcome(self.update_folder)
+        if not update.others_running(self.running_folder):
+            update.clear_leftovers(self.update_folder)
         if got is None:
             return None
         ok, text = got
@@ -505,8 +528,12 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self.close)
 
     def shutdown(self) -> None:
-        if self._downloader is not None:
+        if self._downloader is not None:            # stopped, and given time to clear its attempt
             self._downloader.stop.set()
+            self._downloader.wait(15)
+        if self._running is not None:
+            self._running.unlock()
+            self._running = None
         self.save_state()
         self.mark.stop_queue()          # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
