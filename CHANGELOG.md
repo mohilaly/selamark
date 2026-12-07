@@ -9,8 +9,9 @@ SELAMARK updates itself. When a newer version is out, **Update Now** downloads i
 **Update Now**
 - The sheet that offers a newer version has **Update Now**. It downloads the installer for your computer with a progress bar (**Stop** leaves nothing behind), then says it is ready; **Restart and Install** closes SELAMARK, installs the new version and opens it, and SELAMARK then says it is updated. On Windows the installer shows its progress; on a Mac the new app takes the old one's place in Applications. Your jobs, keys and settings stay as they are.
 - Only an update signed with SELAMARK's release key is installed. Each release's list of files (`SHA256SUMS.txt`) is signed with a key that is never on GitHub, and SELAMARK carries its public half: it asks for the installer only once the signature holds, and keeps it only if it is the file the list gives. Anything else is deleted and nothing is installed. `SECURITY.md` has the key and says how to check a download by hand.
-- Nothing is downloaded or installed while a render or a trace runs: the sheet asks you to choose Update Now again when it has finished.
-- Where SELAMARK cannot update itself, the sheet says why and offers the release's page, as before: a Mac copy opened from Downloads rather than Applications, a folder it cannot write to, or a release without a signed installer. **Release Page** opens the page beside Update Now too.
+- Nothing is downloaded or installed while a render or a trace runs, or while another SELAMARK is open: the sheet says what to finish or close first.
+- Where SELAMARK cannot update itself, the sheet says why and offers the release's page, as before: a Mac copy opened from Downloads rather than Applications, a folder it cannot write to, or a release with no installer for your computer. **Release Page** opens the page beside Update Now too.
+- A release that is not signed with the release key is shown as not signed, with its page only: SELAMARK does not install it and does not suggest installing it by hand.
 - If an update could not be put in place, the next start says so and why, and the old version is still there.
 - Versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once.
 
