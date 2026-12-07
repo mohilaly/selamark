@@ -41,3 +41,37 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
 Filename: "{app}\selamark.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
+; Update Now (selamark_app/update.py) runs this Setup with /relaunch=yes: SELAMARK opens again, silent or not.
+Filename: "{app}\selamark.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+// Update Now starts this Setup and quits; /waitpid=<its process id> makes Setup wait (up to a
+// minute) until SELAMARK has closed, so it replaces no file in use. Without it Setup goes on at
+// once, as before.
+function OpenProcess(dwDesiredAccess: Cardinal; bInheritHandle: Boolean; dwProcessId: Cardinal): Cardinal;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(hHandle: Cardinal; dwMilliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(hObject: Cardinal): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InitializeSetup(): Boolean;
+var
+  Pid, Handle: Cardinal;
+begin
+  Result := True;
+  Pid := StrToIntDef(ExpandConstant('{param:waitpid|0}'), 0);
+  if Pid > 0 then begin
+    Handle := OpenProcess($00100000, False, Pid);       { SYNCHRONIZE }
+    if Handle <> 0 then begin
+      Log(Format('Waiting for SELAMARK (process %d) to close: result %d', [Pid, WaitForSingleObject(Handle, 60000)]));
+      CloseHandle(Handle);
+    end else
+      Log(Format('SELAMARK (process %d) has already closed', [Pid]));
+  end;
+end;
+
+function Relaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|no}') = 'yes';
+end;
