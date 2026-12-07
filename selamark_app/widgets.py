@@ -72,7 +72,7 @@ def tool_button(text: str, icon_name: str | None = None, tip: str = "", kind: st
         b.setToolTip(tip)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if slot:
-        b.clicked.connect(slot)
+        b.clicked.connect(lambda _=False: slot())       # never the button's "checked" as the slot's first argument
     return b
 
 
@@ -86,7 +86,7 @@ def button(text: str, kind: str | None = None, icon_name: str | None = None, slo
         b.setIconSize(QSize(14, 14))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if slot:
-        b.clicked.connect(slot)
+        b.clicked.connect(lambda _=False: slot())       # a click says "do it": `slot(False)` took False for a path
     return b
 
 

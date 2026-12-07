@@ -108,8 +108,10 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     monkeypatch.setattr("selamark_app.trace_page.QDesktopServices.openUrl", lambda url: opened.append(Path(url.toLocalFile())))
     store.settings.setValue("folders/report", str(tmp_path / "reports"))
     (tmp_path / "reports").mkdir()
-    first, second = w.trace.export_pdf(), w.trace.export_pdf()
-    assert first.parent == tmp_path / "reports" and first != second, "the button writes without a dialog, never over"
+    w.trace.pdf_btn.click()                         # the button itself: it passed "checked" as the path
+    w.trace.pdf_btn.click()
+    first, second = sorted((tmp_path / "reports").glob("*.pdf"), key=lambda f: len(f.name))
+    assert first.read_bytes()[:5] == b"%PDF-" and first != second, "the button writes without a dialog, never over"
     assert opened == [first, second], "and opens each report"
     assert w.trace.result_msg.action.text() == "Show in Folder"
 

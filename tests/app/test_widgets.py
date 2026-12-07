@@ -168,3 +168,19 @@ def test_the_choice_that_is_on_is_outlined_on_all_four_sides(qtbot, qapp, choice
                 seen = [px for px in range(g.left() - 2, g.left() + 2)
                         if any(_near(img.pixelColor(px, y), c) for c in lines)]
                 assert len(seen) == 1, f"{len(seen)} lines between {choices[i - 1]} and {choices[i]} with {on} on"
+
+
+def test_a_click_never_hands_the_buttons_checked_state_to_its_slot(qtbot, qapp):
+    """Export PDF Report did nothing: the button called `export_pdf(False)`, and False was taken
+    for the file to write."""
+    got = []
+
+    class Page:
+        def export(self, path=None):
+            got.append(path)
+
+    page = Page()
+    for b in (widgets.button("Export", None, None, page.export), widgets.tool_button("Export", slot=page.export)):
+        qtbot.addWidget(b)
+        b.click()
+    assert got == [None, None]

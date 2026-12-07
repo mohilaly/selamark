@@ -2,6 +2,13 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.12.2 (8 December 2026)
+
+Two fixes from a first day of real use. Nothing changes how copies are made or traced.
+
+- **Export PDF Report works from its button.** The button on the Trace page did nothing: it wrote no report and said nothing. (File > Export Trace Report did work.) It now writes the report, opens it, and says where it is.
+- **At once is on the Mark page.** How many copies are made at the same time decides how long a job takes, and it was behind More settings. It is now a slider under Quality, in Save. More settings… moved into the Save section's header and holds the folder of the secret key and the encoder.
+
 ## 0.12.1 (7 December 2026)
 
 A small fix to how a choice looks. Nothing changes how copies are made or traced.
