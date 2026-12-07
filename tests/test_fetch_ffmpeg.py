@@ -324,10 +324,12 @@ def test_where_it_cannot_be_built_the_message_says_how_to_get_it(tmp_path, monke
 
 
 def test_both_build_scripts_always_check():
+    """Each build script runs the check as a line of its own: a comment naming it is not a check."""
     root = ROOT / "packaging"
     win, mac = (root / "build_win.ps1").read_text(encoding="utf-8"), (root / "build_mac.sh").read_text(encoding="utf-8")
-    assert "fetch_ffmpeg.py" in win and "Test-Path packaging\\ffmpeg" not in win
-    assert "fetch_ffmpeg.py" in mac and "[ -x packaging/ffmpeg" not in mac
+    runs = re.compile(r"^uv run python packaging[\\/]fetch_ffmpeg\.py(\s|$)", re.M)
+    assert runs.search(win) and "Test-Path packaging\\ffmpeg" not in win
+    assert runs.search(mac) and "[ -x packaging/ffmpeg" not in mac
 
 
 # -- the real build, where this machine has it -----------------------------------------------------
