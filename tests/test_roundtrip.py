@@ -125,9 +125,7 @@ def test_too_short_is_not_enough_evidence(job):
     lk = d / "short.mp4"
     leak(d / "out" / "rt_r001_One.mp4", lk, ["-ss", "10", "-t", "3", "-vf", "scale=320:-2", "-b:v", "120k"])
     res = detect(man, lk, log=lambda *_: None)
-    assert res.accused in ([], ["One"])
-    assert res.verdict in ("not enough evidence", "match", "mark not found")
-    assert "Two" not in res.accused and "Three" not in res.accused
+    assert res.accused == [] and res.verdict == "not enough evidence", (res.verdict, res.accused)
 
 
 @pytest.mark.slow
