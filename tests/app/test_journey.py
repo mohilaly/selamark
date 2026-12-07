@@ -120,7 +120,8 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     assert "اسم تجريبي" in listed and hashed in listed, "Jobs details name each copy's recipient"
 
     w.apply_prefs(replace(w.prefs, header="Private screening copy", encoder="x264", crf=19))
-    w.mark.split.setSizes([500, 400])
+    w.mark.left.setSizes([400, 400])
+    kept = w.mark.left.sizes()[1]
     w.shutdown()
 
     w2 = window(make_store())
@@ -128,7 +129,7 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     assert w2.mark.header.text() == "Private screening copy" and w2.mark.crf.value() == 19
     assert [e.manifest for e in w2.library.entries] == [manifest]
     assert w2.jobs.model.rowCount() == 1
-    assert abs(w2.mark.split.sizes()[1] - 400) <= 2, "panel sizes remembered"
+    assert abs(w2.mark.left.sizes()[1] - kept) <= 2, "panel sizes remembered"
 
     w2.show_page(2)
     w2.jobs.remove_selected()

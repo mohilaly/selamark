@@ -32,7 +32,7 @@ MAX_PREVIEW = (1280, 720)
 CARD_DELAY_MS = 150                          # typing in the inspector redraws the card once it pauses
 END = "end"                                  # the stream ran out of frames
 def no_source() -> tuple[str, str]:
-    return "No source loaded", f"Open a video with {shortcut('Ctrl+O')}, or drop it on the Source panel."
+    return "No film yet", f"Drop it on the Film panel (1, top left), or press {shortcut('Ctrl+O')}."
 NO_WINDOW = dict(creationflags=subprocess.CREATE_NO_WINDOW) if sys.platform == "win32" else {}
 
 
@@ -428,17 +428,18 @@ class Viewer(QFrame):
         t = QHBoxLayout(title)
         t.setContentsMargins(10, 0, 6, 0)
         t.setSpacing(8)
-        self.title = label("VIEWER", name="PanelTitle")
+        self.title = label("PREVIEW", name="PanelTitle")
+        # Whose copy the picture shows: the person picked in the list of recipients. With nobody
+        # there yet it is a sample name, and says so.
+        self.who = label("", "value")
         self.clip = label("", "hint")
         t.addWidget(self.title)
+        t.addWidget(self.who)
         t.addWidget(self.clip, 1)
-        # Whose card is previewed. The Mark page puts this picker in its Inspector, above the
-        # card's other lines; with no recipients it names the sample the picture shows.
-        self.recipient = QComboBox()
-        self.recipient.setPlaceholderText(f"{SAMPLE_NAME} (sample)")
-        self.recipient.setEnabled(False)
-        self.recipient.setToolTip("Whose name to preview on the picture")
+        self.recipient = QComboBox(self)        # holds the names and the one picked; never shown
+        self.recipient.hide()
         self.recipient.currentTextChanged.connect(self._recipient_picked)
+        self._say_who()
         lay.addWidget(title)
         self.view = FrameView()
         self.view.card_strength = self._card_strength
@@ -493,6 +494,7 @@ class Viewer(QFrame):
         self.facts, self.pos, self._pre_filter = facts, 0, pre_filter
         self.view.frame = None
         self._card = None
+        self._say_who()
         self._set_problem("frame", "")
         self._set_problem("card", "")
         if facts is None:
@@ -527,7 +529,6 @@ class Viewer(QFrame):
         elif names:                 # with a placeholder set, Qt leaves a refilled combo on index -1
             self.recipient.setCurrentIndex(0)
         self.recipient.blockSignals(False)
-        self.recipient.setEnabled(bool(names))
         self._recipient_picked(self.recipient.currentText())
 
     def show_recipient(self, name: str) -> None:
@@ -539,8 +540,17 @@ class Viewer(QFrame):
 
     def _recipient_picked(self, name: str) -> None:
         self.card_spec = Card(name or None, self.card_spec.settings, self.card_spec.visible)
+        self._say_who()
         self._update_card()
         self.card_changed.emit(name)
+
+    def _say_who(self) -> None:
+        name = self.card_spec.name
+        if self.facts is None:          # no picture yet: nobody's copy to speak of
+            self.who.setText("")
+            return
+        self.who.setText(f"Copy for {name}" if name else f"“{SAMPLE_NAME}” is a sample, until you add who gets a copy")
+        self.who.setToolTip("Click a name in the list to see that person's copy" if name else "")
 
     def _update_card(self) -> None:
         spec = self.card_spec

@@ -39,7 +39,7 @@ def test_the_card_can_be_looked_at_before_anyone_is_added(window, fake_source, q
     v = m.viewer
     assert not m.rows and v.card_spec.name is None
     assert v.view.card == card_qimage(SAMPLE_NAME, v._size(), m.preview_settings())
-    assert SAMPLE_NAME in v.recipient.placeholderText()
+    assert SAMPLE_NAME in v.who.text() and "sample" in v.who.text(), "and the preview says the name is a sample"
     m.add_names(["Name One"])
     qtbot.waitUntil(lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000)
     m.visible.setChecked(False)
@@ -66,10 +66,10 @@ def test_each_control_reaches_the_preview_and_the_job(window, fake_source, qtbot
     v = m.viewer
     assert v.card_spec.settings == m.preview_settings() and v.card_spec.settings.card_size == 150
     qtbot.waitUntil(lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000)
-    assert "On for 4 s, then off for 16 s" in m.card_when_note.text() and "over 1 s" in m.card_when_note.text()
+    assert "Play the preview" in m.card_when.buttons[1].toolTip()
     m.card_when.setCurrentIndex(0)
     s = engine.settings_for(m.current_job())
-    assert (s.card_show_s, s.card_every_s) == (0.0, 0.0) and m.card_when_note.isHidden()
+    assert (s.card_show_s, s.card_every_s) == (0.0, 0.0) and m.card_show.isHidden()
     assert m.look().show_s == 4.0, "its times are kept for when it is turned on again"
 
 
@@ -189,12 +189,12 @@ def test_save_as_default_starts_new_jobs_with_this_card_and_reset_brings_the_fir
     look = CardLook(0.5, 0.8, False, 70, 55, True, 3.0, 12.0, 0.5)
     m.set_look(look)
     m.header.setText("Screener")
-    m.card_default_btn.click()
+    m.card_default_act.trigger()                    # Save as Default, in the section header's menu
     assert w.prefs.card == look and w.prefs.header == "Screener" and store.prefs().card == look
-    assert "Saved" in m.card_when_note.text()
+    assert "Saved" in m.rows_msg.text.text()
     again = window(store).mark
     assert again.look() == look and again.header.text() == "Screener", "the next time the app opens"
-    again.card_reset_btn.click()
+    again.card_reset_act.trigger()
     assert again.look() == CardLook() and store.prefs().card == look, "Reset changes this job, not the default"
 
 
@@ -238,7 +238,7 @@ def test_saving_the_card_as_default_changes_nothing_else_of_the_job_in_hand(wind
     m.encoder.setCurrentIndex(m.encoder.findData("nvenc"))
     m.crf.setValue(23)
     m.set_look(CardLook(size=150))
-    m.card_default_btn.click()
+    m.card_default_act.trigger()
     assert store.prefs().card == CardLook(size=150) and w.prefs.card == m.prefs.card == CardLook(size=150)
     assert m.encoder.currentData() == "nvenc" and m.crf.value() == 23, "this job keeps what was set for it"
 

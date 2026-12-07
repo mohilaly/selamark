@@ -2,6 +2,31 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.11.0 (7 December 2026)
+
+The Mark page is laid out for someone opening SELAMARK for the first time: it reads in the order of work, everything on the right is in sight with nothing to scroll, and the hidden mark is a choice in plain words. Nothing changes how the hidden mark is made or read, and a job that changes none of the controls makes the same copies as before.
+
+**The page reads in the order of work**
+- **1 Film** and, under it, **2 Who gets a copy** are one column on the left; the preview has the whole height between; **3 Copy settings** is on the right; the bar at the bottom makes the copies. Names were typed under the preview and everything else about the job on the right.
+- Names are typed in one place. The Name list above Header and Footer is gone: it looked like the place to type a name and only picked one. Click a name in the list to see that person's copy; the preview's title says whose copy it shows ("Copy for Name Two"), or that the name on the picture is a sample.
+- The main button counts the copies: **Render 3 Copies** (it was "Render All"). Until a job is ready the bar says the one next thing to do and where: "Start here: open the film (1, top left)", then "Next: add who gets a copy (2, on the left)".
+- What the page has to say about the job (what is missing, what was made, what went wrong) is across the whole width, just above the bar.
+- The list of people shows each name and its status; a row's tooltip has its copy's file name, and a finished copy's picture sits beside the name.
+
+**Everything on the right is in sight**
+- With its three sections open the right panel needed 965 pixels of height where a 1440 by 900 window has 738. It now needs 624, and 723 with every row it can have, so nothing is scrolled.
+- **Name on the picture** (it was "Visible watermark"): a switch in the section's header turns it on or off, and Save as Default and Reset are in the **⋯** menu beside it. Header and Footer say that they are the same on every copy. The exact position (X and Y) shows when **Exact position…** is clicked; "On for" and "off for" are one line.
+- **Save** (it was "Output"): the job's name, where the copies go, and the Quality. The Quality shows the name of its level; the encoder's number is in its tooltip. **More settings…** holds what a first job never needs to touch: the folder of the secret key, with its warning in full, the encoder, and how many copies are made at once. The line beside it says what they are set to.
+- **Hidden mark** (it was "Forensic mark", closed until clicked) is open like the others.
+
+**The hidden mark says what you are choosing**
+- It was "Strength 1.2 grey levels", "Segment 1.0 s" and a filter typed by hand. It is now one choice of three, **Lighter**, **Standard** and **Stronger**, with a line under it saying what the choice does to the picture, and a **TESTED** or **NOT TESTED** mark beside it. Only Standard has been tested, and the page says so for the other two; nothing says that a stronger mark survives more.
+- **Advanced…** has the numbers behind the choice (strength, segment) and the Pre-filter, each with a line saying what it is. A number of one's own shows as none of the three, and what Advanced holds that is not as it comes is said beside the button.
+
+**Also**
+- The saved sizes of the page's panels start again once: the panels are not the ones the sizes were stored for.
+- The first panel is called Film, and the messages that point at it say so.
+
 ## 0.10.0 (7 December 2026)
 
 The Mark page is laid out again around what was hard to find or to read in 0.9.0, and a job can wait in a queue while you set up the next. Nothing changes how the hidden mark is made or read, and a job that changes none of the new controls makes the same copies as before.

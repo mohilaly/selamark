@@ -18,6 +18,12 @@ def page(window, fake_source, store=None, name="Fake Clip.mp4", names=("Name One
     return w, m
 
 
+def for_copies(m) -> bool:
+    """The main button makes this page's copies (and says how many), not the queue."""
+    text = m.render_btn.text()
+    return text.startswith("Render ") and text.endswith(("Copy", "Copies"))
+
+
 def queue_up(m, fake_source, clip: str, names) -> None:
     """Set up another job on the page and queue it."""
     assert m.load_source(fake_source(clip))
@@ -40,7 +46,7 @@ def made(monkeypatch) -> list:
 def test_a_job_is_kept_for_later_and_the_page_is_free_for_the_next(window, make_store, fake_source, fake_render):
     store = make_store()
     w, m = page(window, fake_source, store)
-    assert m.render_btn.text() == "Render All" and m.queue_btn.text() == "Add to Queue" and m.queue_view_btn.isHidden()
+    assert m.render_btn.text() == "Render 2 Copies" and m.queue_btn.text() == "Add to Queue" and m.queue_view_btn.isHidden()
     assert m.add_to_queue()
     job = m.queue[0]
     assert job == m.current_job() and [j.job for j in store.queue()] == [job.job], "kept on disk too"
@@ -61,7 +67,7 @@ def test_a_job_that_cannot_be_made_is_not_queued(window, fake_source, fake_rende
     assert not m.add_to_queue() and "Open a source video first" in m.rows_msg.text.text()
     assert m.load_source(fake_source())
     assert not m.add_to_queue() and "Add at least one recipient" in m.rows_msg.text.text()
-    assert m.queue == [] and m.render_btn.text() == "Render All"
+    assert m.queue == [] and for_copies(m)
 
 
 def test_render_queue_makes_every_job_in_order(window, make_store, fake_source, fake_render, monkeypatch, qtbot):
@@ -84,7 +90,7 @@ def test_render_queue_makes_every_job_in_order(window, make_store, fake_source, 
     assert [j.source.name for j in seen] == ["Fake Clip.mp4", "Second Film.mp4", "Third Film.mp4"]
     assert (seen[0].header, seen[0].card.size, seen[0].crf, seen[0].names) == ("First", 150, 20, ("Name One", "Name Two"))
     assert (seen[1].header, seen[1].card, seen[1].crf) == ("Second", CardLook(0.5, 0.8, False), 17)
-    assert m.queue == [] and store.queue() == [] and m.render_btn.text() == "Render All"
+    assert m.queue == [] and store.queue() == [] and for_copies(m)
     assert "Queue finished: 3 jobs made" in m.rows_msg.text.text()
     assert len(w.library.entries) == 3, "each is a job in the library, as after any render"
     assert any(s.startswith("Job 2 of 3") and "Second_Film" in s for s in stages), stages[:6]
@@ -138,7 +144,7 @@ def test_the_queue_is_there_the_next_time_the_app_opens(window, make_store, fake
     assert again.queue[0].card == CardLook(0.5, 0.2, False, 120, 80, True, 90.0, 100.0, 1.0)
     assert again.queue[0].cache_dir == store.data_dir / "cache"
     store.queue_path.write_text("not json", encoding="utf-8")
-    assert store.queue() == [] and window(store).mark.render_btn.text() == "Render All", "a damaged file is no queue"
+    assert store.queue() == [] and window(store).mark.render_btn.text() == "Render Copies", "a damaged file is no queue"
     store.queue_path.write_text('[{"job": "x"}, 7, {"card": {}}]', encoding="utf-8")
     assert store.queue() == []
 
@@ -178,7 +184,7 @@ def test_the_queues_menu_takes_a_job_out_or_back_onto_the_page(window, make_stor
     assert [r.name for r in m.rows] == ["Name One", "Name Two"] and m.current_job() == first
     assert [j.source.name for j in m.queue] == ["Third Film.mp4"] and "out of the queue" in m.rows_msg.text.text()
     m.clear_queue()
-    assert m.queue == [] and store.queue() == [] and m.render_btn.text() == "Render All"
+    assert m.queue == [] and store.queue() == [] and for_copies(m)
     assert m.queue_view_btn.isHidden()
 
 
@@ -342,15 +348,15 @@ def test_the_job_made_last_is_not_taken_for_a_new_one_when_the_queue_is_tried_ag
 def test_the_menu_and_the_messages_name_the_button_as_it_reads(window, make_store, fake_source, fake_render):
     from PySide6.QtGui import QAction
     w, m = page(window, fake_source, make_store())
-    act = next(a for a in w.findChildren(QAction) if a.text() in ("Render All", "Render Queue"))
-    assert act.text() == "Render All"
+    act = next(a for a in w.findChildren(QAction) if a.text() in ("Render Copies", "Render Queue"))
+    assert act.text() == "Render Copies" and for_copies(m)
     assert m.add_to_queue()
     assert act.text() == "Render Queue" == m.render_btn.text().split(" (")[0]
     queue_up(m, fake_source, "Second Film.mp4", ["Name Three"])
     m.edit_queued(m.queue[1])
-    assert "Render All" not in m.rows_msg.text.text(), "one job still waits: the button is Render Queue"
+    assert "render it now" not in m.rows_msg.text.text(), "one job still waits: the button is Render Queue"
     m.clear_queue()
-    assert act.text() == "Render All"
+    assert act.text() == "Render Copies"
 
 
 def test_an_engine_that_cannot_be_started_does_not_hold_the_queue(window, make_store, fake_source, monkeypatch, qtbot):

@@ -255,6 +255,41 @@ def quality_words(crf: int) -> str:
     return next(words for top, _, words in QUALITY_LEVELS if crf <= top or top == QUALITY_LEVELS[-1][0])
 
 
+def quality_line(crf: int) -> str:
+    """What a level is like, in few enough words to stand on one line beside a size."""
+    return quality_words(crf).split(". ")[0].rstrip(".")
+
+
+# The hidden mark's strength as a choice of three (grey levels of 255, what it is called, what to
+# expect). Only Standard, with a pattern that changes every second, has bench results: the others
+# say so, and nothing here says a stronger mark survives more.
+MARK_TESTED = (1.2, 1.0)        # strength, and how often the pattern changes (s)
+MARK_STRENGTHS = (
+    (0.8, "Lighter", "Changes the picture less. Not tested: a leaked copy may come back “mark not found”."),
+    (1.2, "Standard", "Tested against re-encoding, scaling and cropping. Phone recording of a screen: simulated "
+                      "tests only, so a real one may come back “mark not found”."),
+    (1.8, "Stronger", "Changes the picture more, and may show in flat areas. Not tested."),
+)
+
+
+def mark_choice(alpha: float) -> int:
+    """Which of the three strengths this is; -1 for a number of one's own."""
+    return next((i for i, (a, _, _) in enumerate(MARK_STRENGTHS) if abs(a - alpha) < 0.005), -1)
+
+
+def mark_tested(alpha: float, seg_seconds: float) -> bool:
+    return abs(alpha - MARK_TESTED[0]) < 0.005 and abs(seg_seconds - MARK_TESTED[1]) < 0.005
+
+
+def mark_words(alpha: float, seg_seconds: float) -> str:
+    """What the hidden mark's settings mean, for the line under the choice."""
+    i, seg = mark_choice(alpha), abs(seg_seconds - MARK_TESTED[1]) >= 0.005
+    if i >= 0 and not seg:
+        return MARK_STRENGTHS[i][2]
+    what = f"{alpha:g} grey levels" if i < 0 else MARK_STRENGTHS[i][1]
+    return f"{what}{f', changing every {seg_seconds:g} s' if seg else ''}. Not tested: only Standard, changing every 1 s, is."
+
+
 STAGE_WORDS = {
     "prepare": "Preparing", "encode": "Encoding copies", "verify": "Checking copies", "publish": "Publishing",
 }
@@ -879,7 +914,7 @@ def job_problems(source_ready: bool, job: str, rows: tuple[RecipientRow, ...], c
                  keys: Path | None) -> list[str]:
     out = []
     if not source_ready:
-        out.append(f"Open a source video first: drop it on the Source panel or press {native_shortcut('Ctrl+O')}.")
+        out.append(f"Open a source video first: drop it on the Film panel (1, top left) or press {native_shortcut('Ctrl+O')}.")
     if not rows:
         out.append("Add at least one recipient.")
     if not job:

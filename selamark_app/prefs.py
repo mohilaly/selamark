@@ -131,7 +131,7 @@ class LookPreview(QWidget):
         p.drawRoundedRect(button_r, 4, 4)
         p.setPen(QColor(c["on_accent"]))
         p.setFont(theme.ui_font(12, theme.QFont.Weight.DemiBold))
-        p.drawText(button_r, Qt.AlignmentFlag.AlignCenter, "Render All")
+        p.drawText(button_r, Qt.AlignmentFlag.AlignCenter, "Render Copies")
         p.setFont(theme.ui_font(12))
         for i, (ground, colour, text) in enumerate((("select", "text", "001   Name One"), ("alt", "dim", "002   Name Two"))):
             row = QRectF(panel.left(), y + 32 + i * 24, panel.width(), 24)
