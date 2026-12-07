@@ -1,0 +1,156 @@
+"""Sign a SELAMARK release with the release key, so installed copies can update to it.
+
+The app installs an update only when the release's SHA256SUMS.txt carries an Ed25519 signature
+(SHA256SUMS.txt.sig) of the release key whose public half it carries (selamark_app/update.py,
+RELEASE_KEYS). The secret half never goes to GitHub: it is in the team's password vault, and this
+tool reads it from SELAMARK_SIGNING_KEY (64 hex digits) for one command.
+
+    python tools/sign_release.py release v0.12.0      # the draft release on GitHub: check, sign, attach
+    python tools/sign_release.py sign SHA256SUMS.txt  # writes SHA256SUMS.txt.sig beside it
+    python tools/sign_release.py verify SHA256SUMS.txt SHA256SUMS.txt.sig
+    python tools/sign_release.py keygen               # a new key: the secret on stdout (for the vault), its public half on stderr
+
+`release` signs only a draft, and only when every file SHA256SUMS.txt lists is on the release with
+GitHub's own SHA-256 the same, every file on the release is listed, and both installers are there:
+the signature then speaks for exactly what was built. After it, a person publishes the release.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from selamark_app import signature, update  # noqa: E402
+
+REPO = update.REPO
+KEY_ENV = "SELAMARK_SIGNING_KEY"
+
+
+def fail(msg: str) -> int:
+    print(f"sign_release: {msg}", file=sys.stderr)
+    return 1
+
+
+def secret_key() -> bytes:
+    raw = os.environ.get(KEY_ENV, "").strip()
+    try:
+        key = bytes.fromhex(raw)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise SystemExit(f"sign_release: {KEY_ENV} must hold the release key (64 hex digits), from the vault")
+    return key
+
+
+def sign_bytes(sums: bytes) -> bytes:
+    """The signature file's content, once the app's own check accepts it."""
+    sig = signature.sign(secret_key(), sums).hex().encode() + b"\n"
+    try:
+        update.signed_sums(sums, sig)
+    except update.UpdateError:
+        raise SystemExit("sign_release: this is not the key whose public half the app carries "
+                         "(selamark_app/update.py RELEASE_KEYS); nothing was signed") from None
+    return sig
+
+
+def check_release(sums: bytes, assets: list[dict], version: str) -> list[str]:
+    """What stops a release from being signed: SHA256SUMS.txt and the files on the release differ,
+    or an installer is missing."""
+    try:
+        listed = update.parse_sums(sums)
+    except update.UpdateError as e:
+        return [str(e)]
+    on_release = {a.get("name"): a for a in assets}
+    problems = []
+    for name, digest in listed.items():
+        if name not in on_release:
+            problems.append(f"{name} is in SHA256SUMS.txt but not on the release")
+        elif on_release[name].get("digest") != f"sha256:{digest}":
+            problems.append(f"GitHub's SHA-256 of {name} is {on_release[name].get('digest')}, not {digest}")
+    for name in on_release:
+        if name not in listed and name not in (update.SUMS, update.SUMS_SIG):
+            problems.append(f"{name} is on the release but not in SHA256SUMS.txt")
+    for system, name in (("Windows", f"selamark-{version}-win64-setup.exe"),
+                         ("macOS", f"selamark-{version}-macos-arm64.dmg")):
+        if name not in listed:
+            problems.append(f"no {system} installer ({name}) in SHA256SUMS.txt")
+    return problems
+
+
+def gh(*args: str) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def draft(tag: str) -> dict:
+    """The release `tag` as GitHub's API gives it; only a draft is signed."""
+    releases = json.loads(gh("api", f"repos/{REPO}/releases?per_page=100"))
+    rel = next((r for r in releases if r.get("tag_name") == tag), None)
+    if rel is None:
+        raise SystemExit(f"sign_release: no release {tag} in {REPO}")
+    if not rel.get("draft"):
+        raise SystemExit(f"sign_release: {tag} is already published; sign a release while it is a draft")
+    return rel
+
+
+def release(tag: str) -> int:
+    rel = draft(tag)
+    version = tag.lstrip("v")
+    with tempfile.TemporaryDirectory() as tmp:
+        gh("release", "download", tag, "--repo", REPO, "--pattern", update.SUMS, "--dir", tmp)
+        sums = (Path(tmp) / update.SUMS).read_bytes()
+        problems = check_release(sums, rel.get("assets") or [], version)
+        if problems:
+            return fail("not signed:\n  " + "\n  ".join(problems))
+        sig = Path(tmp) / update.SUMS_SIG
+        sig.write_bytes(sign_bytes(sums))
+        gh("release", "upload", tag, str(sig), "--repo", REPO, "--clobber")
+    print(f"{tag}: {update.SUMS_SIG} attached; {len(update.parse_sums(sums))} files signed. "
+          "Publish the release when it is ready.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("keygen")
+    s = sub.add_parser("sign")
+    s.add_argument("sums", type=Path)
+    v = sub.add_parser("verify")
+    v.add_argument("sums", type=Path)
+    v.add_argument("sig", type=Path)
+    r = sub.add_parser("release")
+    r.add_argument("tag")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "keygen":
+            secret = signature.new_secret()
+            print(secret.hex())
+            print(f"public key (for RELEASE_KEYS): {signature.public_key(secret).hex()}", file=sys.stderr)
+            return 0
+        if a.cmd == "sign":
+            sig = sign_bytes(a.sums.read_bytes())
+            a.sums.with_name(a.sums.name + ".sig").write_bytes(sig)
+            print(f"signed: {a.sums.with_name(a.sums.name + '.sig')}")
+            return 0
+        if a.cmd == "verify":
+            n = len(update.signed_sums(a.sums.read_bytes(), a.sig.read_bytes()))
+            print(f"good: the release key signed {a.sums} ({n} files)")
+            return 0
+        return release(a.tag)
+    except update.UpdateError as e:
+        return fail(str(e))
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            return fail(e.code.removeprefix("sign_release: "))
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())
