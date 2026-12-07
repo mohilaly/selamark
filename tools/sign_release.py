@@ -5,18 +5,26 @@ The app installs an update only when the release's SHA256SUMS.txt carries an Ed2
 RELEASE_KEYS). The secret half never goes to GitHub: it is in the team's password vault, and this
 tool reads it from SELAMARK_SIGNING_KEY (64 hex digits) for one command.
 
-    python tools/sign_release.py release v0.12.0      # the draft release on GitHub: check, sign, attach
+    python tools/sign_release.py release v0.12.0 --commit <sha>   # the draft on GitHub: check, sign, attach
     python tools/sign_release.py sign SHA256SUMS.txt  # writes SHA256SUMS.txt.sig beside it
     python tools/sign_release.py verify SHA256SUMS.txt SHA256SUMS.txt.sig
     python tools/sign_release.py keygen               # a new key: the secret on stdout (for the vault), its public half on stderr
 
-`release` signs only a draft, and only when every file SHA256SUMS.txt lists is on the release with
-GitHub's own SHA-256 the same, every file on the release is listed, and both installers are there:
-the signature then speaks for exactly what was built. After it, a person publishes the release.
+`release` signs only what the release workflow built, never what the draft says about itself
+(someone holding the repository could swap a draft's installer and its SHA256SUMS.txt together):
+- the tag must be at the commit the signer names with --commit (the one reviewed and merged), and
+  that commit must be in main;
+- the release run of that tag at that commit must have succeeded; its artifact
+  selamark-<version>-release (the installers, the ffmpeg sources and SHA256SUMS.txt, as the checksums
+  job made them) is downloaded, and every file in it must have the SHA-256 its SHA256SUMS.txt gives;
+- the release must still be a draft, with exactly those files: GitHub's own SHA-256 of each file on
+  the draft, SHA256SUMS.txt too, must be the run's, and both installers must be there.
+Then the run's SHA256SUMS.txt is signed. After it, a person publishes the release.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -31,6 +39,7 @@ from selamark_app import signature, update  # noqa: E402
 
 REPO = update.REPO
 KEY_ENV = "SELAMARK_SIGNING_KEY"
+WORKFLOW = ".github/workflows/release.yml"
 
 
 def fail(msg: str) -> int:
@@ -77,11 +86,59 @@ def check_release(sums: bytes, assets: list[dict], version: str) -> list[str]:
     for name in on_release:
         if name not in listed and name not in (update.SUMS, update.SUMS_SIG):
             problems.append(f"{name} is on the release but not in SHA256SUMS.txt")
+    sums_digest = f"sha256:{hashlib.sha256(sums).hexdigest()}"
+    if (on_release.get(update.SUMS) or {}).get("digest") != sums_digest:
+        problems.append(f"{update.SUMS} on the release is not the one the release run made")
     for system, name in (("Windows", f"selamark-{version}-win64-setup.exe"),
                          ("macOS", f"selamark-{version}-macos-arm64.dmg")):
         if name not in listed:
             problems.append(f"no {system} installer ({name}) in SHA256SUMS.txt")
     return problems
+
+
+def check_built(folder: Path, sums: bytes) -> list[str]:
+    """What stops the files the release run built (its artifact, in `folder`) from being signed:
+    one is not the file its SHA256SUMS.txt lists, or is missing, or is not listed."""
+    try:
+        listed = update.parse_sums(sums)
+    except update.UpdateError as e:
+        return [str(e)]
+    here = {p.name: p for p in folder.iterdir() if p.is_file() and p.name != update.SUMS}
+    problems = []
+    for name, digest in listed.items():
+        if name not in here:
+            problems.append(f"{name} is in SHA256SUMS.txt but not in what the run built")
+        elif update.sha256_of(here[name]) != digest:
+            problems.append(f"{name} as the run built it is not the SHA-256 SHA256SUMS.txt gives")
+    problems += [f"{name} was built but is not in SHA256SUMS.txt" for name in here if name not in listed]
+    return problems
+
+
+def pick_run(runs: list[dict], tag: str, commit: str) -> dict:
+    """The newest successful release run of the pushed tag `tag` at `commit`, in this repository."""
+    good = [r for r in runs if r.get("event") == "push" and r.get("head_branch") == tag
+            and r.get("head_sha") == commit and r.get("path") == WORKFLOW
+            and (r.get("head_repository") or {}).get("full_name") == REPO
+            and r.get("status") == "completed" and r.get("conclusion") == "success"]
+    if not good:
+        raise SystemExit(f"sign_release: no successful release run of {tag} at {commit}; "
+                         "sign only what the release workflow built")
+    return max(good, key=lambda r: r["id"])
+
+
+def tag_commit(tag: str) -> str:
+    return json.loads(gh("api", f"repos/{REPO}/commits/refs/tags/{tag}"))["sha"]
+
+
+def in_main(commit: str) -> bool:
+    """The commit is main or an ancestor of it."""
+    return json.loads(gh("api", f"repos/{REPO}/compare/{commit}...main"))["status"] in ("ahead", "identical")
+
+
+def release_run(tag: str, commit: str) -> dict:
+    runs = json.loads(gh("api", f"repos/{REPO}/actions/workflows/release.yml/runs"
+                                f"?event=push&head_sha={commit}&per_page=100"))
+    return pick_run(runs.get("workflow_runs") or [], tag, commit)
 
 
 def gh(*args: str) -> str:
@@ -99,20 +156,34 @@ def draft(tag: str) -> dict:
     return rel
 
 
-def release(tag: str) -> int:
+def release(tag: str, named: str) -> int:
     rel = draft(tag)
-    version = tag.lstrip("v")
+    version = tag.removeprefix("v")
+    named = named.strip().lower()
+    if len(named) < 7 or any(c not in "0123456789abcdef" for c in named):
+        return fail("--commit must name the reviewed commit: at least 7 hex digits of its SHA")
+    commit = tag_commit(tag)
+    if not commit.startswith(named):
+        return fail(f"{tag} is at {commit}, not the commit you named ({named}); nothing was signed")
+    if not in_main(commit):
+        return fail(f"{tag}'s commit {commit} is not in main; nothing was signed")
+    run = release_run(tag, commit)
     with tempfile.TemporaryDirectory() as tmp:
-        gh("release", "download", tag, "--repo", REPO, "--pattern", update.SUMS, "--dir", tmp)
-        sums = (Path(tmp) / update.SUMS).read_bytes()
-        problems = check_release(sums, rel.get("assets") or [], version)
+        built = Path(tmp) / "built"
+        gh("run", "download", str(run["id"]), "--repo", REPO, "--name", f"selamark-{version}-release",
+           "--dir", str(built))
+        sums_file = built / update.SUMS
+        if not sums_file.is_file():
+            return fail(f"run {run['id']} left no {update.SUMS}; nothing was signed")
+        sums = sums_file.read_bytes()
+        problems = check_built(built, sums) + check_release(sums, rel.get("assets") or [], version)
         if problems:
             return fail("not signed:\n  " + "\n  ".join(problems))
         sig = Path(tmp) / update.SUMS_SIG
         sig.write_bytes(sign_bytes(sums))
         gh("release", "upload", tag, str(sig), "--repo", REPO, "--clobber")
-    print(f"{tag}: {update.SUMS_SIG} attached; {len(update.parse_sums(sums))} files signed. "
-          "Publish the release when it is ready.")
+    print(f"{tag}: {update.SUMS_SIG} attached; {len(update.parse_sums(sums))} files signed, as release run "
+          f"{run['html_url']} built them at {commit}. Publish the release when it is ready.")
     return 0
 
 
@@ -127,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("sig", type=Path)
     r = sub.add_parser("release")
     r.add_argument("tag")
+    r.add_argument("--commit", required=True, help="the commit the tag must be at: the one reviewed and merged")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "keygen":
@@ -143,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             n = len(update.signed_sums(a.sums.read_bytes(), a.sig.read_bytes()))
             print(f"good: the release key signed {a.sums} ({n} files)")
             return 0
-        return release(a.tag)
+        return release(a.tag, a.commit)
     except update.UpdateError as e:
         return fail(str(e))
     except SystemExit as e:
