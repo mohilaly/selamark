@@ -1,6 +1,10 @@
 """Ed25519 signatures (RFC 8032), checked against the RFC's own test vectors and against OpenSSL."""
+import base64
+import re
+import shlex
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -101,3 +105,52 @@ def test_openssl_and_this_module_agree(tmp_path):
     pub = (tmp_path / "n.pub").read_bytes()[-32:]
     assert signature.verify(pub, message, (tmp_path / "n.sig").read_bytes())
     assert not signature.verify(pub, message + b"!", (tmp_path / "n.sig").read_bytes())
+
+
+# ---------- SECURITY.md: checking a release by hand, with OpenSSL ----------
+
+ROOT = Path(__file__).parents[2]
+SPKI = bytes.fromhex("302a300506032b6570032100")    # DER of an Ed25519 public key, up to its 32 bytes (RFC 8410)
+
+
+def pem(public: bytes) -> str:
+    return f"-----BEGIN PUBLIC KEY-----\n{base64.b64encode(SPKI + public).decode()}\n-----END PUBLIC KEY-----"
+
+
+def unindented(path: Path) -> str:
+    """A Markdown file with each line's indent taken off (its code blocks sit inside a list)."""
+    return "\n".join(ln.strip() for ln in path.read_text(encoding="utf-8").splitlines())
+
+
+def test_security_md_gives_the_release_key_built_into_the_app():
+    """The key printed for a check by hand is the one the app checks with, as hex and as OpenSSL reads it."""
+    from selamark_app import update
+    doc = unindented(ROOT / "SECURITY.md")
+    key, = update.RELEASE_KEYS
+    assert key in doc and pem(bytes.fromhex(key)) in doc
+    assert "tools/sign_release.py verify" not in doc, "a check by hand runs no code from the repository"
+
+
+@pytest.mark.skipif(not openssl_3(), reason="needs OpenSSL 3 or later (pkeyutl -rawin)")
+def test_the_check_security_md_gives_accepts_a_signature_and_refuses_a_changed_list(tmp_path):
+    """SECURITY.md's own commands, run as written on files named as it names them: the key as PEM,
+    the hex signature turned into bytes, then OpenSSL's verdict."""
+    doc = unindented(ROOT / "SECURITY.md")
+    verify, = re.findall(r"^openssl pkeyutl -verify .*$", doc, re.M)
+    to_bytes, = re.findall(r"^xxd -r -p .*$", doc, re.M)
+    _, public, message, sig = map(bytes.fromhex, VECTORS[2])
+    (tmp_path / "selamark-release.pem").write_text(pem(public) + "\n")
+    (tmp_path / "SHA256SUMS.txt").write_bytes(message)
+    (tmp_path / "SHA256SUMS.txt.sig").write_text(sig.hex() + "\n")
+    src, out = re.fullmatch(r"xxd -r -p (\S+) > (\S+)", to_bytes).groups()
+    if shutil.which("xxd"):
+        with open(tmp_path / out, "wb") as f:
+            subprocess.run(["xxd", "-r", "-p", src], cwd=tmp_path, stdout=f, check=True)
+    else:
+        (tmp_path / out).write_bytes(bytes.fromhex((tmp_path / src).read_text()))
+    assert (tmp_path / out).read_bytes() == sig
+    ok = subprocess.run(shlex.split(verify), cwd=tmp_path, capture_output=True, text=True)
+    assert ok.returncode == 0 and "Signature Verified Successfully" in ok.stdout, ok.stdout + ok.stderr
+    (tmp_path / "SHA256SUMS.txt").write_bytes(message + b"!")
+    bad = subprocess.run(shlex.split(verify), cwd=tmp_path, capture_output=True, text=True)
+    assert bad.returncode != 0 and "Signature Verified Successfully" not in bad.stdout

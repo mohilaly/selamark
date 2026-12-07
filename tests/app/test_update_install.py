@@ -40,7 +40,7 @@ def release_key(monkeypatch):
 
 def publish(gh: GitHub, version: str = "99.0.0", installer: bytes = INSTALLER, signed_installer: bytes | None = None,
             key: bytes = SECRET, without: tuple[str, ...] = (), listed: bool = True, sig: bytes | None = None,
-            size: int | None = None) -> dict[str, bytes]:
+            size: int | None = None, notes: str = "Notes") -> dict[str, bytes]:
     """A release on the stand-in: this computer's installer, SHA256SUMS.txt and its signature."""
     tag, name = f"v{version}", f"selamark-{version}-win64-setup.exe"
     sums = (f"{hashlib.sha256(signed_installer or installer).hexdigest()}  {name}\n" if listed else "") + \
@@ -51,7 +51,7 @@ def publish(gh: GitHub, version: str = "99.0.0", installer: bytes = INSTALLER, s
         files.pop(n)
     for n, body in files.items():
         gh.answer(200, body, {"Content-Type": "application/octet-stream"}, path=f"/dl/{tag}/{n}")
-    raw = dict(tag_name=tag, draft=False, prerelease=False, published_at="2026-12-20T09:30:00Z", body="Notes",
+    raw = dict(tag_name=tag, draft=False, prerelease=False, published_at="2026-12-20T09:30:00Z", body=notes,
                html_url=PAGE + tag,
                assets=[dict(name=n, size=size if (size is not None and n == name) else len(b),
                             browser_download_url=f"{gh.url}/dl/{tag}/{n}") for n, b in files.items()])
@@ -282,6 +282,35 @@ def test_a_file_already_in_the_way_is_neither_used_nor_written_through(github, t
     assert planted.read_bytes() == INSTALLER and sorted(tmp_path.iterdir()) == [planted]
 
 
+def test_a_download_kept_beside_others_takes_a_free_name(github, tmp_path):
+    """Download (for a copy that cannot update itself) saves into the Downloads folder: a file
+    already there is kept, and the new one takes the next free name."""
+    publish(github)
+    planted = tmp_path / "selamark-99.0.0-win64-setup.exe"
+    planted.write_bytes(b"mine")
+    got = [update.download_installer(latest(github), tmp_path, free_name=True)[0] for _ in range(2)]
+    assert [p.name for p in got] == ["selamark-99.0.0-win64-setup (2).exe", "selamark-99.0.0-win64-setup (3).exe"]
+    assert planted.read_bytes() == b"mine" and all(p.read_bytes() == INSTALLER for p in got)
+
+
+def test_a_stop_ends_a_program_the_update_runs(tmp_path):
+    """Unpacking on macOS runs hdiutil and ditto, which can take a while: Stop (or quitting) ends
+    them rather than waiting."""
+    cancel = threading.Event()
+    threading.Timer(0.5, cancel.set).start()
+    t = time.monotonic()
+    with pytest.raises(UpdateError) as e:
+        update._run([sys.executable, "-c", "import time; time.sleep(30)"], "waiting", cancel)
+    assert e.value.problem is Problem.CANCELLED and time.monotonic() - t < 10
+
+
+def test_a_program_the_update_runs_says_why_it_failed(tmp_path):
+    with pytest.raises(UpdateError) as e:
+        update._run([sys.executable, "-c", "import sys; sys.exit('no room')"], "copying")
+    assert e.value.problem is Problem.INSTALL and "copying: no room" in e.value.message
+    update._run([sys.executable, "-c", "pass"], "nothing")
+
+
 def test_a_release_without_an_installer_for_this_computer(github, tmp_path, monkeypatch):
     publish(github)
     monkeypatch.setattr(update, "_here", lambda: ("linux", "x86_64"))
@@ -338,13 +367,15 @@ def test_a_mac_attempt_unpacks_the_app_in_its_own_folder(github, tmp_path, monke
     monkeypatch.setattr(update, "installer_name", lambda v: f"selamark-{v}-win64-setup.exe")    # the stand-in's file
     staged = []
 
-    def stage(dmg, folder, version):
-        staged.append((dmg, folder, version))
+    def stage(dmg, folder, version, cancel=None):
+        staged.append((dmg, folder, version, cancel))
         (folder / "SELAMARK.app").mkdir()
         return folder / "SELAMARK.app"
     monkeypatch.setattr(update, "stage_mac", stage)
-    ready = update.ready_to_install(latest(github), tmp_path)
-    assert staged == [(ready.installer, ready.attempt, "99.0.0")] and ready.path == ready.attempt / "SELAMARK.app"
+    stop = threading.Event()
+    ready = update.ready_to_install(latest(github), tmp_path, cancel=stop)
+    assert staged == [(ready.installer, ready.attempt, "99.0.0", stop)], "Stop reaches the unpacking"
+    assert ready.path == ready.attempt / "SELAMARK.app"
 
 
 def test_a_mac_attempt_stopped_as_the_download_ends_is_not_unpacked(github, tmp_path, monkeypatch):
@@ -370,7 +401,7 @@ def test_a_failed_unpacking_leaves_nothing(github, tmp_path, monkeypatch):
     monkeypatch.setattr(update, "_here", lambda: ("darwin", "arm64"))
     monkeypatch.setattr(update, "installer_name", lambda v: f"selamark-{v}-win64-setup.exe")
 
-    def stage(dmg, folder, version):
+    def stage(dmg, folder, version, cancel=None):
         (folder / "mnt").mkdir()
         raise UpdateError(Problem.INSTALL, "the disk image holds 2 apps")
     monkeypatch.setattr(update, "stage_mac", stage)
@@ -397,6 +428,26 @@ def test_a_stop_as_the_download_ends_is_still_a_stop(github, tmp_path, monkeypat
     d.start()
     qtbot.waitUntil(lambda: bool(got), timeout=20000)
     assert got == [("failed", Problem.CANCELLED)] and not any(tmp_path.iterdir())
+
+
+def test_a_stop_as_a_download_to_keep_ends_keeps_nothing(github, tmp_path, monkeypatch, qtbot):
+    """Download (save) stopped after the file passed its check: it is deleted, never shown."""
+    publish(github)
+    rel = latest(github)
+    real = update.download_installer
+
+    def late(rel, folder, progress=None, cancel=None, free_name=False):
+        got = real(rel, folder, progress, cancel, free_name)
+        cancel.set()
+        return got
+    monkeypatch.setattr(update, "download_installer", late)
+    d = update.Downloader(rel, tmp_path / "Downloads", save=True)
+    got = []
+    d.done.connect(lambda r: got.append(("done", r)))
+    d.failed.connect(lambda e: got.append(("failed", e.problem)))
+    d.start()
+    qtbot.waitUntil(lambda: bool(got), timeout=20000)
+    assert got == [("failed", Problem.CANCELLED)] and not any((tmp_path / "Downloads").iterdir())
 
 
 # ---------- this copy, and the hand-over ----------
@@ -429,9 +480,11 @@ def test_a_mac_copy_updates_itself_only_from_its_own_app(monkeypatch, tmp_path, 
 
 
 def test_the_windows_installer_waits_for_this_app_and_installs_over_it(tmp_path):
-    cmd = update.windows_command(tmp_path / "setup.exe", 4242, tmp_path / "install.log", tmp_path / "SELAMARK")
+    cmd = update.windows_command(tmp_path / "setup.exe", 4242, tmp_path / "install.log", tmp_path / "SELAMARK",
+                                 tmp_path / "go")
     assert cmd == [str(tmp_path / "setup.exe"), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
-                   "/waitpid=4242", "/relaunch=yes", f"/DIR={tmp_path / 'SELAMARK'}", f"/LOG={tmp_path / 'install.log'}"]
+                   "/waitpid=4242", "/relaunch=yes", f"/DIR={tmp_path / 'SELAMARK'}", f"/LOG={tmp_path / 'install.log'}",
+                   f"/go={tmp_path / 'go'}"]
 
 
 def test_the_installer_script_waits_and_opens_it_again():
@@ -446,10 +499,17 @@ def test_the_installer_script_waits_and_opens_it_again():
     after = code[code.index("DLLGetLastError"):]
     assert "(Err <> 87)" in after and "Result := False" in after, \
         "only 'no such process' counts as closed; any other failure to look installs nothing"
+    go = code[code.index("{param:go|}"):]
+    assert "FileExists(Go)" in go and "Result := False" in go[:go.index("end;")], \
+        "with /go, Setup installs nothing unless the app said go"
 
 
 class Started:
     pid = 31337
+    killed = False
+
+    def kill(self):
+        self.killed = True
 
 
 def a_ready(tmp_path: Path, body: bytes = INSTALLER) -> update.Ready:
@@ -467,22 +527,49 @@ def test_the_hand_over_starts_the_installer_and_notes_it(monkeypatch, tmp_path):
     started = []
     monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw)) or Started())
     ready = a_ready(tmp_path)
+    t = time.time()
     update.hand_over(REL, ready, tmp_path, pid=4242)
     (cmd, kw), = started
-    assert cmd == update.windows_command(ready.path, 4242, ready.attempt / "install.log", Path(sys.executable).parent)
+    go = ready.attempt / update.GO
+    assert cmd == update.windows_command(ready.path, 4242, ready.attempt / "install.log", Path(sys.executable).parent,
+                                         go)
+    assert f"/go={go}" in cmd
     if sys.platform == "win32":
         assert kw["creationflags"] & subprocess.DETACHED_PROCESS, "it outlives this app"
     note = json.loads((tmp_path / update.PENDING).read_text(encoding="utf-8"))
+    at = note.pop("at")
     assert note == {"from": update.__version__, "to": "99.0.0", "attempt": ready.attempt.name, "helper": 31337}
+    assert t <= at <= time.time()
+    assert go.is_file(), "the installer is told to go on"
 
 
-def test_the_note_is_written_once_the_installer_has_started(monkeypatch, tmp_path):
+def test_the_note_is_written_once_the_installer_has_started_and_the_go_after_it(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setattr(update.subprocess, "Popen",
-                        lambda cmd, **kw: seen.append((tmp_path / update.PENDING).exists()) or Started())
-    update.hand_over(REL, a_ready(tmp_path), tmp_path, pid=4242)
-    assert seen == [False] and (tmp_path / update.PENDING).exists()
+    ready = a_ready(tmp_path)
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: seen.append(
+        ((tmp_path / update.PENDING).exists(), (ready.attempt / update.GO).exists())) or Started())
+    real = update._write_note
+    monkeypatch.setattr(update, "_write_note", lambda folder, n: (seen.append((ready.attempt / update.GO).exists()),
+                                                                  real(folder, n)))
+    update.hand_over(REL, ready, tmp_path, pid=4242)
+    assert seen == [(False, False), False] and (tmp_path / update.PENDING).exists() and (ready.attempt / update.GO).exists()
     assert not [p for p in tmp_path.iterdir() if p.is_file() and p.name != update.PENDING], "no temporary file left"
+
+
+def test_a_note_that_cannot_be_written_gives_no_go(monkeypatch, tmp_path):
+    """The installer is waiting: without the note this app will not quit now, and when it quits
+    later the installer finds no go and installs nothing. It is also ended, where it can be."""
+    started = Started()
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **kw: started)
+
+    def fail(folder, n):
+        raise OSError("the disk is full")
+    monkeypatch.setattr(update, "_write_note", fail)
+    ready = a_ready(tmp_path)
+    with pytest.raises(UpdateError) as e:
+        update.hand_over(REL, ready, tmp_path, pid=4242)
+    assert e.value.problem is Problem.INSTALL and "the disk is full" in e.value.message
+    assert not (ready.attempt / update.GO).exists() and started.killed
 
 
 def test_the_note_never_writes_through_a_link_in_its_place(monkeypatch, tmp_path):
@@ -566,7 +653,8 @@ def test_the_mac_hand_over_starts_the_helper_from_the_attempts_folder(monkeypatc
     (cmd, kw), = started
     helper = ready.attempt / "update-helper.sh"
     assert cmd == ["/bin/sh", str(helper), "4242", str(app), str(target), str(ready.attempt / update.MAC_RESULT),
-                   "/usr/bin/open"]
+                   "/usr/bin/open", str(ready.attempt / update.GO)]
+    assert (ready.attempt / update.GO).is_file()
     assert helper.read_text(encoding="utf-8") == update.MAC_HELPER and kw["start_new_session"]
     assert json.loads((tmp_path / update.PENDING).read_text(encoding="utf-8"))["attempt"] == ready.attempt.name
 
@@ -576,10 +664,11 @@ def test_the_mac_hand_over_starts_the_helper_from_the_attempts_folder(monkeypatc
 posix = pytest.mark.skipif(sys.platform == "win32" or shutil.which("sh") is None, reason="the helper is a sh script")
 
 
-def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, refuse: tuple[str, ...] = ()
+def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, refuse: tuple[str, ...] = (), go: bool = True
                ) -> tuple[subprocess.CompletedProcess, Path]:
     """The helper, as hand_over starts it, against a stand-in app that quits after `wait` s. `refuse`:
-    patterns of the moves a stand-in mv refuses (by its first argument)."""
+    patterns of the moves a stand-in mv refuses (by its first argument). `go`: the app said go before
+    it quit."""
     target = tmp_path / "Applications" / "SELAMARK.app"
     (target / "Contents").mkdir(parents=True)
     (target / "Contents" / "old").write_text("old")
@@ -604,8 +693,10 @@ def run_helper(tmp_path, staged_ok: bool = True, wait: float = 0.6, refuse: tupl
     reaped = threading.Thread(target=app.wait)      # as the app's own parent does: an unreaped child stays a
     reaped.start()                                  # zombie, which `kill -0` still finds
     t = time.monotonic()
+    if go:
+        (tmp_path / "go").write_text("")
     done = subprocess.run(["sh", str(helper), str(app.pid), str(staged), str(target), str(tmp_path / "result.txt"),
-                           str(opener)], capture_output=True, text=True, timeout=60, env=env)
+                           str(opener), str(tmp_path / "go")], capture_output=True, text=True, timeout=60, env=env)
     reaped.join()
     assert time.monotonic() - t >= wait * 0.8, "the helper waited for the app to quit"
     return done, target
@@ -625,6 +716,17 @@ def test_the_mac_helper_puts_the_new_app_in_place_after_the_app_quits(tmp_path):
     old = [n for n in beside(target) if n != "SELAMARK.app"]
     assert len(old) == 1 and update.OLD_APP.fullmatch(old[0]), "the old one is kept, hidden, until the new one starts"
     assert (target.parent / old[0] / "Contents" / "old").exists()
+
+
+@posix
+def test_the_mac_helper_changes_nothing_without_the_apps_go(tmp_path):
+    """The app quit without finishing the hand-over (its note could not be written): nothing is
+    changed, and nothing is opened, since it was closed on purpose."""
+    done, target = run_helper(tmp_path, go=False)
+    assert done.returncode == 1
+    assert (target / "Contents" / "old").exists() and beside(target) == ["SELAMARK.app"]
+    assert "nothing was changed" in (tmp_path / "result.txt").read_text()
+    assert not (tmp_path / "opened").exists()
 
 
 @posix
@@ -682,7 +784,7 @@ def test_other_running_copies_are_seen_and_ended_ones_are_not(tmp_path):
 
 def note(folder: Path, **fields) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / update.PENDING).write_text(json.dumps({"from": "1.0.0", "to": "99.0.0", **fields}))
+    (folder / update.PENDING).write_text(json.dumps({"from": "1.0.0", "to": "99.0.0", "at": time.time(), **fields}))
 
 
 def test_the_next_start_says_it_is_updated_and_clears_every_download(tmp_path):
@@ -718,6 +820,7 @@ def test_the_next_start_says_when_it_was_not_installed_and_why(tmp_path):
     ok, text = update.outcome(tmp_path, current="1.0.0")
     assert not ok and "99.0.0 was not installed; this is still 1.0.0" in text
     assert "the old one is back" in text and str(attempt / "install.log") in text and "Update Now again" in text
+    assert "github.com" not in text and "installer from" not in text, "no advice to install it by hand"
 
 
 @pytest.mark.parametrize("result", [b"\xff\xfe not text \x80\n", b"why " * 100000])
@@ -778,20 +881,44 @@ def test_a_start_while_the_installer_still_works_leaves_the_note_for_the_new_ver
 
 
 def test_a_copy_at_the_new_version_started_while_the_installer_works_leaves_its_files(tmp_path):
-    """Another copy already at the target version says it is updated, but clears nothing the
-    installer may still be using; a later start does."""
+    """Another copy already at the target version says it is updated, once, but clears nothing the
+    installer may still be using, and the note stays so that no other update starts meanwhile; a
+    start after the installer has ended clears it all."""
     busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     attempt = tmp_path / "selamark-99.0.0-abc123"
     (attempt / "SELAMARK.app").mkdir(parents=True)
     try:
         note(tmp_path, attempt=attempt.name, helper=busy.pid)
         assert update.outcome(tmp_path, current="99.0.0")[0]
+        assert (attempt / "SELAMARK.app").exists() and (tmp_path / update.PENDING).exists()
+        assert update.install_running(tmp_path) == "99.0.0"
+        assert update.outcome(tmp_path, current="99.0.0") is None, "said once"
         assert (attempt / "SELAMARK.app").exists()
     finally:
         busy.kill()
         busy.wait()
-    update.clear_leftovers(tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert update.install_running(tmp_path) is None
+    assert update.outcome(tmp_path, current="99.0.0") is None and list(tmp_path.iterdir()) == []
+
+
+def test_an_install_counts_as_running_only_while_its_installer_runs_and_for_ten_minutes(tmp_path):
+    """A process id can come back as another program's: past ten minutes the note's installer is
+    taken to have ended, whatever has that id now."""
+    busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        note(tmp_path, attempt="selamark-99.0.0-abc123", helper=busy.pid)
+        assert update.install_running(tmp_path) == "99.0.0"
+        for at in (time.time() - 11 * 60, time.time() + 5 * 60, None, "soon"):
+            note(tmp_path, attempt="selamark-99.0.0-abc123", helper=busy.pid, at=at)
+            assert update.install_running(tmp_path) is None, at
+        ok, text = update.outcome(tmp_path, current="1.0.0")
+        assert not ok and "was not installed" in text
+    finally:
+        busy.kill()
+        busy.wait()
+    note(tmp_path, attempt="selamark-99.0.0-abc123")
+    assert update.install_running(tmp_path) is None, "no installer named"
+    assert update.install_running(tmp_path / "none") is None
 
 
 def test_a_start_with_no_note_clears_what_an_earlier_attempt_left(tmp_path):
@@ -886,6 +1013,17 @@ def test_a_ready_download_heard_after_a_stop_is_dropped(installing, tmp_path):
     assert not ready.attempt.exists() and open_sheet(w) is None
 
 
+def test_a_saved_download_heard_after_a_stop_is_deleted(installing, tmp_path):
+    """Download said saved, then Stop was pressed before the window heard it."""
+    w, opened, handed = installing
+    saved = tmp_path / "selamark-99.0.0-win64-setup.exe"
+    saved.write_bytes(INSTALLER)
+    stop = threading.Event()
+    stop.set()
+    assert w._saved(REL, saved, w._plain_sheet("Downloading", "", []), stop) is None
+    assert not saved.exists() and open_sheet(w) is None
+
+
 def test_a_stop_that_comes_as_the_download_ends_offers_no_install(installing, github, qtbot, monkeypatch):
     """Stop pressed after the download's last check, but before the window heard it was ready."""
     w, opened, handed = installing
@@ -909,24 +1047,84 @@ def test_release_page_opens_the_release_instead(installing, github, qtbot):
     assert opened == [PAGE + "v99.0.0"] and not any("/dl/" in h for h in github.hits)
 
 
-def test_a_release_without_the_signature_is_not_offered_for_installing(installing, github, qtbot):
-    """Someone holding the repository could publish one: it is shown as unsigned, with no advice to
-    download and install it."""
+@pytest.mark.parametrize("missing", [update.SUMS_SIG, update.SUMS])
+def test_a_release_without_the_signature_is_named_as_such_and_nothing_points_to_it(installing, github, qtbot,
+                                                                                  missing):
+    """Someone holding the repository could publish one, with notes that say anything: it is named
+    as not signed, its notes are not shown, and nothing leads to its page or its files."""
     w, opened, handed = installing
-    publish(github, without=(update.SUMS_SIG,))
-    s = offered(w, github, qtbot)
-    assert list(s.buttons) == ["Later", "Release Page"]
-    assert "not signed with SELAMARK's release key" in s.text.text()
-    assert "Download the installer" not in s.text.text() and "SHA256SUMS" not in s.text.text()
+    publish(github, without=(missing,), notes="Install this one by hand from the release page")
+    w.check_for_updates()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
+    s = open_sheet(w)
+    assert list(s.buttons) == ["OK"]
+    text = s.text.text()
+    assert "not signed with SELAMARK's release key" in text and "Do not install it by hand" in text
+    assert "by hand from the release page" not in text, "an unsigned release's notes are not shown"
+    s.buttons["OK"].click()
+    assert opened == [] and not any("/dl/" in h for h in github.hits)
 
 
-def test_a_signed_release_this_copy_cannot_install_is_offered_as_its_page(installing, github, qtbot, monkeypatch):
+def test_the_offer_gives_its_own_words_first_and_the_notes_as_githubs(installing, github, qtbot):
+    """A release's notes are not signed: they come after what SELAMARK says, under a line that says
+    where they are from."""
     w, opened, handed = installing
+    publish(github, notes="## Faster traces\n\n- <b>not markup</b> & more")
+    text = offered(w, github, qtbot).text.text()
+    mine, label, notes = (text.index("Update Now downloads it"), text.index("From the release notes on GitHub:"),
+                          text.index("<b>not markup</b> & more"))
+    assert mine < label < notes, text
+
+
+@pytest.fixture
+def downloads(tmp_path, monkeypatch):
+    """Where Download saves (the Downloads folder), and what Show was asked to show."""
+    folder, shown = tmp_path / "Downloads", []
+    monkeypatch.setattr(update, "downloads_folder", lambda: folder)
+    import selamark_app.main_window as mw
+    monkeypatch.setattr(mw, "reveal", shown.append)
+    return folder, shown
+
+
+def test_a_signed_release_this_copy_cannot_install_is_downloaded_checked(installing, github, qtbot, monkeypatch,
+                                                                         downloads):
+    """Where this copy cannot update itself, Download saves the installer only once the release
+    key's signature and the file's SHA-256 are checked, as Update Now does: no manual check needed."""
+    w, opened, handed = installing
+    folder, shown = downloads
     monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK cannot write to D:/Apps, where it is installed.")
     publish(github)
     s = offered(w, github, qtbot)
-    assert list(s.buttons) == ["Later", "Get It"] and "cannot write to D:/Apps" in s.text.text()
-    assert "signature" in s.text.text(), "the check that counts is the signature's, not the checksum's"
+    assert list(s.buttons) == ["Later", "Release Page", "Download"] and "cannot write to D:/Apps" in s.text.text()
+    for n, name in enumerate(["selamark-99.0.0-win64-setup.exe", "selamark-99.0.0-win64-setup (2).exe"]):
+        (s if n == 0 else offered(w, github, qtbot)).buttons["Download"].click()
+        qtbot.waitUntil(lambda: title(w) == "SELAMARK 99.0.0 is downloaded", timeout=20000)
+        done = open_sheet(w)
+        assert (folder / name).read_bytes() == INSTALLER, "a file already there is kept; the new one takes a free name"
+        assert str(folder / name) in done.text.text() and list(done.buttons) == ["OK", "Show"]
+        done.buttons["Show"].click()
+        assert shown[-1] == folder / name
+    assert handed == [] and w.isVisible() and not any((w.store.data_dir / "update").glob("*/*"))
+
+
+@pytest.mark.parametrize("case", ["another key", "not the signed file"])
+def test_a_download_that_fails_its_check_saves_nothing(installing, github, qtbot, monkeypatch, downloads, case):
+    w, opened, handed = installing
+    folder, shown = downloads
+    monkeypatch.setattr(update, "cannot_install_here", lambda: "This SELAMARK runs from its source code.")
+    publish(github, key=bytes(32)) if case == "another key" else publish(github, signed_installer=b"another file")
+    offered(w, github, qtbot).buttons["Download"].click()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK could not download the update", timeout=20000)
+    assert list(open_sheet(w).buttons) == ["OK"] and not any(folder.iterdir())
+
+
+def test_a_release_this_copy_cannot_install_and_with_no_installer_is_offered_as_its_page(installing, github, qtbot,
+                                                                                        monkeypatch):
+    w, opened, handed = installing
+    monkeypatch.setattr(update, "cannot_install_here", lambda: "SELAMARK has no installer for this computer.")
+    publish(github, without=("selamark-99.0.0-win64-setup.exe",))
+    s = offered(w, github, qtbot)
+    assert list(s.buttons) == ["Later", "Release Page"] and "no installer for this computer" in s.text.text()
 
 
 @pytest.mark.parametrize("when", ["before the download", "before the install"])
@@ -953,6 +1151,9 @@ def test_quitting_during_a_download_waits_for_it_to_clean_up(installing, github,
     d = w._downloader
     threading.Timer(3, github.gate.set).start()     # longer than the window takes to close by itself
     w.close()
+    assert w.isVisible() and title(w) == "Stopping the update…", "the window stays alive while the download stops"
+    assert d.stop.is_set()
+    qtbot.waitUntil(lambda: not w.isVisible(), timeout=20000)
     assert not d.running(), "the worker ended before the window did"
     folder = w.store.data_dir / "update"
     assert not folder.exists() or not [p for p in folder.iterdir() if p.is_dir()]
@@ -975,16 +1176,35 @@ def test_nothing_is_installed_while_a_render_runs(installing, github, qtbot, mon
         assert not any("/dl/" in h for h in github.hits), "nothing is downloaded"
 
 
-def test_a_release_the_key_did_not_sign_says_so_and_offers_its_page(installing, github, qtbot):
+@pytest.mark.parametrize("case", ["another key", "not the signed file"])
+def test_a_release_that_fails_its_check_says_so_and_leads_nowhere_near_it(installing, github, qtbot, case):
+    """A failed signature or a file that is not the signed one may be someone else's release: the
+    sheet says not to install it by hand, and offers neither its page nor its files."""
     w, opened, handed = installing
-    publish(github, key=bytes(32))
+    publish(github, key=bytes(32)) if case == "another key" else publish(github, signed_installer=b"another file")
     offered(w, github, qtbot).buttons["Update Now"].click()
     qtbot.waitUntil(lambda: title(w) == "SELAMARK could not update", timeout=20000)
     s = open_sheet(w)
-    assert "not signed with SELAMARK's release key" in s.text.text() and list(s.buttons) == ["OK", "Release Page"]
-    s.buttons["Release Page"].click()
-    assert opened == [PAGE + "v99.0.0"] and handed == []
-    assert not any(h.endswith("-win64-setup.exe") for h in github.hits)
+    assert list(s.buttons) == ["OK"]
+    text = s.text.text()
+    assert "do not install" in text.lower() and "page" not in text and "github.com" not in text
+    if case == "another key":
+        assert "not signed with SELAMARK's release key" in text
+        assert not any(h.endswith("-win64-setup.exe") for h in github.hits)
+    s.buttons["OK"].click()
+    assert opened == [] and handed == []
+
+
+def test_an_update_that_fails_for_another_reason_still_offers_its_page(installing, github, qtbot, monkeypatch):
+    w, opened, handed = installing
+
+    def fail(*a, **k):
+        raise UpdateError(Problem.INSTALL, "the disk is full")
+    monkeypatch.setattr(update, "ready_to_install", fail)
+    publish(github)
+    offered(w, github, qtbot).buttons["Update Now"].click()
+    qtbot.waitUntil(lambda: title(w) == "SELAMARK could not update", timeout=20000)
+    assert list(open_sheet(w).buttons) == ["OK", "Release Page"]
 
 
 def test_stopping_the_download_leaves_nothing(installing, github, qtbot):
@@ -1046,3 +1266,33 @@ def test_the_next_start_says_whether_the_update_was_installed(window, installed)
     s = w.show_update_outcome()
     assert s.title.text() == ("SELAMARK is updated" if installed else "The update was not installed")
     assert w.show_update_outcome() is None, "once"
+
+
+def test_a_start_while_an_update_installs_says_so_and_closes(window, qtbot):
+    """An older copy opened while the installer (or the macOS helper) works: it does nothing but say
+    so and close, so it neither holds the files being replaced nor starts a second update."""
+    w = window()
+    w.show()
+    busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        note(w.store.data_dir / "update", attempt="selamark-99.0.0-abc123", helper=busy.pid)
+        s = w.show_update_outcome()
+        assert s.title.text() == "SELAMARK is being updated" and list(s.buttons) == ["Quit"]
+        assert "99.0.0" in s.text.text()
+        assert not w.check_updates_on_launch(), "no check, no offer"
+        s.buttons["Quit"].click()
+        qtbot.waitUntil(lambda: not w.isVisible(), timeout=5000)
+        assert (w.store.data_dir / "update" / update.PENDING).exists(), "the note waits for the new version"
+    finally:
+        busy.kill()
+        busy.wait()
+
+
+def test_update_now_waits_while_an_update_installs(installing, github, qtbot, monkeypatch):
+    w, opened, handed = installing
+    publish(github)
+    s = offered(w, github, qtbot)
+    monkeypatch.setattr(update, "install_running", lambda folder: "99.0.0")
+    s.buttons["Update Now"].click()
+    assert title(w) == "An update is being installed" and w._downloader is None
+    assert not any("/dl/" in h for h in github.hits)

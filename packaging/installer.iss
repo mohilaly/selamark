@@ -48,7 +48,10 @@ Filename: "{app}\selamark.exe"; Flags: nowait; Check: Relaunch
 // Update Now starts this Setup and quits; /waitpid=<its process id> makes Setup wait (up to a
 // minute) until SELAMARK has closed, so it replaces no file in use. If it is still open after that,
 // or Setup cannot tell (any failure to look at the process but "no such process"), Setup installs
-// nothing and says so in its log. Without /waitpid Setup goes on at once, as before.
+// nothing and says so in its log. Without /waitpid Setup goes on at once, as before. With
+// /go=<file>, Setup installs only if that file is there once SELAMARK has closed: SELAMARK makes it
+// after it has noted the update for its next start, so a hand-over that failed half-way installs
+// nothing, whenever SELAMARK is closed.
 function OpenProcess(dwDesiredAccess: Cardinal; bInheritHandle: Boolean; dwProcessId: Cardinal): Cardinal;
   external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(hHandle: Cardinal; dwMilliseconds: Cardinal): Cardinal;
@@ -59,6 +62,7 @@ function CloseHandle(hObject: Cardinal): Boolean;
 function InitializeSetup(): Boolean;
 var
   Pid, Handle, Waited, Err: Cardinal;
+  Go: String;
 begin
   Result := True;
   Pid := StrToIntDef(ExpandConstant('{param:waitpid|0}'), 0);
@@ -78,6 +82,11 @@ begin
         Log(Format('Waited for SELAMARK (process %d) to close', [Pid]));
     end else
       Log(Format('SELAMARK (process %d) has already closed', [Pid]));
+  end;
+  Go := ExpandConstant('{param:go|}');
+  if Result and (Go <> '') and not FileExists(Go) then begin
+    Log('SELAMARK closed without finishing the hand-over (no ' + Go + '): nothing installed');
+    Result := False;
   end;
 end;
 

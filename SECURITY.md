@@ -10,9 +10,9 @@ Every job selamark makes has a **key file** (`<job>.manifest.json`) in your keys
 
 ## What selamark sends over the network
 
-Only for updates. At most once a day when it opens (Preferences > Updates turns this off) and when you choose Help > Check for Updates, it asks `https://api.github.com` for the latest release of this repository. When you choose **Update Now**, it downloads that release's `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.sig` and the installer for your computer from the release's own addresses, `https://github.com/mohilaly/selamark/releases/download/<version>/...` (GitHub hands the files out from `release-assets.githubusercontent.com`). Nothing else is sent: no account, no files, no names, no usage data. The requests go only to those addresses over HTTPS, and a redirect anywhere else ends them.
+Only for updates. At most once a day when it opens (Preferences > Updates turns this off) and when you choose Help > Check for Updates, it asks `https://api.github.com` for the latest release of this repository. When you choose **Update Now** (or **Download**, offered where your copy cannot update itself), it downloads that release's `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.sig` and the installer for your computer from the release's own addresses, `https://github.com/mohilaly/selamark/releases/download/<version>/...` (GitHub hands the files out from `release-assets.githubusercontent.com`). Nothing else is sent: no account, no files, no names, no usage data. The requests go only to those addresses over HTTPS, and a redirect anywhere else ends them.
 
-**Release Page** and **Get It** open the release's page in your browser, and only a release's own page, `https://github.com/mohilaly/selamark/releases/tag/<version>` or `https://github.com/mohilaly/selamark/releases/latest`, never a file to download or any other address; a release that points anywhere else is not offered.
+**Release Page** opens the release's page in your browser, and only a release's own page, `https://github.com/mohilaly/selamark/releases/tag/<version>` or `https://github.com/mohilaly/selamark/releases/latest`, never a file to download or any other address; a release that points anywhere else is not offered.
 
 ## Updates are signed
 
@@ -22,9 +22,11 @@ Each release's `SHA256SUMS.txt` is signed with SELAMARK's release key (Ed25519),
 
 **Update Now** installs a release only when `SHA256SUMS.txt.sig` is that key's signature of the release's `SHA256SUMS.txt`, and keeps the downloaded installer only when its SHA-256 is the one that list gives. Anything else is deleted, nothing is installed, and SELAMARK says why. So someone who took over this repository could publish a release, but not one an installed SELAMARK would install.
 
-Then SELAMARK closes and the update is put in place. On Windows the installer runs with a progress window, waits for SELAMARK to close (if it is still open after a minute, or the installer cannot tell, it installs nothing), installs over it and opens it again. On a Mac, SELAMARK takes the new app out of the disk image and checks its signature and version; after it closes, a small helper puts the new app beside the old one, swaps the two (or puts the old one back if it cannot) and opens it. Your keys folder, jobs and settings are not in the app and stay as they are. Nothing is installed while a render or a trace runs, or while another SELAMARK is open.
+Then SELAMARK closes and the update is put in place. On Windows the installer runs with a progress window, waits for SELAMARK to close (if it is still open after a minute, or the installer cannot tell, it installs nothing), installs over it and opens it again. On a Mac, SELAMARK takes the new app out of the disk image and checks its signature and version; after it closes, a small helper puts the new app beside the old one, swaps the two (or puts the old one back if it cannot) and opens it. Your keys folder, jobs and settings are not in the app and stay as they are. Nothing is installed while a render or a trace runs, or while another SELAMARK is open, and one update installs at a time: an older SELAMARK opened while an update installs only says so and closes. SELAMARK tells the installer (or the helper) to go on only once it has noted the update for its next start; without that, nothing is installed, whenever SELAMARK closes.
 
-A release without that signature is shown as not signed, and SELAMARK does not install it or advise installing it by hand.
+Where your copy cannot update itself (installed where it cannot write, or run from source), **Download** checks the release the same way and saves the installer in your Downloads folder, under a new name if one is already there; you then install it yourself.
+
+A release without that signature is named as not signed, without its notes, and SELAMARK offers neither its page nor its files. A release whose signature or installer fails the check is not installed, nothing of it is kept, and SELAMARK says not to install it by hand. A release's notes are not signed: SELAMARK shows them after its own words, marked as from GitHub.
 
 Releases before 0.12.0 carry no signature, and versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once.
 
@@ -39,9 +41,24 @@ What Update Now does not protect against:
 
 ## The installers
 
-Download installers only from this repository's Releases page. When you can, let an installed SELAMARK (0.12.0 or later) update itself: it checks the release key's signature for you. To check a download by hand, check two things before you run it:
+When you can, let SELAMARK (0.12.0 or later) get the installer: **Update Now**, or **Download** where it cannot update itself, checks the release key's signature with the key built into your copy. To check a download by hand, check two things before you run it. You need OpenSSL 3 (macOS's own `openssl` is LibreSSL, which cannot check this; Homebrew's `openssl@3` can, and Git for Windows includes OpenSSL 3).
 
-1. **The list is signed with the release key above.** With Python and a copy of this repository: `python tools/sign_release.py verify SHA256SUMS.txt SHA256SUMS.txt.sig`. It checks against the key in that copy's `selamark_app/update.py`; make sure that is the key printed above, as it was when you first installed SELAMARK. A release with no `SHA256SUMS.txt.sig`, or whose signature does not check, is not SELAMARK's: do not install it.
+1. **The list is signed with the release key above.** Save the key, as OpenSSL reads it, in a file named `selamark-release.pem`:
+
+   ```
+   -----BEGIN PUBLIC KEY-----
+   MCowBQYDK2VwAyEAX0W7QGFeYeTtw93sL725ptByJOIZlmtLkvtGdhqSC0w=
+   -----END PUBLIC KEY-----
+   ```
+
+   In the folder with the release's `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`, turn the signature (written as hex) into bytes, then check it:
+
+   ```
+   xxd -r -p SHA256SUMS.txt.sig > SHA256SUMS.txt.sig.bin
+   openssl pkeyutl -verify -pubin -inkey selamark-release.pem -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig.bin
+   ```
+
+   OpenSSL must say `Signature Verified Successfully`. (`xxd` comes with macOS and with Git for Windows; in PowerShell 7 instead: `[IO.File]::WriteAllBytes("$PWD\SHA256SUMS.txt.sig.bin", [Convert]::FromHexString((Get-Content SHA256SUMS.txt.sig -Raw).Trim()))`.) A release with no `SHA256SUMS.txt.sig`, or whose signature does not check, is not SELAMARK's: do not install it. This page is on GitHub too: if you think the repository itself was taken over, compare the key with the one you saved when you first installed SELAMARK, or use Download in SELAMARK, which checks with the key inside your copy.
 2. **The installer is the one the list names.** Windows (PowerShell): `Get-FileHash .\selamark-<version>-win64-setup.exe -Algorithm SHA256`; macOS (Terminal): `shasum -a 256 selamark-<version>-macos-arm64.dmg`. The result must be the line for that file in `SHA256SUMS.txt`, character for character.
 
 The installers are not yet signed with a code-signing certificate (Windows) or an Apple Developer ID (macOS): Windows SmartScreen and macOS Gatekeeper ask you to confirm the first time you install by hand (see the README). The checksum alone proves only that a file is the one the list names; whoever can change the release can change the list too. The release key's signature of the list is what says it is SELAMARK's.

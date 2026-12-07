@@ -15,10 +15,11 @@ installs. Then the app hands over and quits: on Windows the Setup.exe waits for 
 installs over it and opens it again; on macOS a small helper waits for it to close, puts the new
 SELAMARK.app in its place and opens it. Jobs, keys and settings live elsewhere and stay.
 
-A release this app cannot install (not signed, no installer for this computer, a copy run from
-source) is offered as before: Get It opens the release's page on github.com in the browser (only
-this repository's /releases/tag/<tag> or /releases/latest page); SECURITY.md says how to check a
-download by hand.
+A release that is not signed is named as such, without its notes, its page or its files: anyone
+holding the repository could have published it. Where this copy cannot update itself (run from
+source, installed where it cannot write), Download saves the installer in the Downloads folder,
+checked the same way. Release Page opens a release's page on github.com in the browser (only this
+repository's /releases/tag/<tag> or /releases/latest page).
 
 Everything here but the Qt workers is plain Python, so it is tested against a local server.
 """
@@ -112,15 +113,22 @@ class UpdateError(Exception):
                                  f"See {RELEASES_PAGE}.",
             Problem.NO_INSTALLER: "This release has no installer for this computer. "
                                   f"See {RELEASES_PAGE}.",
-            Problem.NOT_SIGNED: "This release is not signed with SELAMARK's release key, so SELAMARK will not "
-                                "install it. Its page on GitHub has the installers; SECURITY.md there says how "
-                                "to check one by hand.",
-            Problem.DAMAGED: "The download is not the file the release's signed list gives, so it was deleted. "
-                             "Try again; if it happens again, get the installer from the release's page.",
+            Problem.NOT_SIGNED: "This release is not signed with SELAMARK's release key, so SELAMARK cannot tell "
+                                "that it is genuine: it was not installed, and nothing of it was kept. Do not "
+                                "install it by hand.",
+            Problem.DAMAGED: "The download is not the file the release's signed list gives, so it was deleted and "
+                             "nothing was installed. Try again later. If it happens again, do not install this "
+                             "release by hand.",
             Problem.CANCELLED: "The download was stopped.",
             Problem.INSTALL: "SELAMARK could not start the installer. Nothing was changed.",
         }[self.problem] + (f"\n\n({self.detail})" if self.detail and self.problem in
                            (Problem.OFFLINE, Problem.SERVER, Problem.INSTALL) else "")
+
+    @property
+    def doubtful(self) -> bool:
+        """The release failed its check (signature or file): it may be someone else's, so nothing
+        leads to it."""
+        return self.problem in (Problem.NOT_SIGNED, Problem.DAMAGED)
 
     def _later(self) -> str:
         if self.retry_after is None:
@@ -469,11 +477,28 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def _new_file(folder: Path, name: str, free_name: bool):
+    """`name` in `folder`, opened as a new file; with `free_name`, the first of "name", "name (2)",
+    ... that is free. A file already there is never used, written or deleted."""
+    stem, suffix = (name[:-len(Path(name).suffix)], Path(name).suffix) if Path(name).suffix else (name, "")
+    for n in range(1, 100 if free_name else 2):
+        dest = folder / (name if n == 1 else f"{stem} ({n}){suffix}")
+        try:
+            return dest, open(dest, "xb")   # only a new file: never one already there, never through a link
+        except FileExistsError:
+            if not free_name:
+                raise UpdateError(Problem.INSTALL, f"{name} is already in {folder}") from None
+        except OSError as e:
+            raise UpdateError(Problem.INSTALL, f"{name} could not be written in {folder}: {e}") from None
+    raise UpdateError(Problem.INSTALL, f"{folder} holds {name} and 98 more copies of it")
+
+
 def download_installer(rel: Release, folder: Path, progress: Callable[[int, int], None] | None = None,
-                       cancel: threading.Event | None = None) -> tuple[Path, str]:
+                       cancel: threading.Event | None = None, free_name: bool = False) -> tuple[Path, str]:
     """This computer's installer of `rel`, written as a new file in `folder` once the release key's
     signature of SHA256SUMS.txt is checked, and kept only if its SHA-256 is the one that list gives:
-    (the file, that SHA-256). A file already in its place is not used, written or deleted."""
+    (the file, that SHA-256). A file already in its place is not used, written or deleted; with
+    `free_name` the download takes the next free name instead ("name (2).exe")."""
     name = installer_name(rel.version)
     inst = rel.asset(name)
     if inst is None:
@@ -482,11 +507,7 @@ def download_installer(rel: Release, folder: Path, progress: Callable[[int, int]
     want = sums.get(name)
     if want is None:
         raise UpdateError(Problem.NOT_SIGNED, f"{name} is not in the signed {SUMS}")
-    dest = folder / name
-    try:
-        f = open(dest, "xb")                # only a new file: never one already there, never through a link
-    except OSError as e:
-        raise UpdateError(Problem.INSTALL, f"{name} could not be written in {folder}: {e}") from None
+    dest, f = _new_file(folder, name, free_name)
     h = hashlib.sha256()
     try:
         with f:
@@ -552,7 +573,7 @@ def ready_to_install(rel: Release, folder: Path, progress: Callable[[int, int], 
     try:
         installer, digest = download_installer(rel, attempt, progress, cancel)
         _go_on(cancel)
-        path = stage_mac(installer, attempt, rel.version) if _here()[0] == "darwin" else installer
+        path = stage_mac(installer, attempt, rel.version, cancel) if _here()[0] == "darwin" else installer
         _go_on(cancel)
         return Ready(path, installer, digest, attempt)
     except BaseException:
@@ -565,6 +586,8 @@ def ready_to_install(rel: Release, folder: Path, progress: Callable[[int, int], 
 PENDING = "pending.json"            # in the update folder: what was handed over, read at the next start
 MAX_NOTE = 4096
 MAC_RESULT = "result.txt"           # the macOS helper's last word, in the attempt's folder
+GO = "go"                           # in the attempt's folder: the note is written, the installer may go on
+WORKING_FOR = 600.0                 # an installer still running this long after the hand-over is taken to have ended
 INSTALL_LOG = "install.log"         # Setup's log (Windows), in the attempt's folder
 OLD_APP = re.compile(r"\.SELAMARK\.app\.old-\d+")      # the helper keeps the old app so until the new one starts
 HELPER_APPS = re.compile(r"\.SELAMARK\.app\.(?:old|new)-\d+")    # and what it leaves if stopped half-way
@@ -572,8 +595,9 @@ MAC_HELPER = r"""#!/bin/sh
 # SELAMARK's update helper (selamark_app/update.py): wait for SELAMARK to quit, put the new
 # SELAMARK.app beside the old one (a copy, when the update folder is on another disk), swap the two
 # by renaming, and open the new one. If the new one cannot go in, the old one is put back. The old
-# one is kept beside it, hidden, until the new one has started.
-pid=$1; staged=$2; target=$3; result=$4; opener=$5
+# one is kept beside it, hidden, until the new one has started. Nothing is changed unless SELAMARK
+# said go (the go file) before it quit.
+pid=$1; staged=$2; target=$3; result=$4; opener=$5; go=$6
 n=0
 while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
@@ -583,6 +607,10 @@ while kill -0 "$pid" 2>/dev/null; do
     exit 1
   fi
 done
+if [ ! -f "$go" ]; then
+  echo "SELAMARK quit without finishing the hand-over, so nothing was changed." > "$result"
+  exit 1
+fi
 new="$(dirname "$target")/.$(basename "$target").new-$$"
 old="$(dirname "$target")/.$(basename "$target").old-$$"
 if ! mv "$staged" "$new" 2>>"$result.log"; then
@@ -646,30 +674,51 @@ def cannot_install_here() -> str | None:
     return None
 
 
-def _run(cmd: list[str], what: str) -> None:
+def _run(cmd: list[str], what: str, cancel: threading.Event | None = None, timeout: float = 300) -> None:
+    """A program the update needs, ended at once when `cancel` is set (CANCELLED) or after
+    `timeout` s (INSTALL)."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as e:
         raise UpdateError(Problem.INSTALL, f"{what}: {e}") from None
-    if r.returncode:
-        raise UpdateError(Problem.INSTALL, f"{what}: {(r.stderr or r.stdout).strip()[:300]}")
+    out = []                                # read as it comes, so a full pipe never holds the program
+    reader = threading.Thread(target=lambda: out.append(p.stdout.read()), daemon=True)
+    reader.start()
+    end = time.monotonic() + timeout
+    try:
+        while p.poll() is None:
+            if cancel is not None and cancel.is_set():
+                raise UpdateError(Problem.CANCELLED)
+            if time.monotonic() > end:
+                raise UpdateError(Problem.INSTALL, f"{what}: no answer in {timeout:.0f} s")
+            time.sleep(0.05)
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        reader.join(5)
+    if p.returncode:
+        said = b"".join(out).decode("utf-8", errors="replace").strip()
+        raise UpdateError(Problem.INSTALL, f"{what}: {said[:300]}")
 
 
-def stage_mac(dmg: Path, folder: Path, version: str) -> Path:
+def stage_mac(dmg: Path, folder: Path, version: str, cancel: threading.Event | None = None) -> Path:
     """The SELAMARK.app inside a downloaded (and checked) dmg, copied out beside it, its signature
-    and version checked: what the helper will put in place."""
+    and version checked: what the helper will put in place. `cancel` ends it at once (the disk
+    image is closed again all the same)."""
     mnt, staged = folder / "mnt", folder / "SELAMARK.app"
     mnt.mkdir()
-    _run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", str(mnt), str(dmg)],
-         "opening the disk image")
     try:
+        _run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", str(mnt), str(dmg)],
+             "opening the disk image", cancel)
         apps = [p for p in mnt.iterdir() if p.suffix == ".app"]
         if len(apps) != 1:
             raise UpdateError(Problem.INSTALL, f"the disk image holds {len(apps)} apps")
-        _run(["ditto", str(apps[0]), str(staged)], "copying SELAMARK.app out of the disk image")
+        _run(["ditto", str(apps[0]), str(staged)], "copying SELAMARK.app out of the disk image", cancel)
     finally:
-        subprocess.run(["hdiutil", "detach", str(mnt), "-force"], capture_output=True, timeout=120)
-    _run(["codesign", "--verify", "--deep", "--strict", str(staged)], "checking the new SELAMARK.app")
+        if os.path.ismount(mnt):
+            subprocess.run(["hdiutil", "detach", str(mnt), "-force"], capture_output=True, timeout=120)
+    _run(["codesign", "--verify", "--deep", "--strict", str(staged)], "checking the new SELAMARK.app", cancel)
     try:
         got = plistlib.loads((staged / "Contents" / "Info.plist").read_bytes()).get("CFBundleShortVersionString")
     except (OSError, plistlib.InvalidFileException, ValueError) as e:
@@ -679,11 +728,12 @@ def stage_mac(dmg: Path, folder: Path, version: str) -> Path:
     return staged
 
 
-def windows_command(setup: Path, pid: int, log: Path, install_dir: Path) -> list[str]:
+def windows_command(setup: Path, pid: int, log: Path, install_dir: Path, go: Path) -> list[str]:
     """Setup.exe with a progress window and no questions; it waits for this app (pid) to quit,
-    installs over this copy (install_dir) and opens it again (packaging/installer.iss)."""
+    installs over this copy (install_dir) only if the go file is there by then, and opens it again
+    (packaging/installer.iss)."""
     return [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", f"/waitpid={pid}", "/relaunch=yes",
-            f"/DIR={install_dir}", f"/LOG={log}"]
+            f"/DIR={install_dir}", f"/LOG={log}", f"/go={go}"]
 
 
 @contextlib.contextmanager
@@ -731,10 +781,11 @@ def _write_note(folder: Path, note: dict) -> None:
 
 
 def hand_over(rel: Release, ready: Ready, folder: Path, pid: int | None = None) -> None:
-    """Start what installs `ready` once this app has quit, then note it for the next start. The
-    caller quits right after; if it cannot (an UpdateError here), the installer, still waiting
-    for it, gives up without installing (after a minute on Windows, two on macOS)."""
+    """Start what installs `ready` once this app has quit, note it for the next start, then tell it
+    to go on (the go file). The caller quits right after. If anything here fails (an UpdateError),
+    there is no go: the installer, waiting for this app to quit, installs nothing, whenever it quits."""
     pid = os.getpid() if pid is None else pid
+    go = ready.attempt / GO
     try:
         if _here()[0] == "darwin":
             target = running_bundle()
@@ -743,26 +794,29 @@ def hand_over(rel: Release, ready: Ready, folder: Path, pid: int | None = None) 
             helper = ready.attempt / "update-helper.sh"
             helper.write_text(MAC_HELPER, encoding="utf-8")
             started = subprocess.Popen(["/bin/sh", str(helper), str(pid), str(ready.path), str(target),
-                                        str(ready.attempt / MAC_RESULT), "/usr/bin/open"],
+                                        str(ready.attempt / MAC_RESULT), "/usr/bin/open", str(go)],
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        start_new_session=True, close_fds=True)
         else:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            cmd = windows_command(ready.path, pid, ready.attempt / INSTALL_LOG, Path(sys.executable).parent)
+            cmd = windows_command(ready.path, pid, ready.attempt / INSTALL_LOG, Path(sys.executable).parent, go)
             with _held(ready.path, ready.digest):
                 started = subprocess.Popen(cmd, cwd=str(ready.attempt), close_fds=True, creationflags=flags)
     except OSError as e:
         raise UpdateError(Problem.INSTALL, str(e)) from None
     try:
         _write_note(folder, {"from": __version__, "to": rel.version, "attempt": ready.attempt.name,
-                             "helper": started.pid})
+                             "helper": started.pid, "at": time.time()})
+        open(go, "xb").close()
     except OSError as e:
-        raise UpdateError(Problem.INSTALL, f"the note for the next start could not be written: {e}") from None
+        with contextlib.suppress(OSError):
+            started.kill()                  # it would install nothing without the go; it need not wait
+        raise UpdateError(Problem.INSTALL, f"the update could not be handed over: {e}") from None
 
 
 def _note(folder: Path) -> dict | None:
-    """The hand-over note: {"to", "attempt", "helper"}, each checked; {} when it is not one; None
-    when there is none."""
+    """The hand-over note: {"to", "attempt", "helper", "at", "said"}, each checked; {} when it is
+    not one; None when there is none."""
     try:
         with open(folder / PENDING, "rb") as f:
             raw = f.read(MAX_NOTE + 1)
@@ -778,10 +832,12 @@ def _note(folder: Path) -> dict | None:
         parse_version(to)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
-    attempt, helper = data.get("attempt"), data.get("helper")
+    attempt, helper, at = data.get("attempt"), data.get("helper"), data.get("at")
     return {"to": to,
             "attempt": attempt if isinstance(attempt, str) and ATTEMPT.fullmatch(attempt) else None,
-            "helper": helper if type(helper) is int and 0 < helper < 1 << 32 else None}
+            "helper": helper if type(helper) is int and 0 < helper < 1 << 32 else None,
+            "at": float(at) if type(at) in (int, float) and math.isfinite(at) else None,
+            "said": data.get("said") is True}
 
 
 def _running(pid: int) -> bool:
@@ -820,9 +876,39 @@ def _words(path: Path, cap: int = 600) -> str:
     return "".join(c for c in raw.decode("utf-8", errors="replace") if c.isprintable() or c == "\n").strip()
 
 
+def _working(folder: Path, note: dict) -> bool:
+    """Whether the note's installer (or helper) is still at work: its process runs, it has had no
+    last word, and the hand-over was less than WORKING_FOR ago (a process id can come back as
+    another program's)."""
+    attempt = folder / note["attempt"] if note["attempt"] else None
+    return (note["helper"] is not None and note["at"] is not None and -60 <= time.time() - note["at"] < WORKING_FOR
+            and not (attempt is not None and (attempt / MAC_RESULT).exists()) and _running(note["helper"]))
+
+
+def install_running(folder: Path) -> str | None:
+    """The version an update handed over is installing now (its installer or helper still at
+    work); None when none is. No other update starts meanwhile, and an older copy opened meanwhile
+    only says so and closes."""
+    note = _note(folder)
+    return note["to"] if note and _working(folder, note) else None
+
+
+def _cleared(folder: Path) -> None:
+    """After an update has worked and its installer has ended: every download, and (macOS) the old
+    app the helper kept."""
+    (folder / PENDING).unlink(missing_ok=True)
+    clear_old(folder)
+    bundle = running_bundle() if _here()[0] == "darwin" else None
+    if bundle is not None:
+        for p in bundle.parent.iterdir():
+            if HELPER_APPS.fullmatch(p.name) and p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True)
+
+
 def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None:
-    """After an update was handed over: whether this start is the new version, in plain words.
-    Read once; on success every download goes, and (macOS) the old app the helper kept."""
+    """After an update was handed over: whether this start is the new version, in plain words,
+    said once. On success its files go once its installer has ended; until then the note stays,
+    marked as said, so that no other update starts meanwhile."""
     note = _note(folder)
     if note is None:
         return None
@@ -831,27 +917,28 @@ def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None
         pending.unlink(missing_ok=True)
         return None
     to, attempt = note["to"], folder / note["attempt"] if note["attempt"] else None
-    working = (note["helper"] is not None and _running(note["helper"])
-               and not (attempt is not None and (attempt / MAC_RESULT).exists()))
+    working = _working(folder, note)
+    if note["said"]:                        # the new version has said it
+        if not working:
+            _cleared(folder)
+        return None
     if current != to and working:
         return None                         # the installer is still at work: the version it leaves says how it went
-    pending.unlink(missing_ok=True)
     if current == to:
-        if not working:                     # else a later start clears it (clear_leftovers)
-            clear_old(folder)
-            bundle = running_bundle() if _here()[0] == "darwin" else None
-            if bundle is not None:
-                for p in bundle.parent.iterdir():
-                    if HELPER_APPS.fullmatch(p.name) and p.is_dir() and not p.is_symlink():
-                        shutil.rmtree(p, ignore_errors=True)
+        if working:
+            with contextlib.suppress(OSError):
+                _write_note(folder, {**note, "said": True})
+        else:
+            _cleared(folder)
         return True, f"SELAMARK is updated to {to}. Your jobs, keys and settings are as they were."
+    pending.unlink(missing_ok=True)
     why = _words(attempt / MAC_RESULT) if attempt is not None else ""
     text = f"SELAMARK {to} was not installed; this is still {current}."
     if why and why != "installed":
         text += f"\n\n{why}"
     if attempt is not None and (attempt / INSTALL_LOG).is_file():
         text += f"\n\nThe installer's log: {attempt / INSTALL_LOG}"
-    return False, text + f"\n\nYou can try Update Now again, or get the installer from {RELEASES_PAGE}."
+    return False, text + "\n\nYou can try Update Now again (Help > Check for Updates)."
 
 
 def clear_leftovers(folder: Path) -> None:
@@ -890,6 +977,13 @@ def others_running(folder: Path) -> bool:
     return False
 
 
+def downloads_folder() -> Path:
+    """This user's Downloads folder, where Download saves an installer."""
+    from PySide6.QtCore import QStandardPaths
+    found = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+    return Path(found) if found else Path.home() / "Downloads"
+
+
 def _browse(url: str) -> None:
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
@@ -925,14 +1019,15 @@ class Checker(QObject):
 
 
 class Downloader(QObject):
-    """Update Now's download, check and (macOS) unpacking, on a thread of its own."""
+    """Update Now's download, check and (macOS) unpacking, on a thread of its own. With `save`,
+    Download's instead: the checked installer saved in `folder` under a free name."""
     progress = Signal(int, int)     # bytes so far, bytes in all
-    done = Signal(object)           # Path: what hand_over starts from
+    done = Signal(object)           # Ready: what hand_over starts from (with `save`, the saved installer's Path)
     failed = Signal(object)         # UpdateError
 
-    def __init__(self, release: Release, folder: Path, parent: QObject | None = None):
+    def __init__(self, release: Release, folder: Path, parent: QObject | None = None, save: bool = False):
         super().__init__(parent)
-        self.release, self.folder = release, folder
+        self.release, self.folder, self.save = release, folder, save
         self.stop = threading.Event()
         self._shown = 0
         self._thread: threading.Thread | None = None
@@ -945,6 +1040,14 @@ class Downloader(QObject):
     def start(self) -> None:
         def work():
             try:
+                if self.save:
+                    self.folder.mkdir(parents=True, exist_ok=True)
+                    got, _ = download_installer(self.release, self.folder, self._progress, self.stop, free_name=True)
+                    if self.stop.is_set():      # Stop pressed as it ended: a stop all the same
+                        got.unlink(missing_ok=True)
+                        raise UpdateError(Problem.CANCELLED)
+                    self.done.emit(got)
+                    return
                 ready = ready_to_install(self.release, self.folder, self._progress, self.stop)
                 if self.stop.is_set():          # Stop pressed as it ended: a stop all the same
                     discard(ready.attempt)

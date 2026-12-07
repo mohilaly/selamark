@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -22,6 +23,7 @@ from .trace_page import TracePage
 from .widgets import PageBar, Sheet, reveal, shortcut, tool_button
 
 MARK, TRACE, JOBS = range(3)
+STOP_UPDATE_S = 40.0          # quitting waits at most this long for a download to stop (it reads with a 30 s timeout)
 
 
 def _alive(w: QWidget) -> bool:
@@ -53,6 +55,9 @@ class MainWindow(QMainWindow):
         self._check_busy: Sheet | None = None
         self._downloader: update.Downloader | None = None
         self._install: tuple[update.Release, update.Ready] | None = None    # handed over as the window closes
+        self._being_updated = False                 # an update installs: this older copy only closes
+        self._stopping_update: Sheet | None = None  # quitting waits, with the window alive, for a download to stop
+        self._stop_by = 0.0
         self._running = update.register_running(self.running_folder)       # other copies see this one
         self.setWindowTitle(app_title())       # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
@@ -249,7 +254,7 @@ class MainWindow(QMainWindow):
         """Ask GitHub for the latest release, if Preferences allow it and the last time was a day ago
         or more. Silent unless a newer release is found. True when a check was started."""
         now = update.now_utc()
-        if not self.prefs.check_updates or not update.due(self.store.last_update_check(), now):
+        if self._being_updated or not self.prefs.check_updates or not update.due(self.store.last_update_check(), now):
             return False
         self.store.save_last_update_check(now)
         self._check(manual=False)
@@ -308,31 +313,38 @@ class MainWindow(QMainWindow):
         return self.store.data_dir / "running"
 
     def _offer(self, rel: update.Release) -> Sheet:
-        """The new version, its date and notes. Update Now installs it when this copy can update itself
-        and the release has a signed installer for this computer; otherwise Get It opens its page on
-        GitHub in the browser, and the sheet says why."""
+        """The new version and its date, what SELAMARK can do with it, then its notes, marked as
+        GitHub's (they are not signed). Update Now installs it when this copy can update itself and
+        the release has a signed installer for this computer; where this copy cannot update itself,
+        Download saves that installer, checked the same way. A release that is not signed is named
+        as such, without its notes, and nothing leads to it: anyone holding the repository could
+        have published it."""
+        if not rel.signed():
+            return self._plain_sheet(f"SELAMARK {rel.version} is not signed",
+                                     f"GitHub's latest release is SELAMARK {rel.version}, but it is not signed with "
+                                     "SELAMARK's release key, so SELAMARK cannot tell that it is genuine and does not "
+                                     f"offer it. Do not install it by hand. You have {engine.ENGINE_VERSION}.",
+                                     [("OK", None)])
         when = f" Released {rel.published:%d %b %Y}." if rel.published else ""
+        head = f"You have {engine.ENGINE_VERSION}.{when}\n\n"
         notes = rel.short_notes()
-        head = f"You have {engine.ENGINE_VERSION}.{when}" + (f"\n\n{notes}" if notes else "")
+        notes = f"\n\nFrom the release notes on GitHub:\n\n{notes}" if notes else ""
         title = f"SELAMARK {rel.version} is available"
-        if not rel.signed():                # anyone holding the repository could publish one
-            return self._plain_sheet(title, head + "\n\nThis release is not signed with SELAMARK's release key, so "
-                                     "SELAMARK cannot tell that it is genuine and does not install it. Release Page "
-                                     "opens it on GitHub.",
-                                     [("Later", None), ("Release Page", lambda: self._get(rel))])
+        page = ("Release Page", lambda: self._get(rel))
         why = update.cannot_install_here()
         if why is None and rel.installable():
-            return self._plain_sheet(title, head + "\n\nUpdate Now downloads it, checks it is signed with SELAMARK's "
+            return self._plain_sheet(title, head + "Update Now downloads it, checks it is signed with SELAMARK's "
                                      "release key, then closes SELAMARK, installs it and opens it again. Your jobs, "
-                                     "keys and settings stay as they are.",
-                                     [("Later", None), ("Release Page", lambda: self._get(rel)),
-                                      ("Update Now", lambda: self.update_now(rel))])
+                                     "keys and settings stay as they are." + notes,
+                                     [("Later", None), page, ("Update Now", lambda: self.update_now(rel))])
+        if rel.installable():
+            return self._plain_sheet(title, head + "Download saves its installer in your Downloads folder once it is "
+                                     "checked against SELAMARK's release key. Then close SELAMARK and install it from "
+                                     "there. Your jobs, keys and settings stay as they are."
+                                     f"\n\n(Update Now is not available: {why})" + notes,
+                                     [("Later", None), page, ("Download", lambda: self.download_update(rel))])
         why = why or "This release has no installer for this computer."
-        return self._plain_sheet(title, head + "\n\nGet It opens the release on GitHub in your browser. Download the "
-                                 "installer for this computer there, and check its signature before you run it "
-                                 "(SECURITY.md on GitHub says how). Your jobs, keys and settings stay as they are."
-                                 f"\n\n(Update Now is not available: {why})",
-                                 [("Later", None), ("Get It", lambda: self._get(rel))])
+        return self._plain_sheet(title, head + f"Update Now is not available: {why}" + notes, [("Later", None), page])
 
     def _get(self, rel: update.Release) -> None:
         try:
@@ -358,17 +370,42 @@ class MainWindow(QMainWindow):
             return self._wait_for_work()
         if update.others_running(self.running_folder):
             return self._close_the_others()
+        installing = update.install_running(self.update_folder)
+        if installing is not None:          # one update at a time: never a second note over the first
+            return self._plain_sheet("An update is being installed",
+                                     f"SELAMARK {installing} is being installed. Try again when it has finished, in "
+                                     "a minute or two.", [("OK", None)])
+        return self._download(rel, self.update_folder, False, "SELAMARK could not update",
+                              lambda ready, sheet, stop: self._downloaded(rel, ready, sheet, stop))
+
+    def download_update(self, rel: update.Release) -> Sheet | None:
+        """Download: the release's installer, checked as Update Now checks it, saved in the Downloads
+        folder for this copy's user to install."""
+        return self._download(rel, update.downloads_folder(), True, "SELAMARK could not download the update",
+                              lambda path, sheet, stop: self._saved(rel, path, sheet, stop))
+
+    def _download(self, rel: update.Release, folder: Path, save: bool, failed: str, done) -> Sheet | None:
         if self._downloader is not None:
             return None
-        d = self._downloader = update.Downloader(rel, self.update_folder, self)
+        d = self._downloader = update.Downloader(rel, folder, self, save=save)
         sheet = self._plain_sheet(f"Downloading SELAMARK {rel.version}…",
                                   "Reading the release's signed list of files from GitHub.", [("Stop", d.stop.set)])
         d.progress.connect(lambda got, total: _alive(sheet) and sheet.set_text(
             f"{got / 1e6:.0f} of {total / 1e6:.0f} MB. It is checked against the release's signed list when it is in."))
-        d.done.connect(lambda ready: self._downloaded(rel, ready, sheet, d.stop))
-        d.failed.connect(lambda err: self._not_downloaded(rel, err, sheet))
+        d.done.connect(lambda got: done(got, sheet, d.stop))
+        d.failed.connect(lambda err: self._not_downloaded(rel, err, sheet, failed))
         d.start()
         return sheet
+
+    def _saved(self, rel: update.Release, path: Path, sheet: Sheet, stop) -> Sheet | None:
+        self._download_ended(sheet)
+        if stop.is_set():                   # Stop pressed after it was saved, before this heard of it
+            path.unlink(missing_ok=True)
+            return None
+        return self._plain_sheet(f"SELAMARK {rel.version} is downloaded",
+                                 f"It is signed with SELAMARK's release key, and saved as:\n\n{path}\n\nClose SELAMARK, "
+                                 "then open it to install the new version. Your jobs, keys and settings stay as "
+                                 "they are.", [("OK", None), ("Show", lambda: reveal(path))])
 
     def _download_ended(self, sheet: Sheet) -> None:
         if self._downloader is not None:
@@ -388,14 +425,18 @@ class MainWindow(QMainWindow):
                                  [("Not Now", lambda: update.discard(ready.attempt)),
                                   ("Restart and Install", lambda: self.install_update(rel, ready))])
 
-    def _not_downloaded(self, rel: update.Release, err: update.UpdateError, sheet: Sheet) -> Sheet | None:
+    def _not_downloaded(self, rel: update.Release, err: update.UpdateError, sheet: Sheet,
+                        title: str) -> Sheet | None:
         self._download_ended(sheet)
         if err.problem is update.Problem.CANCELLED:     # the person stopped it
             return None
-        return self._could_not_update(rel, err)
+        return self._could_not_update(rel, err, title)
 
-    def _could_not_update(self, rel: update.Release, err: update.UpdateError) -> Sheet:
-        return self._plain_sheet("SELAMARK could not update", err.message,
+    def _could_not_update(self, rel: update.Release, err: update.UpdateError,
+                          title: str = "SELAMARK could not update") -> Sheet:
+        """Why, in plain words. A release that failed its check may be someone else's: nothing then
+        leads to its page."""
+        return self._plain_sheet(title, err.message, [("OK", None)] if err.doubtful else
                                  [("OK", None), ("Release Page", lambda: self._get(rel))])
 
     def install_update(self, rel: update.Release, ready: update.Ready) -> Sheet | None:
@@ -410,7 +451,16 @@ class MainWindow(QMainWindow):
         return None
 
     def show_update_outcome(self) -> Sheet | None:
-        """At a start after Update Now: whether it worked, once."""
+        """At a start after Update Now: whether it worked, once. An older copy opened while the update
+        installs only says so and closes: it neither holds the files being replaced nor starts a
+        second update."""
+        installing = update.install_running(self.update_folder)
+        if installing is not None and installing != engine.ENGINE_VERSION:
+            self._being_updated = True
+            return self._plain_sheet("SELAMARK is being updated",
+                                     f"SELAMARK {installing} is being installed. Quit this copy: the new version opens "
+                                     "by itself when it is ready, or open SELAMARK again in a minute.",
+                                     [("Quit", self.close)])
         noted = (self.update_folder / update.PENDING).exists()
         got = update.outcome(self.update_folder)
         if not noted and not update.others_running(self.running_folder):
@@ -502,6 +552,15 @@ class MainWindow(QMainWindow):
                 Sheet(self, "Quit SELAMARK?", f"{what} is running. Stop it and quit? A stopped render keeps "
                       "no copies.", [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")])
             return
+        if self._downloader is not None and self._downloader.running():
+            e.ignore()                      # the event loop runs on while the download stops and clears its files
+            if self._stopping_update is None:
+                self._downloader.stop.set()
+                self._stopping_update = Sheet(self, "Stopping the update…", "SELAMARK closes when the download has "
+                                              "stopped and its files are removed.")
+                self._stop_by = time.monotonic() + STOP_UPDATE_S
+                QTimer.singleShot(100, self._close_when_update_stopped)
+            return
         if install is not None:             # Restart and Install: the installer waits for this process to end
             try:
                 update.hand_over(*install, self.update_folder)
@@ -511,6 +570,17 @@ class MainWindow(QMainWindow):
                 return
         self.shutdown()
         e.accept()
+
+    def _close_when_update_stopped(self) -> None:
+        d = self._downloader
+        if d is not None and d.running() and time.monotonic() < self._stop_by:
+            QTimer.singleShot(100, self._close_when_update_stopped)
+            return
+        self._downloader = None             # stopped; or, past STOP_UPDATE_S, left (the next start clears its files)
+        if self._stopping_update is not None and _alive(self._stopping_update):
+            self._stopping_update.dismiss()
+        self._stopping_update = None
+        self.close()
 
     def _stop_and_quit(self) -> None:
         """Cancel, and keep the event loop running while the engine stops and its files go."""
