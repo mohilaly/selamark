@@ -43,7 +43,7 @@ from .widgets import (REMOVE_KEY, ActionBar, AnchorGrid, DropZone, DurationBox, 
 
 # A section's form in the right panel: its margins, the gap between rows, the width of its labels.
 # The panel is 320 px at its narrowest: every row must fit in what the labels leave.
-FORM = dict(margins=(12, 8, 12, 10), gap=6, label_w=68)
+FORM = dict(margins=(12, 8, 12, 10), gap=5, label_w=68)   # gap 5: every row of the three sections fits 1440 by 900 with the Mac's fonts too
 LEFT_MIN_W = 300            # the left column: its two rows of buttons must fit
 VIDEO_FILTER = "Video files (*.mp4 *.mov *.mxf *.mkv *.avi *.m4v *.webm *.mpg *.ts);;All files (*)"
 STATUS_COLOR = {RowStatus.READY: C["dim"], RowStatus.QUEUED: C["faint"], RowStatus.ENCODING: C["accent"],
