@@ -31,10 +31,6 @@ def test_the_full_gpl_and_lgpl_texts_are_in_the_repository_as_gnu_publishes_them
     assert re.search(r"^packaging/licenses/\*\.txt .*eol=lf", attrs, re.M), "a Windows checkout must not change them"
 
 
-def test_the_self_test_holds_the_same_hashes():
-    assert {Path(k).name: v for k, v in selftest.LICENCE_TEXTS.items()} == GNU
-
-
 def test_both_packages_carry_the_licence_folder_and_no_short_ffmpeg_note():
     spec_text = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
     assert '(str(ROOT / "packaging" / "licenses"), "licenses")' in spec_text

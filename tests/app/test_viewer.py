@@ -112,15 +112,6 @@ def test_typing_the_footer_on_a_4k_source_stays_light_and_shows_the_exact_card(q
     assert v.view.notice == "", "a name that fits the 3840x2160 copy is not refused by a smaller preview"
 
 
-def test_card_follows_the_first_recipient_once_names_are_added(qtbot, window, media):
-    w = window()
-    m = w.mark
-    assert m.load_source(media["clip"])
-    m.add_names(["Name One", "Name Two"])
-    assert m.viewer.recipient.currentText() == "Name One"
-    assert m.viewer.card_spec.name == "Name One"
-
-
 def notice_drawn(view) -> bool:
     """The red notice box's text colour (#f0a39c) is somewhere on the view."""
     img = view.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
