@@ -306,30 +306,6 @@ def test_a_copy_of_another_job_of_the_film_names_nobody(traced):
     assert res.accused == [] and res.sound_presence < 5 and res.sound_bits == 0
 
 
-def test_sound_that_cannot_be_decoded_leaves_the_picture_its_answer(traced, monkeypatch):
-    """The sound is a second witness. A file whose sound track is broken was refused whole, and the
-    picture's evidence with it: now the trace says the sound could not be read and names the copy
-    by its picture, with the bound the picture alone gives."""
-    import sela_mark.detect as dt
-    from sela_mark.errors import UnreadableVideo
-    tmp, _, man, copies = traced
-    leak = leak_av(copies[0], tmp / "broken.mp4", [])
-    said = []
-
-    def broken(*a, **k):
-        raise UnreadableVideo(leak, "invalid data found in the sound")
-    monkeypatch.setattr(dt, "read_sound_mark", broken)
-    res = dt.detect(man, leak, log=said.append)
-    assert res.accused == ["Name One"]
-    assert res.sound == "unreadable" and res.sound_bits == 0 and res.sound_presence == 0.0
-    assert any("sound could not be read" in line for line in said)
-    monkeypatch.undo()
-    silent = dt.detect(man, leak_av(copies[0], tmp / "broken_an.mp4", [], sound=("-an",)), log=quiet)
-    top, alone = ({r["id"]: r for r in x.rows}["r001"] for x in (res, silent))
-    same = pytest.approx(alone["log10_false_alarm_bound"], abs=1.0)
-    assert top["log10_false_alarm_bound"] == same, "nothing of the sound is in the bound"
-
-
 def test_cancel_while_the_sound_is_read_stops_the_trace(traced, monkeypatch):
     from sela_mark.detect import detect
     tmp, _, man, copies = traced

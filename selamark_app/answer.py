@@ -186,7 +186,6 @@ def sound_detail(t: TraceOutcome | None) -> str | None:
         "not found": f"Its mark was not found in the sound (presence {t.sound_presence:.1f}): the picture alone was read",
         "no sound": "The file has no sound: the picture alone was read",
         "not placed": "No stretch long enough to read the sound: the picture alone was read",
-        "unreadable": "The sound could not be read (the file's, or the original film's): the picture alone was read",
         "needs original": "The sound's mark is read against the original film only, and this trace read the saved "
                           "reference: the picture alone was read",
     }.get(t.sound, "The picture alone was read")

@@ -741,29 +741,28 @@ def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter
     after it; otherwise no reference is kept."""
     from .errors import ReferenceNotMade
     from .progress import Cancelled
-    from .reference import FILM_CHANGED, file_name, making, write
+    from .reference import FILM_CHANGED, file_name, write
+    meter.at("reference")
     out = manifest_path.parent / file_name(manifest_path)
     try:
-        meter.at("reference")       # Cancel is heard here too: the job is made, only its reference is not
-        with making(manifest_path):
-            m = Manifest.load(manifest_path)
+        m = Manifest.load(manifest_path)
+        if identity(source) != film:
+            raise ReferenceNotMade(FILM_CHANGED)
+        info = probe(source)
+        tick = meter.counter("reference", max(info.duration, 1e-3))
+
+        def still() -> None:
             if identity(source) != film:
                 raise ReferenceNotMade(FILM_CHANGED)
-            info = probe(source)
-            tick = meter.counter("reference", max(info.duration, 1e-3))
 
-            def still() -> None:
-                if identity(source) != film:
-                    raise ReferenceNotMade(FILM_CHANGED)
-
-            m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token, before_naming=still)
-            try:
-                m.save(manifest_path)      # a new file put in place of the old in one step
-            except OSError as e:
-                out.unlink(missing_ok=True)
-                if (full := _disk_full(manifest_path.parent, str(e))) is not None:
-                    raise full from e
-                raise
+        m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token, before_naming=still)
+        try:
+            m.save(manifest_path)          # a new file put in place of the old in one step
+        except OSError as e:
+            out.unlink(missing_ok=True)
+            if (full := _disk_full(manifest_path.parent, str(e))) is not None:
+                raise full from e
+            raise
     except Cancelled:
         meter.note("reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key "
                                 "are made.")

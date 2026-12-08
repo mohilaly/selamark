@@ -139,9 +139,7 @@ class FolderWatch(QObject):
         now = time.monotonic()
         ready = []
         for p, st in found.items():
-            if self._same(p, st) or p in self.handed or self.set_aside.get(p) == st:
-                # Known as it is, or a version of it is being traced: one that landed over it
-                # meanwhile is seen as new once that trace has ended, and traced then.
+            if self._same(p, st) or self.handed.get(p) == st or self.set_aside.get(p) == st:
                 self.pending.pop(p, None)
                 continue
             seen = self.pending.get(p)
@@ -161,7 +159,7 @@ class FolderWatch(QObject):
         if not found:
             return 0, 0
         new = [p for p, st in found.items() if not (self._same(p, st) and self.known[str(p)][2])
-               and p not in self.handed]
+               and self.handed.get(p) != st]
         arriving = [p for p in new if p in self.pending or in_use(p)]
         ready = [p for p in new if p not in arriving]
         if ready:

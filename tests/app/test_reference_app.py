@@ -140,22 +140,7 @@ def test_each_job_says_whether_it_has_a_reference(window, tmp_path):
     w, page = jobs_window(window, job_entry(tmp_path, FIELD))
     assert page.details.values["Reference"].text() == "saved"
     assert page.model.data(page.model.index(0, page.model.HEAD.index("Reference"))) == "saved"
-    assert page.make_ref_btn.text() == "Make Reference Again", "a job with one is offered a new one, not a first"
-
-
-def test_a_job_with_a_reference_can_have_it_made_again(window, tmp_path, monkeypatch, qtbot):
-    """A reference with a byte changed keeps its size, so the page says "saved"; a trace finds it
-    damaged and sends the user here, where Make Reference was switched off for a job that has one."""
-    entry = job_entry(tmp_path, FIELD)
-    w, page = jobs_window(window, entry)
-    assert page.details.values["Reference"].text() == "saved"
-    assert page.make_ref_btn.isEnabled() and page.make_ref_btn.text() == "Make Reference Again"
-    assert "stays until the new one is whole" in page.make_ref_btn.toolTip()
-    monkeypatch.setattr(jobs_page, "EngineProcess", InlineEngine)
-    monkeypatch.setattr(jobs_page, "run_make_reference", fake_engine.makes_reference)
-    page.make_ref_btn.click()
-    qtbot.waitUntil(lambda: not page.ref_driver.busy, timeout=10_000)
-    assert page.details.values["Reference"].text() == "saved" and "saved" in page.msg.text.text()
+    assert not page.make_ref_btn.isEnabled(), "a job with one needs no other"
 
 
 def test_an_old_job_whose_original_is_at_hand_offers_make_reference(window, tmp_path, monkeypatch, qtbot):
@@ -242,18 +227,29 @@ class Opened:
         self.closed += 1
 
 
-def test_hiding_the_evidence_removes_the_unencrypted_reference_at_once(window):
+def answered(t, monkeypatch, tmp_path):
+    """A finished answer in view, read against the job's saved reference: where Show Evidence is used."""
+    from selamark_app.model import Answer, Phase, Run, SearchOutcome, TraceOutcome, Tried, Verdict
+    man = tmp_path / "jobR.manifest.json"
+    tr = TraceOutcome(Verdict.MATCH, ("Name Two",), (model.ScoreRow("r002", "Name Two", 9.0, 0.9, -12.0, True),), 9.0,
+                      800, 900, 400, 1.0, 1e-6, 1, {}, 1, used_reference=True)
+    o = SearchOutcome(Answer.MATCH, (Tried(man, "jobR", reference=True, verdict=Verdict.MATCH),), 1, 1e-6, man, tr)
+    monkeypatch.setattr(type(t), "run", property(lambda self: Run(Phase.DONE, outcome=o)))
+    return o
+
+
+def test_hiding_the_evidence_removes_the_unencrypted_reference_at_once(window, monkeypatch, tmp_path):
     """Show Evidence opens the reference (the film, unencrypted, in a temporary folder). It stayed
     there with the evidence hidden, until another answer came or the app closed."""
     t = window().trace
     held = Opened()
-    t._reference, t._evidence_for = held, object()
+    t._reference, t._evidence_for = held, answered(t, monkeypatch, tmp_path)
     t._evidence_toggled(False)
     assert held.closed == 1 and t._reference is None and t._evidence_for is None
     assert t.pair.src is None, "and nothing on the page still points at it"
 
 
-def test_leaving_the_trace_page_removes_the_unencrypted_reference(window):
+def test_leaving_the_trace_page_removes_the_unencrypted_reference(window, monkeypatch, tmp_path):
     """With the evidence open, another page was shown: the pictures were off the screen and the film
     stayed unencrypted in the temporary folder until something else cleared it."""
     w = window()
@@ -263,37 +259,9 @@ def test_leaving_the_trace_page_removes_the_unencrypted_reference(window):
     t.card.evidence_btn.setEnabled(True)
     with QSignalBlocker(t.card.evidence_btn):
         t.card.evidence_btn.setChecked(True)
-    t._reference, t._evidence_for = held, object()
+    t._reference, t._evidence_for = held, answered(t, monkeypatch, tmp_path)
     w.show_page(2)
     assert held.closed == 1 and t._reference is None and not t.card.evidence_btn.isChecked()
-
-
-
-def test_the_pictures_of_a_file_replaced_since_its_trace_are_not_shown(window, tmp_path):
-    """A watched file was traced to a match, then another copy was uploaded over it. Show Evidence and
-    the PDF report read their pictures from the file now at that path, beside the first file's
-    answer and SHA-256."""
-    from fractions import Fraction
-
-    from sela_mark.embed import identity
-    from selamark_app import trace_page
-    from selamark_app.model import Answer, ClipFacts, Phase, Run, SearchOutcome, TraceOutcome, Tried, Verdict
-    t = window().trace
-    leak = tmp_path / "leak.mp4"
-    leak.write_bytes(b"the file that was traced")
-    man = tmp_path / "jobR.manifest.json"
-    tr = TraceOutcome(Verdict.MATCH, ("Name Two",), (model.ScoreRow("r002", "Name Two", 9.0, 0.9, -12.0, True),), 9.0,
-                      800, 900, 400, 1.0, 1e-6, 1, {}, 1, evidence=object())
-    o = SearchOutcome(Answer.MATCH, (Tried(man, "jobR", verdict=Verdict.MATCH),), 1, 1e-6, man, tr,
-                      suspect_identity=identity(leak))
-    facts = ClipFacts(leak, 640, 360, Fraction(24), 10.0, 240, False, None, False, 1000, "fps=24/1")
-    t.shown = trace_page.Suspect(facts, run=Run(Phase.DONE, outcome=o))
-    assert t._same_file(o)
-    leak.write_bytes(b"another copy, uploaded over it, and longer")
-    assert not t._same_file(o) and not t._prepare_evidence()
-    assert "changed or replaced after it was traced" in t.result_msg.text.text() and t._evidence_for is None
-    leak.unlink()
-    assert not t._same_file(o), "a file that is gone is not the file either"
 
 
 def test_a_report_written_with_the_evidence_hidden_leaves_no_reference_open(window, tmp_path, monkeypatch):

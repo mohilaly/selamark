@@ -35,8 +35,8 @@ import numpy as np
 from sela_mark import film
 from sela_mark.checks import checks_log, checks_of, record_check
 from sela_mark.detect import activity_track, detect, exact_result
-from sela_mark.embed import Manifest, identity, sha256
-from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, SuspectChanged, TooShort
+from sela_mark.embed import Manifest, sha256
+from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, TooShort
 from sela_mark.progress import Cancelled, CancelToken, Meter, Progress, Reporter
 from sela_mark.reference import opened
 from sela_mark.video import check_filters, probe, source_chain
@@ -152,13 +152,6 @@ class DiskMemo:
                 return np.load(f, allow_pickle=False)
         except (OSError, ValueError):
             return None
-
-    def forget(self, sha: str) -> None:
-        """Remove every activity track kept under this SHA-256: the file read was not the file hashed."""
-        with contextlib.suppress(OSError):
-            for f in (self.root / TRACKS).glob(f"{sha[:32]}_*.npy"):
-                with contextlib.suppress(OSError):
-                    f.unlink()
 
     def put_track(self, sha: str, chain: str, track: np.ndarray) -> None:
         import io
@@ -367,35 +360,15 @@ def search(req: SearchRequest, progress: Reporter | None = None, cancel: CancelT
     has one that opens as its own; each reference opened is removed when the search ends, however it
     ends."""
     memo = DiskMemo(req.cache_dir)
-    seen: list = []
     with contextlib.ExitStack() as stack:
-        out = _search(req, progress, cancel, log, memo, _References(stack, memo), seen)
-    return replace(out, suspect_identity=seen[0]) if seen else out
+        return _search(req, progress, cancel, log, memo, _References(stack, memo))
 
 
 def _search(req: SearchRequest, progress: Reporter | None, cancel: CancelToken | None, log: Callable[[str], None],
-            memo: DiskMemo, refs: _References, said: list) -> SearchOutcome:
+            memo: DiskMemo, refs: _References) -> SearchOutcome:
     steps = _Steps(progress, cancel)
     suspect = Path(req.suspect)
     info = probe(suspect)                                  # not a video: stop before reading it whole
-    seen = identity(suspect)        # the file as it is now: every answer below is about this file
-    said.append(seen)               # and the answer carries it, for whoever shows the file's pictures later
-    pinned: list[str] = []
-
-    def unchanged() -> None:
-        """Before an answer is given against the file's SHA-256: it is still the file that was hashed
-        and read (a new upload over a watched file, a download still being written). If not, what
-        this search kept under that SHA-256 (the activity track of whatever was read) is forgotten:
-        it may be the other file's."""
-        try:
-            now = identity(suspect)
-        except OSError:
-            now = None
-        if now != seen:
-            for h in pinned:
-                memo.forget(h)
-            raise SuspectChanged(suspect)
-
 
     loaded, unread = [], []
     for job in req.jobs:
@@ -411,13 +384,11 @@ def _search(req: SearchRequest, progress: Reporter | None, cancel: CancelToken |
     steps.say("exact", f"Looking for an exact copy: reading the file ({size_text(size)})")
     h = sha256(suspect, steps.meter.counter("exact", size))      # its bytes now: never a kept hash
     memo.pin(suspect, h)
-    pinned.append(h)
     if not loaded:
         steps.meter.finish()
         return SearchOutcome(decide(tuple(unread))[0], tuple(unread), 0, req.epsilon, suspect_sha256=h)
     first = Path(req.first).resolve() if req.first else None
     loaded.sort(key=lambda j: (j.job.manifest.resolve() != first, not named_in(suspect.name, j.m.job)))
-    unchanged()
     exact = _exact(loaded, h, req, suspect)            # every job's issued copies, whichever job comes first
     if exact is not None:
         steps.meter.finish()
@@ -484,7 +455,6 @@ def _search(req: SearchRequest, progress: Reporter | None, cancel: CancelToken |
             tried[id(j)] = replace(t, problem=_and_reference(j, p) if _about_original(j, e) else p)
             log(f"{j.m.job}: {type(e).__name__}: {e}")
             continue
-        unchanged()                     # what was read is what was hashed: only then is it recorded
         outcomes[id(j)], warning = _outcome(j, res, req, suspect, h)
         warnings += (warning,) if warning else ()
         tried[id(j)] = replace(t, verdict=Verdict(res.verdict))
@@ -495,7 +465,6 @@ def _search(req: SearchRequest, progress: Reporter | None, cancel: CancelToken |
         if j.ref is not None:
             tried[id(j)] = replace(tried[id(j)], reference=True)
     rows = sources + tuple(tried[id(j)] for j in order) + tuple(unread)
-    unchanged()             # whatever the answer: it is given of the file whose SHA-256 it carries
     answer, by = decide(rows)
     steps.meter.finish()
     source_file = by is not None and by.by_hash is ByHash.SOURCE
@@ -602,24 +571,6 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
             failed[k] = _original_problem(j, e)
             continue
         memo.put_track(*k, tracks[k])
-    for j in loaded:        # an original that could not be read as film: the job's saved reference stands in
-        k = keys[id(j)]
-        if k not in failed or j.by_reference:
-            continue
-        if not _stand_in(j, refs, failed[k]):
-            if j.ref_trouble:           # it has a reference, and that could not stand in: said too
-                problems[id(j)] = _and_reference(j, failed[k])
-            continue
-        k = keys[id(j)] = film_key(j)
-        if k[1] and tracks.get(k) is None:
-            tracks[k] = memo.known_track(*k)
-            if tracks[k] is None:
-                try:
-                    tracks[k] = activity_track(j.ref, k[1], tick)
-                except FAILURES as e:
-                    failed[k] = _original_problem(j, e)
-                    continue
-                memo.put_track(*k, tracks[k])
     n = len(loaded)
     steps.say("film", f"Comparing the picture with {n} {'job' if n == 1 else 'jobs'}")
     looks = {r: film.look(suspect, r, duration, tick) for r in rates}
