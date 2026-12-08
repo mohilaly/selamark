@@ -97,17 +97,34 @@ def test_unmarked_sound_shows_no_mark(marked):
     suspect = x + rng.standard_normal(x.shape) * 0.004     # an unmarked copy, slightly changed
     r = audio.read(suspect, x, RATE, KEY)
     assert r.presence < 3                                   # one-sided: only a high t means "there"
-    assert np.std(r.z[r.z != 0]) == pytest.approx(1, abs=0.35)   # z is about N(0, 1) with no mark
-    used = r.z != 0
-    assert abs(np.mean(r.z[used])) < 0.3
-    assert 0.35 < agreement(r, bits) < 0.65
+    raw = r.raw_z[r.raw_z != 0]                             # before bits with no expected signal are dropped
+    assert np.std(raw) == pytest.approx(1, abs=0.35)       # z is about N(0, 1) with no mark
+    assert abs(np.mean(raw)) < 0.3
+    assert 0.35 < np.mean((raw > 0) == bits[r.raw_z != 0]) < 0.65
+    assert r.used.sum() <= 0.25 * len(r.z)                  # no mark found, so few bits count as read
 
 
 def test_another_key_reads_nothing(marked):
     x, y, _ = marked
     r = audio.read(y, x, RATE, OTHER)
     assert r.presence < 3
-    assert 0.35 < agreement(r, code(OTHER, "r001", len(r.z))) < 0.65
+    other = code(OTHER, "r001", len(r.z))
+    assert 0.35 < np.mean((r.raw_z > 0) == other)[()] < 0.65
+    assert r.used.sum() <= 0.25 * len(r.z)
+
+
+def test_bits_with_no_expected_signal_are_not_read():
+    x = programme(10.0, seed=9)
+    x[3 * RATE:6 * RATE] = 0                                # a pause: nothing is marked there
+    bits = code(KEY, "r001", audio.n_bits(len(x), RATE))
+    y = audio.mark(x, RATE, KEY, bits)
+    rng = np.random.default_rng(2)
+    noisy = y + rng.standard_normal(y.shape) * 0.01         # but the copy has noise in it
+    r = audio.read(noisy, x, RATE, KEY)
+    pause = np.arange(26, 46)                               # bits well inside the pause
+    assert np.all(r.z[pause] == 0) and np.any(r.raw_z[pause] != 0)
+    assert np.all(r.expected[pause] < 0.5)
+    assert agreement(r, bits) > 0.95
 
 
 def test_decoys_differ_from_the_carrier():

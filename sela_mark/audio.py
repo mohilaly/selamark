@@ -41,6 +41,7 @@ TRUE_PEAK_CEILING_DB = -1.0      # marking never lifts the true peak above this 
 CHUNK = 256                      # frames per keyed draw of the carrier
 SPEEDS = np.round(np.arange(0.95, 1.0501, 0.002), 4)
 MIN_FRAMES = 3                   # a bit is read only when at least this many of its frames are in the suspect
+MIN_EXPECTED = 0.5               # ... and when the z it is expected to give is at least this
 
 
 # ---------- keyed draws ----------
@@ -363,7 +364,7 @@ class Lineup:
 @dataclass
 class AudioReading:
     """Per audio bit: correlation `corr`, its noise scale `scale`, and z = corr / scale (0 = not
-    read; + means bit 1). `decoy_z` holds the same for the decoy carriers; `presence` is the
+    read; + means bit 1; a bit expected to give under MIN_EXPECTED is not read). `decoy_z` holds the same for the decoy carriers; `presence` is the
     paired t of the real carrier's evidence energy against theirs (about 0 when no audio mark
     of this key is there)."""
     z: np.ndarray
@@ -376,6 +377,8 @@ class AudioReading:
     mode: str
     fit: float                    # residual programme energy / suspect energy in the band
     info: dict = field(default_factory=dict)
+    expected: np.ndarray | None = None   # per bit: the z a carried bit is expected to give here
+    raw_z: np.ndarray | None = None      # z before bits expected under MIN_EXPECTED are dropped
 
     @property
     def used(self) -> np.ndarray:
@@ -390,8 +393,9 @@ def soft(z: np.ndarray) -> np.ndarray:
 
 
 def _bit_stats(Res: np.ndarray, Ts: list[np.ndarray], fb: np.ndarray, ok: np.ndarray,
-               nb: int) -> tuple[np.ndarray, np.ndarray]:
-    """Per bit and carrier: whitened correlation and its noise scale."""
+               nb: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Per bit and carrier: z, whitened correlation, its noise scale; and per bit the real
+    carrier's own whitened energy (the correlation a fully carried bit would give)."""
     v = uniform_filter(np.abs(Res) ** 2, size=(5, 9), mode="nearest") + 1e-30
     rv = np.abs(Res) ** 2 / v ** 2
     sel = ok & (fb < nb)
@@ -403,10 +407,13 @@ def _bit_stats(Res: np.ndarray, Ts: list[np.ndarray], fb: np.ndarray, ok: np.nda
         vv = np.sum(rv * np.abs(T) ** 2, 0) / 2
         corr[i] = np.bincount(fb[sel], weights=num[sel], minlength=nb)[:nb]
         var[i] = np.bincount(fb[sel], weights=vv[sel], minlength=nb)[:nb]
+    own = np.sum(np.abs(Ts[0]) ** 2 / v, 0)
+    energy = np.bincount(fb[sel], weights=own[sel], minlength=nb)[:nb]
     keep = counts >= MIN_FRAMES
     scale = np.sqrt(var)
     z = np.where(keep[None, :] & (scale > 0), corr / np.where(scale > 0, scale, 1), 0.0)
-    return z, np.where(keep[None, :], corr, 0.0), np.where(keep[None, :], scale, 0.0)
+    return (z, np.where(keep[None, :], corr, 0.0), np.where(keep[None, :], scale, 0.0),
+            np.where(keep, energy, 0.0))
 
 
 def _local_gain(R: np.ndarray, PX: np.ndarray) -> np.ndarray:
@@ -557,22 +564,34 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
     if not tries:
         z0 = np.zeros(nb)
         return AudioReading(z0, z0.copy(), z0.copy(), np.zeros((N_DECOYS, nb)), 0.0, speed, off, "none", 1.0,
-                            dict(peak=peak))
+                            dict(peak=peak), z0.copy(), z0.copy())
     best = min(tries, key=lambda t: t[1])               # the lineup that explains the programme best
-    (z, corr, scale), fit, lu_used = best
+    (z, corr, scale, energy), fit, lu_used = best
     used = z[0] != 0
+    expected = np.where(scale[0] > 0, energy / np.where(scale[0] > 0, scale[0], 1), 0.0)
     if used.sum() >= 8:
         # The decoys were never embedded, so their z's spread is the null spread: calibrate on it
         # (neighbouring cells are correlated, so the per-cell noise scale alone is too small).
         null = math.sqrt(float(np.mean(z[1:, used] ** 2)))
         if null > 0:
-            z, scale = z / null, scale * null
+            z, scale, expected = z / null, scale * null, expected / null
     presence = 0.0
     if used.sum() >= 8:
         diff = z[0, used] ** 2 - np.mean(z[1:, used] ** 2, 0)
         presence = float(np.mean(diff) / (np.std(diff, ddof=1) / math.sqrt(used.sum()) + 1e-12))
-    return AudioReading(z[0], corr[0], scale[0], z[1:], presence, lu_used.speed, lu_used.offset, lu_used.mode,
-                        float(fit), dict(peak=peak, fits={t[2].mode: float(t[1]) for t in tries}))
+    # How much of the modelled mark is really there (from energies only: the real carrier's z^2
+    # above the decoys', against the modelled z^2), and so the z each bit can be expected to give.
+    # A bit expected to give under MIN_EXPECTED (a pause, a passage the noise drowns) is a coin
+    # flip: it counts as not read. Signs and codewords play no part, so the bound still holds.
+    strength = 0.0
+    if used.sum() >= 8:
+        gain2 = float(np.mean(z[0, used] ** 2 - np.mean(z[1:, used] ** 2, 0)))
+        strength = math.sqrt(max(gain2, 0.0) / max(float(np.mean(expected[used] ** 2)), 1e-12))
+    expected = strength * expected
+    zout = np.where(used & (expected >= MIN_EXPECTED), z[0], 0.0)
+    return AudioReading(zout, corr[0], scale[0], z[1:], presence, lu_used.speed, lu_used.offset, lu_used.mode,
+                        float(fit), dict(peak=peak, strength=strength, fits={t[2].mode: float(t[1]) for t in tries}),
+                        expected, z[0])
 
 
 def _evidence_resampled(lu: Lineup, orig, carriers, rate, b, fb, nb):
