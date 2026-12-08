@@ -516,16 +516,16 @@ def test_a_film_replaced_after_its_copies_were_made_gets_no_reference(tmp_path, 
     assert sorted(q.name for q in (tmp_path / "keys").iterdir()) == ["job.manifest.json"]
 
 
-def test_a_killed_make_reference_leaves_nothing_for_the_next_one(tmp_path):
+def test_a_killed_make_reference_leaves_nothing_for_the_next_one(tmp_path, monkeypatch, fake_encoder):
     """Make Reference, killed half-way, left its half-written file in the keys folder for good: no
-    clean-up knew its name. The next maker of that job's reference removes it, and nothing else."""
-    manifest = tmp_path / "j.manifest.json"
-    manifest.write_text("{}", encoding="utf-8")
-    name = ref.file_name(manifest)
-    left = tmp_path / f"{name}.0a1b2c3d.tmp"
-    others = [tmp_path / f"{name}.notes.tmp", tmp_path / f"other.{name}.0a1b2c3d.tmp", tmp_path / name]
+    clean-up knew its name. The next Make Reference of that job removes it, and nothing else."""
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    name = ref.file_name(man)
+    left = man.parent / f"{name}.0a1b2c3d.tmp"
+    others = [man.parent / f"{name}.notes.tmp", man.parent / f"other.{name}.0a1b2c3d.tmp"]
     for f in (left, *others):
         f.write_bytes(b"x")
-    ref._clear_left(manifest)
+    ref.make(man)
     assert not left.exists()
-    assert all(f.exists() for f in others) and manifest.exists()
+    assert all(f.exists() for f in others) and ref.status(man) is ref.Status.SAVED
