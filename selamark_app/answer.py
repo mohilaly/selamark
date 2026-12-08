@@ -299,7 +299,12 @@ def own_words(t: Tried) -> bool:
 
 
 def tried_text(t: Tried) -> str:
-    """What the search found in one job, in a few words."""
+    """What the search found in one job, in a few words (and that its film was its saved reference)."""
+    said = _tried_text(t)
+    return f"{said}, against its saved reference" if t.reference else said
+
+
+def _tried_text(t: Tried) -> str:
     if t.verdict is Verdict.EXACT:
         return "exact copy"
     if t.by_hash is not None:

@@ -2,6 +2,15 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## Unreleased
+
+**Trace after the original film is moved**
+- **Each job saves a small reference of its film**, beside its key, after the copies are made: the film as the trace reads it (640 pixels wide, H.264), with its first sound track copied as it is, encrypted with a key drawn from the job's own key (AES-256-GCM), so it is as safe as the key file, and no use without it. On a 2-minute 2K film scene it was 7.1 MB (477 kbit/s, most of it the film's own sound), about 0.43 GB for 2 hours of that film; on a 2-minute 1080p test pattern 9.3 MB. Saving it added 5 to 6 seconds to a render of four copies of 2 minutes of film (about 7 % of the time). It is a switch in the Mark page's More settings ("Save a small reference of the film with the key"), on as it comes. If it cannot be saved (a full drive, say), the copies and the key are still made and the page says why.
+- **A trace reads the reference when the original film is not found**, and the answer and the PDF report say so in one sentence; Show Evidence labels the right-hand picture SAVED REFERENCE (LOW RESOLUTION). On a 2-minute 2K film scene, seven cases (a re-encode, a WhatsApp-like re-encode, 20 s and 10 s clips, a simulated phone recording, two copies mixed, an unmarked control) gave the same verdicts against the reference as against the original and named the same people; the right person's score was 96.6 to 100.2 % of the original's (`bench/reference_bench.py`). "Needs the original" and Relink Original come only when neither the original nor the reference is there. A reference that was changed, cut short or is another job's is never read: the card says it can't be used, and asks for the original as before. The reference is decrypted into a private temporary folder for one trace (about 5 seconds for 1 GB) and removed after it; SELAMARK removes any a crash left there when it starts.
+- **Jobs page:** each job says whether it has a reference (saved or none). **Make Reference** saves one for a job made before, while its original film is at hand: it reads the film once, with progress and Cancel, and replaces the job's key file whole, never writing over it in place.
+- A job made before keeps working exactly as it did. The command line's `embed` gains `--no-reference`.
+- New in the app: the `cryptography` package (with OpenSSL inside it), listed with its licence in THIRD-PARTY-NOTICES.md.
+
 ## 0.13.0 (8 December 2026)
 
 Every hidden-mark choice on the page has been tested, Show Evidence shows the mark and the code themselves, and several files can be traced at once. Nothing changes how a copy is made: a copy made with the same key and settings is the same file, byte for byte.
