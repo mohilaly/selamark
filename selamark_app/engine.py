@@ -36,7 +36,8 @@ def clip_facts(path: Path) -> ClipFacts:
 def settings_for(job: MarkJob) -> Settings:
     return Settings(seg_seconds=job.seg_seconds, alpha=job.alpha, pre_filter=job.pre_filter or None,
                     header=job.header or None, footer=job.footer or None, encoder=job.encoder,
-                    crf=job.crf, parallel=job.parallel, **job.card.settings())
+                    crf=job.crf, parallel=job.parallel, **job.card.settings(),
+                    audio=job.audio)
 
 
 def expected_outputs(job: MarkJob) -> list[Path]:
@@ -51,6 +52,17 @@ def entry_from_manifest(manifest: Path, copies_dir: Path | None) -> LibraryEntry
     created = datetime.fromtimestamp(manifest.stat().st_mtime).astimezone().isoformat(timespec="seconds")
     return LibraryEntry(manifest.resolve(), m.job, created, Path(m.source), tuple(r.name for r in m.recipients),
                         copies_dir.resolve() if copies_dir else None)
+
+
+def sound_words(manifest: Path) -> str:
+    """Whether a job's sound was marked, for the Jobs page."""
+    try:
+        a = Manifest.load(manifest).sound
+    except (EngineError, OSError, ValueError):
+        return "unknown"
+    if a is None:
+        return "Not marked: copied as it was"
+    return f"Marked too: a second hidden mark in the first sound track (AAC {a.get('bitrate') or 're-encoded'})"
 
 
 def manifest_original(manifest: Path) -> Path:
@@ -83,7 +95,8 @@ def trace_outcome(res: Result, record: dict, checks: int, earlier: tuple = (),
                  for r in res.rows)
     return TraceOutcome(Verdict(res.verdict), tuple(res.accused), rows, float(res.presence), int(res.usable_bits),
                         int(res.total_bits), int(res.mapped_frames), float(res.speed), float(res.epsilon),
-                        int(res.tests), record, checks, res.evidence, tuple(earlier), earlier_unread)
+                        int(res.tests), record, checks, res.evidence, tuple(earlier), earlier_unread,
+                        str(res.sound), int(res.sound_bits), int(res.sound_bits_total), float(res.sound_presence))
 
 
 def epsilon_words(eps: float) -> str:

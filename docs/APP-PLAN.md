@@ -78,6 +78,16 @@ ffmpeg_paths() -> tuple[str, str]          # (ffmpeg, ffprobe) in use
 Settings gains: font_bold: str | None, font_regular: str | None  (None = bundled IBM Plex Sans Arabic)
 Settings.encoder: "x264" | "nvenc" | "videotoolbox"
 Progress.batch: Batch(first, stop, done) | None   # embed's encode stage: recipients first..stop-1 and how far their encode is
+Settings.audio: bool = False               # also mark the first sound track (re-encoded as AAC); a source with no
+                                           # sound, or False, makes every copy as before (its sound copied as it is)
+Manifest.sound -> dict | None              # how the job's sound was marked (settings["audio"]), None when it was not
+Result.sound: str                          # "" (the job's sound was not marked), "used" (its bits are in the score),
+                                           # "not found", "no sound" (the file has none), "not placed"
+Result.sound_bits, Result.sound_bits_total: int   # bits read from the sound and scored, of those the stretches read hold
+Result.sound_presence: float               # how clearly the job's sound mark is there (t, about 0 if not)
+# A row of Result.rows has "sound_score" and "sound_agreement" when the sound took part. A leak that is only
+# sound (an audio file, or the sound under another picture) is not traced: the sound is read where the picture
+# places it.
 ```
 
 Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.

@@ -301,6 +301,7 @@ def run_files(job: str, copies_dir: Path, keys_dir: Path, files: Iterable[str], 
     or a key file. A caller that removes each as it comes removes nothing that changed hands since."""
     copies_dir, keys_dir = Path(copies_dir), Path(keys_dir)
     names = [(copies_dir / f, "partial") for f in files] + [(keys_dir / f"{job}.manifest.json", "tmp")]
+    names += [(copies_dir / f"{f}.sound", "partial") for f in files]     # a copy's marked sound, before it is muxed
     for name, staged in names:
         for p in (name, name.with_name(f"{name.name}.{run}.{staged}")):
             if owned(p, run):

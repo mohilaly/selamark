@@ -18,7 +18,7 @@ from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPaint
 from sela_mark.checks import checks_log
 
 from . import engine
-from .answer import copy_files, earlier_text, shared_text, tried_text, words
+from .answer import copy_files, earlier_text, shared_text, sound_detail, tried_text, words
 from .evidence import counted
 from .model import (BOUND_HEAD, PHONE_NOTE, Answer, ClipFacts, LibraryEntry, SearchOutcome, Verdict,
                     breaks_at_separators, odds_text)
@@ -169,6 +169,8 @@ def report_html(r: Report) -> str:
                   ("Hidden bits read", f"{t.usable_bits:,} of {t.total_bits:,}"),
                   ("Mark presence", f"{t.presence:.1f} (found above 5)"),
                   ("Lined up", f"{t.mapped_frames:,} frames at {t.speed:.3f}× speed")]
+        if (sound := sound_detail(t)) is not None:
+            facts += [("Sound", esc(sound))]
     fact_rows = "".join(f"<tr><td class='k'>{k}</td><td>{v}</td></tr>" for k, v in facts)
     searched = "".join(f"<tr><td class='k'>{esc(x.job)}</td><td>{esc(tried_text(x))}</td></tr>" for x in o.tried)
     rows = []

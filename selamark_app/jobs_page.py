@@ -166,7 +166,8 @@ class JobsPage(QWidget):
                                           self.remove_btn])
 
         self.title = label("", name="DetailTitle", wrap=True)
-        self.details = FactsGrid(["Made", "Source", "Copies", "Keys"], label_w=60, paths=("Source", "Copies", "Keys"))
+        self.details = FactsGrid(["Made", "Source", "Copies", "Keys", "Sound"], label_w=60,
+                                 paths=("Source", "Copies", "Keys"))
         self.names = QListWidget()
         self.names.setAlternatingRowColors(True)
         self.names.setTextElideMode(Qt.TextElideMode.ElideMiddle)     # keep the end: r003_dbb132d6.mp4
@@ -232,7 +233,8 @@ class JobsPage(QWidget):
         self.title.setText(e.job)
         src = str(e.original_path) + ("" if e.original_path.exists() else "   (not found)")
         self.details.set({"Made": e.created[:16].replace("T", "  "), "Source": src,
-                          "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir)})
+                          "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir),
+                          "Sound": engine.sound_words(e.manifest)})
         for i, (n, f) in enumerate(zip(e.recipients, copy_files(e)), 1):
             item = QListWidgetItem(f"{i:03d}   {n}   ·   {f}")
             item.setToolTip(f"Copy for {n}\n{f}")
