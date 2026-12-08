@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 import multiprocessing as mp
 import os
 import sys
@@ -366,13 +367,26 @@ def frame_evidence(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, pats: np.n
     return c, d
 
 
+@lru_cache(maxsize=4)
+def _gain_terms(gw: int, gh: int) -> np.ndarray:
+    """1, x, y, x^2, xy, y^2 over the grid (x and y from -1 to 1): what a gain may be made of."""
+    y, x = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    x, y = x / gw * 2 - 1, y / gh * 2 - 1
+    return np.stack([np.ones_like(x), x, y, x * x, x * y, y * y])
+
+
 def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray):
     """What the suspect frame holds beyond the registered original, on the grid:
     (band-passed residual, expected shape of the mark, residual power), or None.
 
     The photometric fit is robust: grid cells the original cannot explain (a black box or
     blur over the names, burned-in subtitles, a logo) are found, widened and left out, and
-    the frame is judged on the rest.
+    the frame is judged on the rest. It is one brightness curve for the whole picture, times a
+    gain that varies smoothly over it: a filmed screen is brighter in the middle than at its
+    edges (vignette, an uneven backlight), and without the gain what one curve leaves behind
+    is leftover picture, many times the mark. The gain is a quadratic over the picture (six
+    numbers): it bends once across the frame, where the mark's pattern has 2 to 14 cycles, so
+    it cannot follow the mark.
     """
     h, w = orig.shape
     gh, gw = keep.shape
@@ -387,15 +401,24 @@ def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray
     full = (v_g > 0.98) & (keep > 0.5)          # the name cards differ per copy: leave them out
     base = full & (o_g > 18) & (o_g < 240)
     sel = base
+    gain = np.ones_like(o_g)
     for _ in range(3):
         if sel.sum() < 0.15 * gw * gh:
             return None
-        ov, sv = o_g[sel], s_g[sel]
+        ov, sv = o_g[sel], (s_g / gain)[sel]
         A = np.stack([np.ones_like(ov), ov, ov * ov], 1)
         coef, *_ = np.linalg.lstsq(A, sv, rcond=None)
         if not np.isfinite(coef).all():
             return None
-        fit = coef[0] + coef[1] * o_g + coef[2] * o_g * o_g
+        curve = coef[0] + coef[1] * o_g + coef[2] * o_g * o_g
+        # How much brighter or darker than the curve the suspect is, over the picture: least
+        # squares on the cells kept.
+        terms = _gain_terms(gw, gh)
+        g, *_ = np.linalg.lstsq(np.stack([(t * curve)[sel] for t in terms], 1), s_g[sel], rcond=None)
+        if not np.isfinite(g).all():
+            return None
+        gain = np.clip(np.tensordot(g.astype(np.float32), terms, axes=1), 0.3, 3.0)
+        fit = curve * gain
         err = np.abs(s_g - fit)
         typical = 1.4826 * float(np.median(err[sel])) + 0.5
         bad = cv2.dilate((err > 4 * typical).astype(np.uint8) & full.astype(np.uint8),
@@ -414,7 +437,7 @@ def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray
     win = cv2.GaussianBlur(win, (0, 0), 1.5) * win
     if win.sum() < 0.15 * gw * gh:
         return None
-    slope = np.maximum(coef[1] + 2 * coef[2] * o_g, 0)
+    slope = np.maximum(coef[1] + 2 * coef[2] * o_g, 0) * gain
     shape = pt.visibility_mask(o_g) * keep * slope * win
     rb = pt.bandpass(r_g * win)
     s2 = float(np.mean(rb[win > 0] ** 2)) + 1e-6
