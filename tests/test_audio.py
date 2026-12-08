@@ -77,6 +77,24 @@ def test_round_trip_reads_every_bit(marked):
     assert abs(r.speed - 1) < 1e-3
 
 
+def test_the_true_peak_is_not_lifted_over_minus_1_dbtp():
+    x = programme(6.0, seed=11)
+    ceiling = 10 ** (-1 / 20)
+    x = x / audio._true_peak(x) * 10 ** (-1.05 / 20)         # just under -1 dBTP
+    y = audio.mark(x, RATE, KEY, code(KEY, "r001", audio.n_bits(len(x), RATE)))
+    assert audio._true_peak(y) <= ceiling
+    assert np.any(y != x)
+    # the worst case, a mark in phase with the programme, would lift the peak: the guard stops it
+    wm = 0.06 * x
+    assert audio._true_peak(x + wm) > ceiling
+    kept = audio._guard_peaks(x, wm, RATE)
+    assert audio._true_peak(x + kept) <= ceiling
+    assert np.mean(kept != 0) > 0.5                          # only around the peaks is the mark taken out
+    louder = x * 10 ** (0.5 / 20)                            # already over -1 dBTP: not lifted further
+    kept = audio._guard_peaks(louder, 0.06 * louder, RATE)
+    assert audio._true_peak(louder + kept) <= audio._true_peak(louder) + 1e-9
+
+
 def test_silence_carries_nothing():
     x = programme(6.0)
     x[2 * RATE:4 * RATE] = 0
