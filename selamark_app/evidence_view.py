@@ -101,6 +101,7 @@ class Shown:
     problem: str = ""
     given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
     who: str | None = None          # the id of that recipient
+    src: TraceSource | None = None  # the trace these were made for
 
 
 def fit(size: tuple[int, int], avail: tuple[int, int]) -> tuple[int, int]:
@@ -230,7 +231,7 @@ class PairLoader(QObject):
             if img.get("g") is not None:
                 given = heat_image(img["g"])
         return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given,
-                     who if given is not None else None)
+                     who if given is not None else None, src)
 
 
 def heat_image(r: np.ndarray) -> QImage:
@@ -556,7 +557,9 @@ class PairViewer(QFrame):
             self.loader.prepare(self.samples, self._sizes(), on, self.who[0] if self.who else None)
 
     def _on_ready(self, m: Moment, shown: Shown) -> None:
-        if m != self.moment:
+        # A pair made for another moment, or for the trace shown before this one (two files can sit at
+        # the same frame and share a recipient id), is not this one's: the one asked for since comes next.
+        if m != self.moment or shown.src is not self.src:
             return
         reveal = self.reveal_btn.isChecked()
         if m.suspect is not None:

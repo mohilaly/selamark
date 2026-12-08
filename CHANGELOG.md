@@ -15,7 +15,7 @@ Every hidden-mark choice on the page has been tested, Show Evidence shows the ma
 **Show Evidence shows the mark and the code**
 - **Reveal Hidden Mark shows the mark in both pictures.** Left, as before: what the suspect holds beyond the original, amplified 100 times. Right, new: the mark that was painted into the shown person's copy at that moment, made from the job's key. The pictures show what was compared; at any one moment other copies can carry the same mark, so the answer still rests on the statistics over the whole file.
 - **The hidden code** opens with it: the bits that copy was given, the bits read from the suspect, and whether each is the same, step by step along the film (a step is the pattern's length: 1 s or 0.5 s). The line under it says how many agree, and how much of what was read fits the other copies (two people's codes share many bits). An exact copy shows the code it carries. Click a column to see that moment.
-- **The PDF report** of a match has the mark painted into the named copy beside the one found, and the code given and read. A caption no longer lands on the page after its picture.
+- **The PDF report** of a match has the mark painted into the named copy beside the one found, and the code given and read, when the person shown in Show Evidence is the one named. A caption no longer lands on the page after its picture.
 
 **Several files at once**
 - **Drop several videos on the Trace page**, or choose several in the browse window. They are traced one after another, and a list says of each file what was found and who it names. Click a file to see its own answer, evidence and PDF report, also while the others are still being traced. Trace searches for all of them again; Cancel stops, and the files not reached say Not traced.

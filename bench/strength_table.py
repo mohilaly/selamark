@@ -3,18 +3,24 @@
   uv run python bench/strength_table.py WORKDIR
 
 Reads each setting's `result.json` and `bench_report.json` under WORKDIR. z is the right recipient's
-score in a case (the highest when a case names several); "bound" is log10 of the most often someone
-who never had the copy would score that high.
+score in a case (the highest when a case names several); "bound" is the most often someone who never
+had the copy would score that high, as a power of ten rounded towards the weaker claim.
 """
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 
 NAMES = {0.8: "Lighter", 1.2: "Standard", 1.8: "Stronger"}
 ENCODERS = {"x264": "x264", "nvenc": "NVENC", "videotoolbox": "VideoToolbox"}
 SHOWN = ("clean", "trim_20s", "camcord_sim")       # the re-encode, the 20 s excerpt, the simulated phone recording
+
+
+def bound_words(log10_bound: float) -> str:
+    """The bound as a power of ten, rounded towards the weaker claim: 10^-25.6 is "10^-25", never "10^-26"."""
+    return f"10^{math.ceil(log10_bound)}"
 
 
 def row(folder: Path) -> tuple[tuple, str] | None:
@@ -36,7 +42,7 @@ def row(folder: Path) -> tuple[tuple, str] | None:
     cells = [name, f"{seg:g} s", f"{ENCODERS[enc]}, CRF {crf}",
              f"{size} %" + (", header and footer" if lines else ""), f"{r['passed']} of {r['cases']}",
              f"{q['vmaf']:.1f} ({q['vmaf_lowest_frame']:.1f})" if q else "", f"{q['psnr']:.1f}" if q else "",
-             z[0], z[1], f"{z[2]} (10^{phone['best_log10_bound']:.0f})"]
+             z[0], z[1], f"{z[2]} ({bound_words(phone['best_log10_bound'])})"]
     order = ((enc, crf) != ("x264", 17), size != 100, a not in NAMES, seg not in (0.5, 1.0), a, seg, enc, crf)
     return order, "| " + " | ".join(cells) + " |"
 
