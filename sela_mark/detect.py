@@ -583,6 +583,7 @@ def _one_maths_thread_each() -> None:
 
 def _start_worker(key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray, parent: int) -> None:
     global _worker_job
+    cv2.setNumThreads(1)        # one of up to twelve workers: its picture work stays on its own thread too
     _worker_job = _Job(key, gw, gh, keep, tiles)
     _watch_parent(parent)
 

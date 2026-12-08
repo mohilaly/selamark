@@ -251,6 +251,8 @@ def test_each_worker_does_its_sums_on_one_thread(monkeypatch):
     try:
         assert r.pool is not None
         assert [r.pool.submit(os.getenv, k).result(timeout=120) for k in names] == ["1", "3", "1"]
+        import cv2
+        assert r.pool.submit(cv2.getNumThreads).result(timeout=120) == 1, "and its picture work on one thread"
     finally:
         r.close()
     monkeypatch.delenv("OPENBLAS_NUM_THREADS")
