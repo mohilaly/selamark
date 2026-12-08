@@ -20,7 +20,7 @@ How the app is put together, the engine surface it may call, and the shape of it
 
 ```python
 from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
-from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256
+from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256, identity
 from sela_mark.embed import REFERENCE_NOT_SAVED
 from sela_mark.reference import opened, sweep, status, make, Status
 from sela_mark.detect import detect, Result, Evidence, mark_residual, mark_given, recipient_code
