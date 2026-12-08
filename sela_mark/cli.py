@@ -79,7 +79,10 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--out", type=Path, required=True, help="folder for the copies")
     e.add_argument("--keys", type=Path, required=True,
                    help="private folder for the manifest (holds the secret key); not the --out folder")
-    e.add_argument("--seg-seconds", type=float, default=1.0)
+    e.add_argument("--seg-seconds", type=float, default=1.0, help="how often the hidden pattern changes")
+    e.add_argument("--tiles", type=int, default=2, choices=range(1, 17), metavar="N",
+                   help="parts of the picture across, and as many down, each carrying a bit of the code: 2 is the "
+                        "classic pattern; the app's fine pattern is --tiles 8 --seg-seconds 0.5")
     e.add_argument("--alpha", type=float, default=1.2)
     e.add_argument("--pre-filter", help="ffmpeg filter for the source first, e.g. delogo=x=1:y=238:w=262:h=40")
     e.add_argument("--header")
@@ -127,7 +130,8 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
         if not names:
             ap.error("give --names or --names-file")
         show, every = a.card_show or (0.0, 0.0)
-        s = Settings(seg_seconds=a.seg_seconds, alpha=a.alpha, pre_filter=a.pre_filter, header=a.header,
+        s = Settings(seg_seconds=a.seg_seconds, tiles_x=a.tiles, tiles_y=a.tiles, alpha=a.alpha,
+                     pre_filter=a.pre_filter, header=a.header,
                      footer=a.footer, encoder=a.encoder, crf=a.crf, parallel=a.parallel,
                      card_x=round(a.card_position[0] / 100, 6), card_y=round(a.card_position[1] / 100, 6),
                      card_both=not a.card_one_side, card_size=a.card_size, card_opacity=a.card_opacity,

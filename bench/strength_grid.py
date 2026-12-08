@@ -1,13 +1,14 @@
 """One hidden-mark setting, put through the attack bench and measured for invisibility.
 
-  uv run python bench/strength_grid.py SOURCE WORKDIR --alpha 0.8 --seg 1.0 [--pre-filter F] [--no-quality]
-                                       [--encoder nvenc] [--crf 30] [--card-size 200] [--lines]
+  uv run python bench/strength_grid.py SOURCE WORKDIR --alpha 0.8 --seg 1.0 [--tiles 8] [--pre-filter F]
+                                       [--no-quality] [--encoder nvenc] [--crf 30] [--card-size 200] [--lines]
                                        [--copies-only | --reuse | --collect]
 
-Makes four copies of SOURCE at that strength and segment length (a fixed key, so every setting
+Makes four copies of SOURCE at that strength, segment length and number of parts across and down
+(`--tiles`: 2 is the classic pattern, 8 the fine one; a fixed key, so every setting of one pattern
 marks the same bits), runs `bench/run_bench.py` on them with an unmarked encode as the control,
 and compares a copy with no visible name against that unmarked encode (VMAF, PSNR, SSIM; needs
-an ffmpeg with libvmaf). Everything lands in WORKDIR/a<alpha>_s<seg>/; `result.json` there is the
+an ffmpeg with libvmaf). Everything lands in WORKDIR/a<alpha>_s<seg>[_t<tiles>]/; `result.json` there is the
 summary. WORKDIR/plain.mp4, the unmarked encode, is made once and shared by every setting.
 `--encoder` and `--crf` make the copies as the app's encoder and Quality choices do (the folder's
 name then says so, and the quality figures compare a copy with the unmarked encode at x264, CRF 17,
@@ -78,6 +79,7 @@ def main() -> int:
     ap.add_argument("workdir", type=Path)
     ap.add_argument("--alpha", type=float, required=True)
     ap.add_argument("--seg", type=float, default=1.0)
+    ap.add_argument("--tiles", type=int, default=2, help="parts of the picture across, and as many down")
     ap.add_argument("--pre-filter")
     ap.add_argument("--no-quality", action="store_true")
     ap.add_argument("--encoder", default="x264", choices=sorted(ENCODERS))
@@ -89,11 +91,11 @@ def main() -> int:
     ap.add_argument("--reuse", action="store_true", help="bench the copies already in the setting's folder")
     ap.add_argument("--collect", action="store_true", help="write result.json from a bench that already ran")
     a = ap.parse_args()
-    tag = (f"a{a.alpha:g}_s{a.seg:g}" + ("" if (a.encoder, a.crf) == ("x264", 17) else f"_{a.encoder}_crf{a.crf}")
+    tag = (f"a{a.alpha:g}_s{a.seg:g}" + ("" if a.tiles == 2 else f"_t{a.tiles}") + ("" if (a.encoder, a.crf) == ("x264", 17) else f"_{a.encoder}_crf{a.crf}")
            + ("" if a.card_size == 100 else f"_card{a.card_size}") + ("_lines" if a.lines else ""))
     run = a.workdir / tag
     run.mkdir(parents=True, exist_ok=True)
-    s = Settings(seg_seconds=a.seg, alpha=a.alpha, pre_filter=a.pre_filter, encoder=a.encoder, crf=a.crf,
+    s = Settings(seg_seconds=a.seg, tiles_x=a.tiles, tiles_y=a.tiles, alpha=a.alpha, pre_filter=a.pre_filter, encoder=a.encoder, crf=a.crf,
                  card_size=a.card_size, header="Private copy for" if a.lines else None,
                  footer="Private copy for {name} · not to be shared" if a.lines else None)
     t0 = time.time()
@@ -110,7 +112,7 @@ def main() -> int:
     plain = a.workdir / "plain.mp4"
     if not plain.exists():
         plain_encode(a.source, m.chain, plain)
-    out: dict = dict(alpha=a.alpha, seg_seconds=a.seg, encoder=a.encoder, crf=a.crf, card_size=a.card_size,
+    out: dict = dict(alpha=a.alpha, seg_seconds=a.seg, tiles=a.tiles, encoder=a.encoder, crf=a.crf, card_size=a.card_size,
                      n_bits=m.n_bits, excluded=m.exclude)
     if not a.no_quality:
         t1 = time.time()
