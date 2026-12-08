@@ -63,22 +63,45 @@ Every job has a **key file** in your keys folder: the job's secret key and the l
 
 ## What it can and cannot do
 
-Measured on a real 87-minute 2K feature film on an Apple silicon Mac, with the 0.7.1 test build, whose engine is the one in 0.8.0 (the film is not in this repository):
+Measured on a real 87-minute 2K feature film on an Apple silicon Mac (the film is not in this repository). First a job made as this version makes one, with the fine pattern: two test recipients, copies encoded with VideoToolbox, and every file below cut from one person's copy. A clip is re-encoded 1280 pixels wide with x264 at CRF 26; a simulated phone recording is the picture tilted, blurred, dimmed towards its corners, with noise, at 30 frames a second and 900 kbps.
 
-| The file found | What selamark said | Time |
+| The file found | What selamark said | Bits of the code read | Someone who never had the copy would score as high at most |
+|---|---|---|---|
+| A clip of 2 seconds | Match, the right person | 256 | 1 in 10^12 times |
+| A clip of 5 seconds | Match, the right person | 640 | 1 in 10^90 |
+| A clip of 10 seconds | Match, the right person | 1,280 | 1 in 10^60 |
+| A clip of 20 seconds | Match, the right person | 2,560 | 1 in 10^31 |
+| A clip of 60 seconds | Match, the right person | 4,621 | 1 in 10^160 |
+| A clip of 3 minutes | Match, the right person | 22,848 | 1 in 10^3008 |
+| The whole film, 848 pixels wide at 700 kbps | Match, the right person, in 8 minutes | 629,166 of 668,160 | 1 in 10^55914 |
+| Simulated phone recording, 20 seconds | Match, the right person | 2,560 | 1 in 10^9 |
+| Simulated phone recording, 60 seconds | Match, the right person | 4,288 | 1 in 10^54 |
+| Simulated phone recording, 3 minutes | Match, the right person | 23,038 | 1 in 10^846 |
+| Simulated phone recording, 10 seconds | Not enough evidence, nobody named | none | |
+| 3 minutes of the unmarked film, re-encoded | Mark not found, nobody named | | |
+
+A job made before 0.14 has the classic pattern, which carries 4 bits of a copy's code each second where the fine one carries 128. The same film marked that way (an earlier job, one recipient), the same kinds of file, traced with 0.13.0 and with this version:
+
+| The file found | 0.13.0 said | This version says |
 |---|---|---|
-| A copy exactly as it was given | Exact copy, the right person | under 1 second |
-| The whole film re-encoded | Match, the right person | 9 minutes (45 with 0.7.0) |
-| 3-minute clips re-encoded the way WhatsApp sends video, 848 and 640 pixels wide (simulated, not sent through WhatsApp) | Match, the right person | 1.5 to 3.5 minutes |
-| The unmarked film re-encoded | No mark found, nobody named | |
-| Simulated phone recordings of the screen, 1 and 3 minutes | No mark found, nobody named | |
+| A clip of 10 seconds | Not enough evidence (no bit read) | Match (40 bits; at most 1 in 10^9) |
+| A clip of 20 seconds | Match (1 in 10^11) | Match (1 in 10^12) |
+| A clip of 60 seconds | Match (1 in 10^37) | Match (1 in 10^41) |
+| A clip of 3 minutes | Match (1 in 10^146) | Match (1 in 10^146) |
+| Simulated phone recording, 10 seconds | Not enough evidence (no bit read) | Not enough evidence (no bit read) |
+| Simulated phone recording, 20 seconds | Mark not found | Not enough evidence (80 bits read; too few to name anyone) |
+| Simulated phone recording, 60 seconds | Mark not found | Match (136 bits; 1 in 10^16) |
+| Simulated phone recording, 3 minutes | Match (448 bits; 1 in 10^24) | Match (720 bits; 1 in 10^128) |
+
+Measured earlier on the same film, with the 0.7.1 test build: a copy exactly as it was given is an exact copy, the right person, in under a second; the whole film re-encoded was a match in 9 minutes, and 3-minute clips re-encoded the way WhatsApp sends video (848 and 640 pixels wide; simulated, not sent through WhatsApp) in 1.5 to 3.5 minutes; the unmarked film re-encoded gave "no mark found", nobody named.
 
 Limits, stated plainly:
 
-- **Phone recordings of a screen may not be traced.** Nearly every test of them is a simulated recording. On the 87-minute feature above, simulated recordings of 1 and 3 minutes gave "No mark found", nobody named: an honest answer, but the leak was not traced. On the short 3:44 bench excerpt (Bench results, below), a simulated recording was named: a match. One real phone recording has been traced since (8 December 2026): 35 seconds of a 2-minute 2K scene, played on a screen and filmed with a phone, gave a match naming the job's one recipient (112 of the 508 bits read; someone who never had that copy would score as high at most 1 in 39 trillion times). That is one recording of one short scene, made with Standard.
+- **Phone recordings of a screen: one real recording has been traced; every other test is a simulation.** The simulated phone recordings of the 87-minute feature above were named from 20 seconds up with the fine pattern and from 60 seconds up with the classic one; 10 seconds gave nothing to read with either, nobody named. On the short 3:44 bench excerpt (Bench results, below), a simulated phone recording was named: a match. A real recording has more in it than the simulation: the screen's own pixels, a moving hand, the phone's processing. The one real recording (8 December 2026) is 35 seconds of a 2-minute 2K scene, played on a screen and filmed with a phone, from a job with the classic pattern as Standard: it gave a match naming the job's one recipient, with 112 of the 508 bits read by 0.13.0 (at most 1 in 39 trillion) and 120 by this version (at most 1 in 10^17). No real recording of a copy with the fine pattern has been traced yet.
 - **A messaging app's own re-compression has not been tested yet**, only re-encodes made to look like it. One copy sent as a WhatsApp video (8 December 2026) came back with its picture as it was sent, only re-wrapped, so it was no longer byte for byte the issued file: the hidden mark named its recipient with every bit read. Nor has a blind viewing test of the hidden mark been done.
 - **A long file is sampled when selamark decides whether it is one of your films:** a file up to 5 minutes is compared whole, a longer one in 10 stretches of 30 seconds. A part of your film outside those stretches, or shorter than about 6 seconds inside a file of something else, may not be seen; the answer says so.
 - **It needs your original film** to read the mark, or the small encrypted reference of it that a job saves beside its key (a job made with this version or later; an older job gets one with Make Reference while its original is at hand), and the job's key file. Read against the reference instead of the original, seven cases on a 2-minute 2K film scene (re-encodes, 20 s and 10 s clips, a simulated phone recording, two copies mixed, an unmarked control; `bench/reference_bench.py`) gave the same verdicts and named the same people, with the right person's score 96.6 to 100.2 % of the original's.
+- **A copy keeps the pattern it was made with.** A copy sent out before 0.14 has the classic pattern: this version reads it better than 0.13.0 did (the second table above), but a clip of a few seconds of it still names nobody. Only copies made from now on, with the fine pattern, are named from a clip of 2 to 5 seconds.
 - **Answers are careful, not generous.** selamark names someone only when the chance that a person who never had that copy would score as high is below 1 in a million (you can change this). "No mark found" and "too damaged to tell" never clear anyone.
 - **Scope:** screeners and demos for up to about 100 people per job. Not a broadcast or streaming system, no HDR or 10-bit output, no audio watermark, no DCPs.
 - **The installers are not code-signed yet** (see Download and install).
@@ -93,13 +116,13 @@ Limits, stated plainly:
 
 ## How it works
 
-1. **Signal.** Time is cut into segments (1 s by default) and the picture into 2 x 2 soft tiles. Each segment gets a keyed random low-frequency luma pattern (2 to 14 cycles per picture width). Each tile of each segment carries one bit: the pattern is added (+1) or subtracted (-1) there. Strength is about 1.2 luma levels, raised in texture and dropped to zero in black, highlights and the visible name cards. Segment edges fade over 3 frames so a sign change never pops. All tiles of a segment share one pattern: two colluders whose bits differ in one tile learn that tile's pattern and a little of its neighbour (soft edges); this only weakens their evidence, it can never name an innocent.
+1. **Signal.** Time is cut into segments and the picture into soft tiles. The app makes a new job with the **fine pattern**: segments of 0.5 s and 8 x 8 tiles. The **classic pattern**, which every job had before 0.14 and which the command line makes unless told otherwise, is segments of 1 s and 2 x 2 tiles. Each segment gets a keyed random low-frequency luma pattern (2 to 14 cycles per picture width). Each tile of each segment carries one bit: the pattern is added (+1) or subtracted (-1) there, so a second of film carries 128 bits of a copy's code with the fine pattern and 4 with the classic one. Strength is about 1.2 luma levels, the same for both, raised in texture and dropped to zero in black, highlights and the visible name cards. Segment edges fade over 3 frames so a sign change never pops; tile edges fade over the same share of a tile whatever its size. All tiles of a segment share one pattern: two colluders whose bits differ in one tile learn that tile's pattern and a little of its neighbour (soft edges); this only weakens their evidence, it can never name an innocent.
 2. **Code.** Each recipient's bits are a Tardos fingerprint codeword drawn from the job key (HMAC-SHA256), with per-bit biases on an arcsine law. This is the code that still names a member of a group who mix their copies.
 3. **Detect.**
-   - Time: a per-frame activity track (scene changes, brightness changes) of the suspect is matched to the original in 20 s and 6 s windows, at playback speeds 1, ±4% and ±10%. A window counts only if its best offset clearly beats every other. Trims, re-cuts, frame-rate and speed changes are lined up. A still with nothing moving is placed by the job's own segment patterns (sign-free, no codeword), and only moved from the start if it beats each of 8 decoy pattern sets by 2x.
-   - Space: each chosen frame is registered onto the original with SIFT and a homography (crop, scale, rotation, keystone, mirror). A fit needs 15 inliers spread over the picture; a frame that fails reuses the last fit only within 2 s on the same unbroken stretch.
-   - Signal: residual = suspect minus a brightness/gamma fit of the original, on the low-resolution grid, leaving out the name cards. The fit is robust: grid cells the original cannot explain (black boxes or blur over the names, burned-in subtitles, a logo) are found, widened by two cells and left out, and the fit is redone. A frame counts only if the original explains what is left (correlation 0.85 or more). Correlated with each tile's pattern in the pass band to give a soft bit.
-   - Identity: symmetric Tardos score per recipient. The soft bits are fixed before any codeword is looked at, and a codeword of a recipient whose copy was not used is independent of them, so a Chernoff bound on that recipient's score needs no model of the video or the attack. Any value of the Chernoff parameter gives a valid bound, so an imperfect search only makes it looser. Computed in log10, so it never underflows. A recipient is named only when the bound x recipients x tests <= epsilon (1e-6 by default).
+   - Time: a per-frame activity track (scene changes, brightness changes) of the suspect is matched to the original in 20 s and 6 s windows, at playback speeds 1, ±4% and ±10%. A window counts only if its best offset clearly beats every other. Trims, re-cuts, frame-rate and speed changes are lined up. A clip of a few seconds can fit the film's motion at more than one moment (every cut that moves alike): the picture is then compared at each, with a few frames registered and no key or codeword, and the clip is placed where one picture clearly fits. A still with nothing moving is placed by the job's own segment patterns (sign-free, no codeword), and only moved from the start if it beats each of 8 decoy pattern sets by 2x.
+   - Space: six frames of each segment are read, and never fewer than 480 frames of a file that has them, so a clip of a few seconds has every frame read. Each is registered onto the original with SIFT and a homography (crop, scale, rotation, keystone, mirror). A fit needs 15 inliers spread over the picture; a frame that fails reuses the last fit only within 2 s on the same unbroken stretch.
+   - Signal: residual = suspect minus a fit of the original, on the low-resolution grid, leaving out the name cards. The fit is one brightness curve times a gain that varies smoothly over the picture (a quadratic, six numbers), as a filmed screen is brighter in its middle than at its edges; it bends once across the frame where the pattern has 2 to 14 cycles, so it cannot follow the mark. The fit is robust: grid cells the original cannot explain (black boxes or blur over the names, burned-in subtitles, a logo) are found, widened by two cells and left out, and the fit is redone. A frame counts only if the original explains what is left (correlation 0.85 or more). Correlated with each tile's pattern in the pass band to give a soft bit: the residual is band-passed once and all the tiles of a frame are measured together.
+   - Identity: symmetric Tardos score per recipient. The soft bits are fixed before any codeword is looked at, and a codeword of a recipient whose copy was not used is independent of them, so a Chernoff bound on that recipient's score needs no model of the video or the attack. Any value of the Chernoff parameter gives a valid bound, so an imperfect search only makes it looser. Computed in log10, so it never underflows. A recipient is named only when the bound x recipients x tests <= epsilon (1e-6 by default). A file that names nobody is "mark not found" only when no recipient's score stands out either: with one score far past chance (a bound under 1 in 1,000) it holds the mark and is "not enough evidence".
 
 ## Compared with commercial systems
 
@@ -108,7 +131,7 @@ Limits, stated plainly:
 | Recipients | Up to about 100 per job (one encode per copy; one decode feeds 8 encoders) | Millions, via A/B segment switching at the CDN |
 | Needs the original to detect | Yes (informed detection) | Usually no |
 | Proof | Mathematical bound on false accusation; open method | Vendor's certified process |
-| Phone recording of a screen | One real recording traced (35 s of a 2-minute scene); otherwise simulated: a match on the 3:44 bench excerpt; no mark found, nobody named, on 1- and 3-minute clips of an 87-minute feature | Proven in the field |
+| Phone recording of a screen | One real recording traced (35 s of a 2-minute scene); otherwise simulated: on an 87-minute feature, matches from 20 s up with the fine pattern, nothing read from 10 s | Proven in the field |
 
 Not covered: HDR/10-bit output (copies are 8-bit yuv420p), multi-track audio (first track only), audio watermarking, DCPs, detection without the original. Tested once each in the field (see the limits above): a real phone recording of a screen, and a copy sent as a WhatsApp video, which WhatsApp did not re-compress. Not yet tested: a messaging app's own re-compression; a blind viewing test of the hidden mark.
 
