@@ -261,33 +261,60 @@ def quality_line(crf: int) -> str:
 
 
 # The hidden mark: its strength as a choice of three (grey levels of 255, what it is called, what
-# its tests showed), and how often its pattern changes. The page offers only what was put through
-# the attack bench and passed every case (`bench/strength_grid.py`; the README's "Bench results"
-# has every figure): each strength with each pattern length here, 19 cases each, on 8 December
-# 2026. A pattern every 2 s or 4 s read worse in every case (4 s could not name a 20 s excerpt),
-# so neither is offered. A phone recording of a screen was simulated in the bench; one real
-# recording of a Standard copy was traced that day. Every note says which.
-MARK_TESTED = (1.2, 1.0)        # what a job starts with: strength, and how often the pattern changes (s)
-MARK_SEGMENTS = (0.5, 1.0)
-PHONE_SIMULATED = "Phone recording: simulated only; a real one may give “mark not found”."
-MARK_STRENGTHS = (
-    (0.8, "Lighter", f"Changes the picture least. Passed Standard's tests. {PHONE_SIMULATED}"),
-    (1.2, "Standard", "Tested against re-encoding, scaling and cropping. Phone recording: one real one traced, the "
-                      "rest simulated; yours may come back “mark not found”."),
-    (1.8, "Stronger", f"Changes the picture most; may show in flat areas. Passed Standard's tests. {PHONE_SIMULATED}"),
+# its tests showed) and its pattern: how often it changes, and into how many parts the picture is
+# cut (each part carries one bit of a copy's code every time the pattern changes). The page offers
+# only what was put through the attack bench and passed every case (`bench/strength_grid.py`; the
+# README's "Bench results" has every figure). A pattern every 2 s or 4 s read worse in every case
+# (4 s could not name a 20 s excerpt), so neither is offered. A phone recording of a screen was
+# simulated in the bench; one real recording of a Standard copy with the classic pattern was traced
+# on 8 December 2026. Every note says which.
+MARK_PATTERNS = (               # how often the pattern changes (s), parts across and down, what it is called
+    (0.5, 8, "Fine"),
+    (1.0, 2, "Classic"),        # what every job had before 0.14
 )
-# (strength, pattern length) -> what did not pass, in words ("": every case named the right people).
-# Beside what the page offers: the two longer patterns as Stronger, for a job that still holds one.
-MARK_BENCH: dict[tuple[float, float], str] = {(a, seg): "" for a, _, _ in MARK_STRENGTHS for seg in MARK_SEGMENTS} | {
-    (1.8, 2.0): "", (1.8, 4.0): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
-TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to short clips, "
-              "filmed in simulation and mixed together, 19 cases in all, and each trace named the right people. "
-              "Not every Quality, encoder and name size was run with them: the README says which, under Bench "
-              "results.")
-ADVANCED_WORDS = ("Both patterns were put through the same tests as Standard, with each of the three strengths. "
-                  "Change it only if you know why.")
-SEGMENT_HINT = ("How often the hidden pattern changes. Every 0.5 s puts twice as much of a copy's code in each "
-                "minute of film, so a short clip is read more clearly. Every 1 s is what SELAMARK has always used.")
+MARK_TESTED = (1.2, *MARK_PATTERNS[0][:2])      # what a job starts with: strength, pattern length (s), parts across
+OLD_TILES = 2                   # what a job holds that does not say: it was made or queued before the fine pattern
+PHONE_SIMULATED = "Phone recording: simulated only; a real one may give “mark not found”."
+PHONE_ONE_REAL = "Phone recording: one real one traced, the rest simulated; yours may not be."
+MARK_STRENGTHS = (
+    (0.8, "Lighter", "Changes the picture least. Passed Standard's tests."),
+    (1.2, "Standard", "Tested against re-encoding, scaling, cropping and short clips."),
+    (1.8, "Stronger", "Changes the picture most; may show in flat areas. Passed Standard's tests."),
+)
+# (strength, pattern length, parts across) -> what did not pass, in words ("": every case named the
+# right people), from the 23 cases of 0.14's bench. The classic pattern names nobody from a clip of
+# 5 s or 2 s (it never could: the two cases are new), and says so. Beside what the page offers: 4
+# parts every 0.5 s, which 0.13 offered and a job made or queued with it still holds (a 2 s clip
+# named nobody), and the 4 s pattern as Stronger, which failed a case of 0.13's 19. (The 2 s pattern passed
+# those 19 and was never run on this version's clips of seconds: it says NOT TESTED.)
+CLASSIC_SHORT = "Clips of 5 s and 2 s named nobody; the other 21 cases passed."
+HALF_SECOND_SHORT = "A 2 s clip named nobody; the other 22 cases passed."
+MARK_BENCH: dict[tuple[float, float, int], str] = {(a, 0.5, 8): "" for a, _, _ in MARK_STRENGTHS} | {
+    (a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS} | {
+    (a, 0.5, 2): HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS} | {
+    (1.8, 4.0, 2): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
+TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to clips as short "
+              "as 2 s, filmed in simulation and mixed together, 23 cases in all, and each trace named the right "
+              "people. Not every Quality, encoder and name size was run with them: the README says which, under "
+              "Bench results.")
+REFERENCE_NOTE = ("An encrypted low-resolution copy of the film, kept with the key, that lets a trace run after the "
+                  "original is moved. Keep the keys folder as private as the film.")
+ADVANCED_WORDS = ("The fine pattern passed every test with each of the three strengths. Change it only if you "
+                  "know why.")
+PATTERN_HINT = ("Fine cuts the picture into 64 parts and changes twice a second, so even a clip of a few seconds "
+                "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what a job started with "
+                "before SELAMARK 0.14: it cannot name anyone from a clip of a few seconds.")
+
+
+def pattern_name(seg_seconds: float, tiles: int) -> str:
+    """What the page calls this pattern, or "" for one it does not offer."""
+    return next((n for seg, t, n in MARK_PATTERNS if abs(seg - seg_seconds) < 0.005 and t == tiles), "")
+
+
+def pattern_text(seg_seconds: float, tiles: int) -> str:
+    """A pattern in words: its name when it has one, and what it is."""
+    name = pattern_name(seg_seconds, tiles)
+    return f"{name}{': ' if name else ''}{tiles * tiles} parts, every {seg_seconds:g} s"
 
 
 def mark_choice(alpha: float) -> int:
@@ -295,34 +322,36 @@ def mark_choice(alpha: float) -> int:
     return next((i for i, (a, _, _) in enumerate(MARK_STRENGTHS) if abs(a - alpha) < 0.005), -1)
 
 
-def mark_bench(alpha: float, seg_seconds: float) -> str | None:
+def mark_bench(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> str | None:
     """What the bench showed for these settings: "" when every case passed, what did not pass, or
     None when they were never put through it."""
-    return next((said for (a, seg), said in MARK_BENCH.items()
-                 if abs(a - alpha) < 0.005 and abs(seg - seg_seconds) < 0.005), None)
+    return next((said for (a, seg, n), said in MARK_BENCH.items()
+                 if abs(a - alpha) < 0.005 and abs(seg - seg_seconds) < 0.005 and n == tiles), None)
 
 
-def mark_tested(alpha: float, seg_seconds: float) -> bool:
+def mark_tested(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> bool:
     """These settings were put through the bench and every case passed."""
-    return mark_bench(alpha, seg_seconds) == ""
+    return mark_bench(alpha, seg_seconds, tiles) == ""
 
 
-def mark_words(alpha: float, seg_seconds: float) -> str:
+def mark_words(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> str:
     """What the hidden mark's settings mean, for the line under the choice."""
-    i, usual = mark_choice(alpha), abs(seg_seconds - MARK_TESTED[1]) < 0.005
-    said = mark_bench(alpha, seg_seconds)
+    i = mark_choice(alpha)
+    usual = abs(seg_seconds - MARK_TESTED[1]) < 0.005 and tiles == MARK_TESTED[2]
+    own = "" if usual else f", {pattern_text(seg_seconds, tiles)}"
+    said = mark_bench(alpha, seg_seconds, tiles)
     if said is None:
         what = f"{alpha:g} grey levels" if i < 0 else MARK_STRENGTHS[i][1]
-        return (f"{what}{'' if usual else f', a pattern every {seg_seconds:g} s'}. Not tested: a leaked copy may "
-                "come back “mark not found”.")
+        return f"{what}{own}. Not tested: a leaked copy may come back “mark not found”."
+    filmed = PHONE_ONE_REAL if (i, seg_seconds, tiles) == (1, 1.0, 2) else PHONE_SIMULATED
     if usual and not said:
-        return MARK_STRENGTHS[i][2]
-    return (f"{MARK_STRENGTHS[i][1]}, a pattern every {seg_seconds:g} s. {said or 'Passed the same 19 tests.'} "
-            f"{PHONE_SIMULATED}")
+        return f"{MARK_STRENGTHS[i][2]} {filmed}"
+    return f"{MARK_STRENGTHS[i][1]}{own}. {said or 'Passed the same tests.'} {filmed}"
 
 
 STAGE_WORDS = {
     "prepare": "Preparing", "encode": "Encoding copies", "verify": "Checking copies", "publish": "Publishing",
+    "reference": "Saving a small reference of the film",
 }
 
 
@@ -412,9 +441,12 @@ class MarkJob:
     encoder: str = "x264"
     crf: int = 17
     parallel: int = 8
-    alpha: float = 1.2
-    seg_seconds: float = 1.0
+    alpha: float = MARK_TESTED[0]
+    seg_seconds: float = MARK_TESTED[1]
     pre_filter: str | None = None
+    tiles: int = MARK_TESTED[2]     # parts of the picture across, and as many down
+    save_reference: bool = True        # save a small encrypted reference of the film with the key
+    audio: bool = False             # also mark the first sound track (More settings); off as a job comes
     cache_dir: Path | None = field(default=None, compare=False)    # where searches keep film tracks
     # This render's own mark on what it makes (its partial copies' names, its locks' content),
     # recorded before it starts: crash clean-up offers only files carrying it.
@@ -473,7 +505,10 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
                        header=text(d["header"]), footer=text(d["footer"]), card=card, encoder=encoder,
                        crf=number(d["crf"], *CRF_RANGE, whole=True), parallel=number(d["parallel"], 1, 16, whole=True),
                        alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
-                       pre_filter=text(d["pre_filter"]), cache_dir=cache_dir)
+                       tiles=number(d.get("tiles", OLD_TILES), 1, 16, whole=True),
+                       pre_filter=text(d["pre_filter"]), save_reference=flag(d.get("save_reference", True)),
+                       cache_dir=cache_dir,
+                       audio=flag(d.get("audio", False)))     # a job queued before the switch: off
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
@@ -520,6 +555,7 @@ def estimate_render(f: "ClipFacts", copies: int, encoder: str, crf: int) -> Rend
 class RenderOutcome:
     manifest: Path
     copies: tuple[Path, ...]
+    reference_note: str = ""           # why the film's small reference could not be saved (empty: saved, or off)
 
 
 @dataclass(frozen=True)
@@ -658,8 +694,15 @@ class TraceOutcome:
     evidence: Evidence | None = None   # what lined up with what, and how each second agrees
     earlier: tuple[Mapping[str, object], ...] = ()      # earlier checks of the same file in the job's log
     earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
+    used_reference: bool = False       # read against the job's saved reference: its original film was not found
+    sound: str = ""                    # the job's sound: "" not marked; "used", "not found", "no sound", "not placed",
+                                       # "needs original" (sela_mark.detect.Result.sound)
+    sound_bits: int = 0                # bits read from the sound and scored
+    sound_bits_total: int = 0          # bits the stretches of sound read hold
+    sound_presence: float = 0.0        # how clearly the sound's mark is there
 
 PRESENCE_FOUND = 5.0                   # sela_mark.detect.PRESENT: mark counts as found above this
+SOUND_FOUND = 3.0                      # sela_mark.detect.SOUND_PRESENT: the sound's bits are scored above this
 PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
               "so a phone recording of a marked copy can come back “mark not found” or “too damaged to tell”: "
               "neither clears anyone.")
@@ -704,6 +747,7 @@ class Tried:
     problem: Problem | None = None     # why the mark could not be read
     by_hash: ByHash | None = None      # the file is this job's source, or another job's copy of its film
     differs: bool = False              # its original is not the file its copies were made from (read anyway: force)
+    reference: bool = False            # its original was not found: its film was its saved reference
 
 
 ORIGINAL_GAPS = frozenset({ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL, ProblemKind.BAD_ORIGINAL})
@@ -751,6 +795,7 @@ class SearchOutcome:
     source_file: bool = False          # the suspect is that job's untouched source file
     same_bytes: tuple[tuple[str, str, str], ...] = ()    # (job, person, file) of each issued copy with these bytes
     suspect_sha256: str = ""           # the suspect's own SHA-256, read in this search: every report names it
+    suspect_identity: tuple[int, int, int] | None = None   # the file as it was (size, time, file number) when read
     warnings: tuple[str, ...] = ()     # what went wrong beside the answer (a check that could not be recorded)
     duration_s: float = 0.0            # the suspect's length: how much of it the film step looked at
 
@@ -880,6 +925,8 @@ def rows_for_progress(rows: tuple[RecipientRow, ...], ev: Progressed) -> tuple[R
     match ev:
         case Progressed(stage="verify" | "publish"):
             return tuple(replace(r, status=RowStatus.CHECKING, progress=1.0) for r in rows)
+        case Progressed(stage="reference"):         # every copy is made by then
+            return tuple(replace(r, status=RowStatus.DONE, progress=1.0) for r in rows)
         case Progressed(batch=Batch(first=first, stop=stop, done=done)):
             return tuple(replace(r, status=RowStatus.ENCODING, progress=1.0) if i < first else
                          replace(r, status=RowStatus.ENCODING, progress=done) if i < stop else

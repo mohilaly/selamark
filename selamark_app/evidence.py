@@ -226,6 +226,31 @@ def code_data(ev: Evidence, given: np.ndarray, who: str) -> CodeData:
     return CodeData(given[:n], read, np.array(ev.covered[:n]) > 0, ev.seg_frames, float(Fraction(ev.fps)), who)
 
 
+CODE_ROWS = 8               # a strip draws a row of bits for each part of the picture, up to this many parts
+
+
+def code_dense(d: CodeData) -> bool:
+    """A fine pattern: too many bits a step for a row each. Its strip shows each step's share
+    read as given, and the bits themselves only for the moment in view."""
+    return d.given.shape[1] > CODE_ROWS
+
+
+def parts_across(tiles: int) -> int:
+    """How many parts of the picture lie side by side, the rest in rows under them. Every layout
+    the app makes is as many across as down; any other is drawn in one row."""
+    n = math.isqrt(tiles)
+    return n if n * n == tiles else tiles
+
+
+def code_shares(d: CodeData) -> tuple[np.ndarray, np.ndarray]:
+    """Per segment: (bits read from the suspect, how many of them are as the copy was given)."""
+    if d.read is None:
+        zero = np.zeros(d.segments, int)
+        return zero, zero
+    got = d.read != 0
+    return got.sum(axis=1), (got & (np.sign(d.read) == d.given)).sum(axis=1)
+
+
 def code_window(segments: int, at: int, columns: int) -> tuple[int, int]:
     """The segments [first, stop) a strip of `columns` cells shows, with segment `at` near its middle."""
     columns = max(1, min(columns, segments))

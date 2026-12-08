@@ -290,9 +290,13 @@ def test_a_wrong_original_never_poisons_the_kept_film(keyed, tmp_path):
     """The film track was kept under the job's own source hash but made from whatever file was
     at the original path, so one wrong original made the job "not our film" for good. A wrong
     original now needs the right one; with "use originals that differ" its track is kept under its
-    own hash; and the right original, relinked, finds the person."""
+    own hash; and the right original, relinked, finds the person.
+
+    The job here has no saved reference, as every job made before 0.14: one that has a reference is
+    read against it when the file at its original's place is another film (test_search_reference)."""
     from selamark_app.model import ProblemKind
-    d, src, m, leak = keyed
+    d, src, made, leak = keyed
+    m = job_from(made, tmp_path / "keys", "jobK", reference=None)
     other = tmp_path / "Other.mp4"
     subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-t", "12", "-c:v", "libx264",
                              "-crf", "16", "-pix_fmt", "yuv420p", str(other)], check=True)

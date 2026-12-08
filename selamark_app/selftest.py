@@ -202,6 +202,12 @@ LICENCE_TEXTS = {
 }
 
 
+# The Python libraries packaged with the app, by their metadata folders' names (packaging/selamark.spec
+# copies each one's metadata, which holds its licence files).
+LIBRARIES = ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6", "cryptography", "cffi",
+             "pycparser")
+
+
 def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
     """A packaged app carries its own licence, every third-party notice (THIRD-PARTY-NOTICES.md, and
     the notices of the libraries compiled into ffmpeg), and the full GPL and LGPL texts, each exactly
@@ -219,7 +225,7 @@ def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
         if got != sha:
             missing.append(f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})")
     libs = sorted(p.name for p in base.glob("*.dist-info"))
-    for lib in ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6"):
+    for lib in LIBRARIES:
         if not any(n.lower().startswith(lib + "-") for n in libs):
             missing.append(f"{lib} licence (its .dist-info folder)")
     return ("licence notices in the app", not missing,
@@ -270,6 +276,7 @@ def _journey(out: Path, record, report: dict) -> None:
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication, QWidget
 
+    from sela_mark.embed import Manifest
     from sela_mark.video import available_encoders, ffmpeg_paths
 
     from . import theme
@@ -415,9 +422,14 @@ def _journey(out: Path, record, report: dict) -> None:
     record("reveal shows the hidden mark", wait(lambda: pair.left.heat is not None, 60), pair.left.notice)
     code = w.trace.code.data
     read, same = code_counts(code) if code is not None else (0, 0)
+    # The named copy's code fits what was read clearly better than anyone else's (two codes share
+    # more than half their bits by design; with the fine pattern each bit is read less surely than
+    # with four parts, and there are thirty-two times as many).
+    others = [r.bit_agreement for r in o.trace.rows if r.name != "Name Two" and not r.exact] if o else []
     record("reveal shows the mark painted into the named copy, and the hidden code given and read",
            wait(lambda: pair.right.heat is not None, 60) and w.trace.code_box.isVisible() and code is not None
-           and code.who == "Name Two" and read > 0 and same / read > 0.8, w.trace.code_words.text())
+           and code.who == "Name Two" and read > 0 and same / read > 0.7
+           and same / read > max(others, default=0.0) + 0.1, w.trace.code_words.text())
     shot(w, "03-trace-match")
     pdf = w.trace.export_pdf(out / "report-match.pdf")
     record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 7,
@@ -445,17 +457,47 @@ def _journey(out: Path, record, report: dict) -> None:
            repr(listed))
     shot(w, "03c-trace-several")
 
+    # The watched folder: a file dropped into it is traced by itself, once it has stopped growing.
+    watched = media / "watched"
+    watched.mkdir(exist_ok=True)
+    t.watch_folder(watched)
+    landed = watched / "landed.mp4"
+    landed.write_bytes(leak.read_bytes())
+    ok = wait(lambda: any(f.watched and f.run is not None for f in t.files), 600)
+    f = next((f for f in t.files if f.watched), None)
+    o = f.run.outcome if f is not None and f.run is not None else None
+    record("a file dropped into the watched folder is traced",
+           ok and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
+           and f.facts.path == landed, said(o))
+    wait(lambda: not t.driver.busy, 600)
+
     moved = media / "moved" / clip.name
     moved.parent.mkdir(exist_ok=True)
     clip.rename(moved)
+    saved = [mf.parent / Manifest.load(mf).reference["file"] for mf in (manifest, second.manifest)
+             if Manifest.load(mf).reference is not None]
+    record("each job saved its encrypted reference beside its key", len(saved) == 2 and all(s.exists() for s in saved),
+           ", ".join(s.name for s in saved))
+    o = trace(leak)
+    record("moved original: traced against the job's saved reference, and the answer says so",
+           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",) and o.trace.used_reference
+           and "saved reference" in w.trace.card.how.text(), said(o))
+    w.trace.card.evidence_btn.setChecked(True)
+    record("the evidence shows the saved reference, labelled as such",
+           wait(lambda: pair.right.image is not None, 60) and "SAVED REFERENCE" in pair.right_title.text(),
+           pair.right_title.text())
+    w.trace.card.evidence_btn.setChecked(False)
+    aside = [s.rename(media / s.name) for s in saved]
     o = trace(leak)
     asked = o is not None and o.answer is Answer.NEEDS_ORIGINAL and w.trace.card.relink_btn.isVisible()
     w.trace.relink(moved)
     wait(lambda: not w.trace.driver.busy, 600)
     o = w.trace.outcome
-    record("moved original: asked for, relinked, traced",
-           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",),
-           f"asked: {asked}; {said(o)}")
+    record("moved original and no reference: asked for, relinked, traced",
+           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
+           and not o.trace.used_reference, f"asked: {asked}; {said(o)}")
+    for s, a in zip(saved, aside):
+        a.rename(s)
     clip = moved
     w.show_page(2)
     shot(w, "04-jobs")
@@ -469,6 +511,8 @@ def _journey(out: Path, record, report: dict) -> None:
     w2.resize(1600, 1000)
     w2.show()
     record("restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest})
+    record("restart keeps the watched folder", w2.trace.watch.folder == watched, str(w2.trace.watch.folder))
+    w2.trace.stop_watching()
     record("restart keeps the settings", w2.prefs == changed and changed != store(state, out).default_prefs(),
            f"update check {'on' if w2.prefs.check_updates else 'off'}, copies in {w2.prefs.copies_dir}")
     m2 = w2.mark
@@ -521,4 +565,50 @@ def _journey(out: Path, record, report: dict) -> None:
            jobs == {manifest, second.manifest} and w3.prefs == changed and left is None,
            f"jobs: {len(jobs)}; settings kept: {w3.prefs == changed}; " +
            (f"a sheet came up: {left.title.text()}" if left is not None else "no leftovers named"))
+    _sound_job(w3, media, ffmpeg, hide, record, wait)
     w3.shutdown()
+
+
+# Programme-like sound for the sound check: pink noise under a loudness that wanders (a sine has
+# nothing in the 0.5 to 4 kHz the mark lives in, and a steady level cannot be lined up).
+SOUND_SRC = ("anoisesrc=color=pink:sample_rate=48000:amplitude=0.3:duration={d},"
+             "volume='0.55+0.25*sin(2*PI*0.37*t)+0.15*sin(2*PI*1.13*t+1)+0.05*sin(2*PI*2.9*t)':eval=frame")
+
+
+def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
+    """A job made with the sound marked too: a copy of it, re-encoded with AAC sound, traces to
+    the right person, and the answer says the sound took part."""
+    from .answer import words
+    from .model import Answer, Phase
+    film = media / "with sound.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=24", "-f", "lavfi",
+                    "-i", SOUND_SRC.format(d=24), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-b:a", "192k", "-shortest", str(film)], check=True, **hide)
+    m = w.mark
+    w.show_page(0)
+    m.load_source(film)
+    m.table.selectAll()
+    m.remove_selected()
+    m.add_names(["Name Six", "Name Seven"])
+    m.job_name.setText("Sound_Job")
+    m.audio.setChecked(True)
+    m.render()
+    wait(lambda: not m.driver.busy, 600)
+    ok = m.driver.run.phase is Phase.DONE
+    record("a job with its sound marked too is rendered", ok, m.rows_msg.text.text())
+    if not ok:
+        return
+    leak = media / "sound leak.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(m.outcome.copies[1]), "-c:v", "libx264", "-b:v", "400k",
+                    "-c:a", "aac", "-b:a", "128k", str(leak)], check=True, **hide)
+    w.show_page(1)
+    t = w.trace
+    o = None
+    if t.load_suspect(leak) and t.driver.busy:
+        wait(lambda: not t.driver.busy, 600)
+        o = t.outcome if t.driver.run.phase is Phase.DONE else None
+    how = words(o, None).how if o is not None else ""
+    record("its copy, re-encoded with AAC sound, names the right person and says the sound took part",
+           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Seven",)
+           and o.trace.sound == "used" and "Read from the picture and the sound" in how,
+           repr(o and (o.answer, o.trace and o.trace.accused, o.trace and o.trace.sound)) + f"; {how}")

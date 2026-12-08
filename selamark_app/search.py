@@ -19,11 +19,12 @@ a codeword, so choosing which jobs to read cannot bias a verdict.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -34,9 +35,10 @@ import numpy as np
 from sela_mark import film
 from sela_mark.checks import checks_log, checks_of, record_check
 from sela_mark.detect import activity_track, detect, exact_result
-from sela_mark.embed import Manifest, sha256
-from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, TooShort
+from sela_mark.embed import Manifest, identity, sha256
+from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, SuspectChanged, TooShort
 from sela_mark.progress import Cancelled, CancelToken, Meter, Progress, Reporter
+from sela_mark.reference import opened
 from sela_mark.video import check_filters, probe, source_chain
 
 from . import engine
@@ -88,6 +90,11 @@ class DiskMemo:
         self._checked: dict[Path, str] = {}       # kept hashes whose sample matched in this search
         self.alignments: dict = {}                # detect's time maps and frame registrations, shared by
         self.registrations: dict = {}             # the jobs of one film in this search
+
+    def trust(self, path: Path, h: str) -> None:
+        """`h` is the digest of `path` for this search, proven another way (an opened saved reference is
+        checked as it is decrypted), and kept nowhere on disk."""
+        self._pinned[Path(path).resolve()] = h
 
     def pin(self, path: Path, h: str) -> None:
         """This search read `path` itself: its digest is `h`, whatever was kept."""
@@ -145,6 +152,13 @@ class DiskMemo:
                 return np.load(f, allow_pickle=False)
         except (OSError, ValueError):
             return None
+
+    def forget(self, sha: str) -> None:
+        """Remove every activity track kept under this SHA-256: the file read was not the file hashed."""
+        with contextlib.suppress(OSError):
+            for f in (self.root / TRACKS).glob(f"{sha[:32]}_*.npy"):
+                with contextlib.suppress(OSError):
+                    f.unlink()
 
     def put_track(self, sha: str, chain: str, track: np.ndarray) -> None:
         import io
@@ -274,15 +288,53 @@ class _Loaded:
     job: Job
     m: Manifest
     original: Path
+    ref: Path | None = None            # its saved reference, opened for this search
+    ref_trouble: str = ""              # why its saved reference could not stand in for the original
+    wrong_original: Problem | None = None   # why the file where its original was cannot be read as its film
+
+    @property
+    def by_reference(self) -> bool:
+        """Its original is not found, or the file in its place is not the job's film, and it has a saved
+        reference, not yet found unusable: its film is that."""
+        return (self.m.reference is not None and not self.ref_trouble
+                and (self.wrong_original is not None or not self.original.exists()))
+
+    @property
+    def film_sha(self) -> str:
+        """The SHA-256 of the film this job is compared with: its original's, or its reference's content."""
+        return self.m.reference["plain_sha256"] if self.by_reference else self.m.source_sha256
 
     @property
     def chain(self) -> str | None:
+        if self.by_reference:
+            return self.m.reference["chain"]
         if self.m.chain:
             return self.m.chain
         try:
             return source_chain(probe(self.original), self.m.settings.get("pre_filter"))
         except Exception:      # noqa: BLE001 - no original to read: no film to compare
             return None
+
+
+class _References:
+    """The saved references a search opens, each once, all removed when the search ends (`opened`)."""
+
+    def __init__(self, stack: contextlib.ExitStack, memo: DiskMemo):
+        self._stack, self._memo = stack, memo
+
+    def film(self, j: _Loaded) -> Path | None:
+        """The file to read as this job's film: its original, or its saved reference opened now (None
+        when neither can be: `j.ref_trouble` then says why)."""
+        if not j.by_reference:
+            return j.original if j.original.exists() else None
+        if j.ref is None:
+            try:
+                j.ref = self._stack.enter_context(opened(j.job.manifest))
+            except FAILURES as e:
+                j.ref_trouble = engine.reference_words(e)
+                return None
+            self._memo.trust(j.ref, j.m.reference["plain_sha256"])     # proven as it was decrypted
+        return j.ref
 
 
 # ---------- progress ----------
@@ -311,10 +363,39 @@ class _Steps:
 
 def search(req: SearchRequest, progress: Reporter | None = None, cancel: CancelToken | None = None,
            log: Callable[[str], None] = lambda s: None) -> SearchOutcome:
-    steps = _Steps(progress, cancel)
+    """A job whose original film is not found is compared and read against its saved reference, if it
+    has one that opens as its own; each reference opened is removed when the search ends, however it
+    ends."""
     memo = DiskMemo(req.cache_dir)
+    seen: list = []
+    with contextlib.ExitStack() as stack:
+        out = _search(req, progress, cancel, log, memo, _References(stack, memo), seen)
+    return replace(out, suspect_identity=seen[0]) if seen else out
+
+
+def _search(req: SearchRequest, progress: Reporter | None, cancel: CancelToken | None, log: Callable[[str], None],
+            memo: DiskMemo, refs: _References, said: list) -> SearchOutcome:
+    steps = _Steps(progress, cancel)
     suspect = Path(req.suspect)
     info = probe(suspect)                                  # not a video: stop before reading it whole
+    seen = identity(suspect)        # the file as it is now: every answer below is about this file
+    said.append(seen)               # and the answer carries it, for whoever shows the file's pictures later
+    pinned: list[str] = []
+
+    def unchanged() -> None:
+        """Before an answer is given against the file's SHA-256: it is still the file that was hashed
+        and read (a new upload over a watched file, a download still being written). If not, what
+        this search kept under that SHA-256 (the activity track of whatever was read) is forgotten:
+        it may be the other file's."""
+        try:
+            now = identity(suspect)
+        except OSError:
+            now = None
+        if now != seen:
+            for h in pinned:
+                memo.forget(h)
+            raise SuspectChanged(suspect)
+
 
     loaded, unread = [], []
     for job in req.jobs:
@@ -330,11 +411,13 @@ def search(req: SearchRequest, progress: Reporter | None = None, cancel: CancelT
     steps.say("exact", f"Looking for an exact copy: reading the file ({size_text(size)})")
     h = sha256(suspect, steps.meter.counter("exact", size))      # its bytes now: never a kept hash
     memo.pin(suspect, h)
+    pinned.append(h)
     if not loaded:
         steps.meter.finish()
         return SearchOutcome(decide(tuple(unread))[0], tuple(unread), 0, req.epsilon, suspect_sha256=h)
     first = Path(req.first).resolve() if req.first else None
     loaded.sort(key=lambda j: (j.job.manifest.resolve() != first, not named_in(suspect.name, j.m.job)))
+    unchanged()
     exact = _exact(loaded, h, req, suspect)            # every job's issued copies, whichever job comes first
     if exact is not None:
         steps.meter.finish()
@@ -348,48 +431,71 @@ def search(req: SearchRequest, progress: Reporter | None = None, cancel: CancelT
     loaded = [j for j in loaded if j.m.source_sha256 != h]
 
     # 2. same film
-    tried = _films(loaded, suspect, info.duration, memo, steps, req.force) if loaded else {}
+    tried = _films(loaded, suspect, info.duration, memo, steps, refs, req.force) if loaded else {}
     log("Film: " + "; ".join(f"{j.m.job}: {tried[id(j)].film.value}" for j in loaded))
 
     # 3. hidden mark
     plan = [j for j in loaded if tried[id(j)].film in (Film.SAME, Film.UNKNOWN)]
     for j in plan:
-        if tried[id(j)].problem is None and not j.original.exists():
-            tried[id(j)] = replace(tried[id(j)], problem=engine.check_original(j.job.manifest, j.original))
+        if tried[id(j)].problem is None and refs.film(j) is None:
+            tried[id(j)] = replace(tried[id(j)], problem=_no_film(j))
     plan = [j for j in plan if tried[id(j)].problem is None]
     plan.sort(key=lambda j: (j.job.manifest.resolve() != first, not named_in(suspect.name, j.m.job),
                              -tried[id(j)].seconds))
     k = len(plan)
     outcomes, warnings = {}, ()
+
+    def read_mark(j: _Loaded, t: Tried, i: int) -> tuple:
+        if j.ref is None:
+            steps.say("mark", f"Checking the original film of {j.m.job}: reading it whole", i / k)
+            actual = memo.whole_sha256(j.original, lambda n: steps.meter.at("mark", i / k))  # pinned: detect's too
+            if actual != j.m.source_sha256 and not req.force:
+                raise OriginalDiffers()
+            t = replace(t, differs=t.differs or actual != j.m.source_sha256)  # read anyway: the card says so
+        steps.say("mark", f"Reading the hidden mark: job {i + 1} of {k}, {j.m.job}"
+                  + (", against its saved reference" if j.ref is not None else ""), i / k)
+        return detect(j.job.manifest, suspect, None if j.ref is not None else j.original, req.frames_per_segment,
+                      req.epsilon, k, req.force, log=log,
+                      progress=lambda p, i=i: steps.meter.at("mark", (i + p.done) / k), cancel=cancel, memo=memo,
+                      reference=j.ref), t
+
     for i, j in enumerate(plan):
         t = tried[id(j)]
         try:
-            steps.say("mark", f"Checking the original film of {j.m.job}: reading it whole", i / k)
-            actual = memo.whole_sha256(j.original, lambda n: steps.meter.at("mark", i / k))     # pinned: detect's too
-            if actual != j.m.source_sha256 and not req.force:
-                raise OriginalDiffers()
-            t = replace(t, differs=t.differs or actual != j.m.source_sha256)     # read anyway: the card says so
-            steps.say("mark", f"Reading the hidden mark: job {i + 1} of {k}, {j.m.job}", i / k)
-            res = detect(j.job.manifest, suspect, j.original, req.frames_per_segment, req.epsilon, k, req.force,
-                         log=log, progress=lambda p, i=i: steps.meter.at("mark", (i + p.done) / k), cancel=cancel,
-                         memo=memo)
+            try:
+                res, t = read_mark(j, t, i)
+            except FAILURES as e:
+                # The file where the original was is not the job's film, or cannot be read: the job's
+                # saved reference stands in for it, as it does for an original that is not found.
+                at_fault = isinstance(e, OriginalDiffers) or _about_original(j, e)
+                if j.ref is not None or not at_fault or not _stand_in(j, refs, _read_problem(j, e)):
+                    raise
+                log(f"{j.m.job}: the file at {j.original} could not be used as this job's film "
+                    f"({type(e).__name__}); reading the job's saved reference instead.")
+                res, t = read_mark(j, t, i)
         except OriginalDiffers as e:
-            tried[id(j)] = replace(t, problem=engine.explain(e))
+            tried[id(j)] = replace(t, problem=_and_reference(j, engine.explain(e)))
             continue
         except TooShort:
             tried[id(j)] = replace(t, verdict=Verdict.NOT_ENOUGH)
             continue
         except FAILURES as e:       # this job only: the others are still read
-            tried[id(j)] = replace(t, problem=_read_problem(j, e))
+            p = _read_problem(j, e)
+            tried[id(j)] = replace(t, problem=_and_reference(j, p) if _about_original(j, e) else p)
             log(f"{j.m.job}: {type(e).__name__}: {e}")
             continue
+        unchanged()                     # what was read is what was hashed: only then is it recorded
         outcomes[id(j)], warning = _outcome(j, res, req, suspect, h)
         warnings += (warning,) if warning else ()
         tried[id(j)] = replace(t, verdict=Verdict(res.verdict))
         if res.verdict == "match":      # a mark that names nobody is kept, and the next job read
             break
     order = plan + [j for j in loaded if j not in plan]
+    for j in order:         # its film was its saved reference: the card says so
+        if j.ref is not None:
+            tried[id(j)] = replace(tried[id(j)], reference=True)
     rows = sources + tuple(tried[id(j)] for j in order) + tuple(unread)
+    unchanged()             # whatever the answer: it is given of the file whose SHA-256 it carries
     answer, by = decide(rows)
     steps.meter.finish()
     source_file = by is not None and by.by_hash is ByHash.SOURCE
@@ -431,7 +537,7 @@ def _exact(loaded: list[_Loaded], h: str, req: SearchRequest, suspect: Path) -> 
 
 
 def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo,
-           steps: _Steps, force: bool = False) -> dict[int, Tried]:
+           steps: _Steps, refs: _References, force: bool = False) -> dict[int, Tried]:
     """For each job, whether the suspect is its film: the source's activity track (made once and
     kept), lined up with a few stretches of the suspect, then the best moments checked as pictures.
 
@@ -442,43 +548,78 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
     keys: dict[int, tuple] = {}
     problems: dict[int, Problem] = {}
     differs: set[int] = set()
-    for j in loaded:
-        k = (j.m.source_sha256, j.chain)
+
+    def film_key(j: _Loaded) -> tuple:
+        k = (j.film_sha, j.chain)
         if k[1]:
             try:        # before any work: a filter this ffmpeg lacks is named, and is no fault of the original
                 check_filters(k[1])
             except FilterUnavailable as e:
                 problems[id(j)], k = engine.explain(e), (k[0], None)    # nor is a track kept earlier used
-        if k[1] and memo.known_track(*k) is None and j.original.exists():
+        return k
+
+    for j in loaded:
+        k = film_key(j)
+        if k[1] and memo.known_track(*k) is None and j.original.exists() and not j.by_reference:
             steps.say("film", f"Checking the original film of {j.m.job}")
+            trouble = None
             try:
                 actual = memo.sha256(j.original, lambda n: steps.meter.at("film"))
             except FAILURES as e:
-                actual, problems[id(j)] = None, _original_problem(j, e)
-            if actual is not None and actual != j.m.source_sha256:
-                if force:
-                    k = (actual, k[1])
-                    differs.add(id(j))
-                else:
-                    problems[id(j)] = engine.explain(OriginalDiffers())
+                actual, trouble = None, _original_problem(j, e)
+            if actual is not None and actual != j.m.source_sha256 and not force:
+                trouble = engine.explain(OriginalDiffers())
+            if trouble is not None and j.m.reference is not None and not j.ref_trouble:
+                # Not the job's film, or not to be read: the job's saved reference stands in for it.
+                j.wrong_original = trouble
+                k = film_key(j)
+            elif trouble is not None:
+                problems[id(j)] = trouble
+            elif actual != j.m.source_sha256:       # "use originals that differ": read as it is, and said
+                k = (actual, k[1])
+                differs.add(id(j))
             if id(j) in problems:
                 k = (k[0], None)            # no track to make from this file
         keys[id(j)] = k
     tracks = {k: memo.known_track(*k) for k in set(keys.values()) if k[1]}
-    make = {k: j for j in loaded for k in [keys[id(j)]] if k in tracks and tracks[k] is None and j.original.exists()}
+    make = {k: j for j in loaded for k in [keys[id(j)]] if k in tracks and tracks[k] is None
+            and (j.original.exists() or j.by_reference)}
     rates = {Fraction(j.m.fps) for j in loaded if tracks.get(keys[id(j)]) is not None or keys[id(j)] in make}
     seen_frames = film.looked_at(duration)
     tick = steps.meter.counter("film", sum(j.m.n_frames for j in make.values()) +
                                sum(seen_frames * float(r) for r in rates))
     failed: dict[tuple, Problem] = {}
     for k, j in make.items():
-        steps.say("film", f"Preparing {j.m.job} for searching (only once): reading its film")
+        steps.say("film", f"Preparing {j.m.job} for searching (only once): reading its film"
+                  + (" (its saved reference)" if j.by_reference else ""))
+        path = refs.film(j)
+        if path is None:
+            failed[k] = _no_film(j) or _original_problem(j)
+            continue
         try:
-            tracks[k] = activity_track(j.original, k[1], tick)
+            tracks[k] = activity_track(path, k[1], tick)
         except FAILURES as e:       # this job's film only: the others are still compared
             failed[k] = _original_problem(j, e)
             continue
         memo.put_track(*k, tracks[k])
+    for j in loaded:        # an original that could not be read as film: the job's saved reference stands in
+        k = keys[id(j)]
+        if k not in failed or j.by_reference:
+            continue
+        if not _stand_in(j, refs, failed[k]):
+            if j.ref_trouble:           # it has a reference, and that could not stand in: said too
+                problems[id(j)] = _and_reference(j, failed[k])
+            continue
+        k = keys[id(j)] = film_key(j)
+        if k[1] and tracks.get(k) is None:
+            tracks[k] = memo.known_track(*k)
+            if tracks[k] is None:
+                try:
+                    tracks[k] = activity_track(j.ref, k[1], tick)
+                except FAILURES as e:
+                    failed[k] = _original_problem(j, e)
+                    continue
+                memo.put_track(*k, tracks[k])
     n = len(loaded)
     steps.say("film", f"Comparing the picture with {n} {'job' if n == 1 else 'jobs'}")
     looks = {r: film.look(suspect, r, duration, tick) for r in rates}
@@ -489,8 +630,8 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
     for j in loaded:
         base, track = Tried(j.job.manifest, j.m.job, differs=id(j) in differs), tracks.get(keys[id(j)])
         if track is None:
-            p = (problems.get(id(j)) or failed.get(keys[id(j)]) or engine.check_original(j.job.manifest, j.original)
-                 or _original_problem(j))
+            p = (problems.get(id(j)) or failed.get(keys[id(j)])
+                 or _no_film(j) or _original_problem(j))
             # Only a gap an original fills asks for one; any other reason is said in its own words.
             out[id(j)] = replace(base, film=Film.NO_ORIGINAL if p.kind in ORIGINAL_GAPS else Film.UNKNOWN, problem=p)
             continue
@@ -507,11 +648,12 @@ def _films(loaded: list[_Loaded], suspect: Path, duration: float, memo: DiskMemo
             # The motion lines up (or one stretch of it does). Pictures that confirm it make it the
             # same film; pictures that do not (a fade, a dark scene, a crop) say nothing: the mark is
             # read. Never "another film".
-            look_key = (j.original.resolve(), keys[id(j)][1], Fraction(j.m.fps), lineup.moments)
+            path = refs.film(j)
+            look_key = ((path or j.original).resolve(), keys[id(j)][1], Fraction(j.m.fps), lineup.moments)
             if look_key not in pictures:
                 try:       # no original, no picture to check: the motion alone says nothing more
-                    pictures[look_key] = j.original.exists() and film.same_picture(
-                        suspect, j.original, keys[id(j)][1], Fraction(j.m.fps), lineup)
+                    pictures[look_key] = path is not None and film.same_picture(
+                        suspect, path, keys[id(j)][1], Fraction(j.m.fps), lineup)
                 except FAILURES:
                     pictures[look_key] = False
             same = pictures[look_key]
@@ -557,6 +699,31 @@ def _about_original(j: _Loaded, e: BaseException) -> bool:
     message)."""
     about = getattr(e, "path", None) or getattr(e, "filename", None)
     return about is not None and Path(about) == j.original
+
+
+def _stand_in(j: _Loaded, refs: _References, why: Problem) -> bool:
+    """Open this job's saved reference in place of the file at its original's path, which is not its
+    film or cannot be read (`why`). False when it has none, or it cannot be opened (`j.ref_trouble`
+    says why)."""
+    if j.m.reference is None or j.ref_trouble:
+        return False
+    j.wrong_original = why
+    return refs.film(j) is not None
+
+
+def _and_reference(j: _Loaded, p: Problem) -> Problem:
+    """`p`: why the file at this job's original's place could not be used. With it, why the job's saved
+    reference did not stand in, when it has one that could not."""
+    return replace(p, message=f"{p.message} Also, {j.ref_trouble}.") if j.ref_trouble else p
+
+
+def _no_film(j: _Loaded) -> Problem | None:
+    """Why this job has no film to read, when it has none: its original is not found, or the file in
+    its place could not be used, and in either case why its saved reference did not stand in."""
+    p = engine.check_original(j.job.manifest, j.original, j.ref_trouble)
+    if p is None and j.wrong_original is not None:
+        return _and_reference(j, j.wrong_original)
+    return p
 
 
 def _original_problem(j: _Loaded, e: BaseException | None = None) -> Problem:

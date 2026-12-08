@@ -43,6 +43,8 @@ class ProgressLines:
         if key != self.shown:
             self.shown = key
             print(f"  [{p.stage}] {p.done:.0%}", flush=True)
+        if p.message:
+            print(f"  {p.message}", flush=True)
 
 
 @contextmanager
@@ -79,7 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--out", type=Path, required=True, help="folder for the copies")
     e.add_argument("--keys", type=Path, required=True,
                    help="private folder for the manifest (holds the secret key); not the --out folder")
-    e.add_argument("--seg-seconds", type=float, default=1.0)
+    e.add_argument("--seg-seconds", type=float, default=1.0, help="how often the hidden pattern changes")
+    e.add_argument("--tiles", type=int, default=2, choices=range(1, 17), metavar="N",
+                   help="parts of the picture across, and as many down, each carrying a bit of the code: 2 is the "
+                        "classic pattern; the app's fine pattern is --tiles 8 --seg-seconds 0.5")
     e.add_argument("--alpha", type=float, default=1.2)
     e.add_argument("--pre-filter", help="ffmpeg filter for the source first, e.g. delogo=x=1:y=238:w=262:h=40")
     e.add_argument("--header")
@@ -96,6 +101,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--encoder", choices=list(ENCODERS), default="x264")
     e.add_argument("--crf", type=int, default=17)
     e.add_argument("--parallel", type=int, default=8, help="encoders fed by one decode")
+    e.add_argument("--no-reference", action="store_true",
+                   help="save no small encrypted reference of the film beside the manifest (a trace then needs "
+                        "the original film)")
 
     d = sub.add_parser("detect", help="say whose copy a suspect file is")
     d.add_argument("manifest", type=Path)
@@ -127,11 +135,13 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
         if not names:
             ap.error("give --names or --names-file")
         show, every = a.card_show or (0.0, 0.0)
-        s = Settings(seg_seconds=a.seg_seconds, alpha=a.alpha, pre_filter=a.pre_filter, header=a.header,
+        s = Settings(seg_seconds=a.seg_seconds, tiles_x=a.tiles, tiles_y=a.tiles, alpha=a.alpha,
+                     pre_filter=a.pre_filter, header=a.header,
                      footer=a.footer, encoder=a.encoder, crf=a.crf, parallel=a.parallel,
                      card_x=round(a.card_position[0] / 100, 6), card_y=round(a.card_position[1] / 100, 6),
                      card_both=not a.card_one_side, card_size=a.card_size, card_opacity=a.card_opacity,
-                     card_show_s=show, card_every_s=every, card_fade_s=a.card_fade)
+                     card_show_s=show, card_every_s=every, card_fade_s=a.card_fade,
+                     save_reference=not a.no_reference)
         try:
             check_card(s)
         except ValueError as e:
@@ -149,6 +159,8 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
         for r in res.rows:
             print(f"{r['name'][:28]:28s} {r['z']:7.2f} {r['bit_agreement']:10.1%} "
                   f"{r['log10_false_alarm_bound']:12.1f}  {'MATCH' if r['accused'] else '-'}")
+    if res.used_reference:
+        print("\nRead against the job's saved reference, because the original film was not found.")
     print("\n" + VERDICT[res.verdict].format(who=", ".join(res.accused)))
     if res.verdict == "match":
         print(f"Chance this names anyone whose copy was not used: at most {res.epsilon:g}, for this one "

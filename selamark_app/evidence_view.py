@@ -26,7 +26,8 @@ from sela_mark.detect import Evidence, mark_given, mark_residual
 from sela_mark.video import grab_frame
 
 from . import theme
-from .evidence import (CodeData, Column, Moment, Standing, TimeMap, block_segments, blocks, clips, code_window,
+from .evidence import (CodeData, Column, Moment, Standing, TimeMap, block_segments, blocks, clips, code_dense,
+                       code_shares, code_window, parts_across,
                        detail_range, heat_rgba, running_total)
 from .model import timecode
 from .theme import C
@@ -89,6 +90,7 @@ class TraceSource:
     suspect_size: tuple[int, int]
     original_size: tuple[int, int]
     pre_filter: str | None
+    reference: bool = False         # `original` is the job's saved reference, opened: its original film was not found
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,15 @@ class Shown:
     given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
     who: str | None = None          # the id of that recipient
     src: TraceSource | None = None  # the trace these were made for
+
+
+REFERENCE_TIP = ("The job's saved reference, read because the original film was not found: a small copy of the film "
+                 "kept with its key, so it looks softer than the film itself.")
+
+
+def original_title(name: str, reference: bool) -> str:
+    """The title over the right-hand picture: the original film, or the saved reference read in its place."""
+    return "SAVED REFERENCE (LOW RESOLUTION)" if reference else f"ORIGINAL   {name}"
 
 
 def fit(size: tuple[int, int], avail: tuple[int, int]) -> tuple[int, int]:
@@ -212,14 +223,17 @@ class PairLoader(QObject):
         if m.original is not None:
             jobs["o"] = self._pool.submit(self._cached, ("o", src, m.original, o_size),
                                           lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
-                                                                       src.pre_filter)))
+                                                                       None if src.reference else src.pre_filter)))
         if reveal and m.suspect is not None and m.original is not None:
             jobs["r"] = self._pool.submit(self._cached, ("r", src, m.suspect, m.original),
-                                          lambda: mark_residual(src.manifest, src.suspect, src.original,
-                                                                m.suspect, m.original))
+                                          lambda: mark_residual(src.manifest, src.suspect,
+                                                                None if src.reference else src.original,
+                                                                m.suspect, m.original,
+                                                                src.original if src.reference else None))
         if reveal and who and m.original is not None:
             jobs["g"] = self._pool.submit(self._cached, ("g", src, m.original, who),
-                                          lambda: mark_given(src.manifest, src.original, m.original, who))
+                                          lambda: mark_given(src.manifest, None if src.reference else src.original,
+                                                             m.original, who, src.original if src.reference else None))
         got = {k: f.result() for k, f in jobs.items()}
         problems = [str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"]
         img = {k: (None if isinstance(v, Exception) else v) for k, v in got.items()}
@@ -448,9 +462,9 @@ class PairViewer(QFrame):
         self.left.aspect = src.suspect_size[0] / src.suspect_size[1]
         self.right.aspect = src.original_size[0] / src.original_size[1]
         self.left_title.setText(f"SUSPECT   {names[0]}")
-        self.right_title.setText(f"ORIGINAL   {names[1]}")
+        self.right_title.setText(original_title(names[1], src.reference))
         self.left_title.setToolTip(str(src.suspect))
-        self.right_title.setToolTip(str(src.original))
+        self.right_title.setToolTip(REFERENCE_TIP if src.reference else str(src.original))
         self.scrub.set_clip(ev.suspect_frames, src.fps)
         for k in ("prev", "next"):
             self.buttons[k].setEnabled(len(self.samples) > 1)
@@ -927,11 +941,19 @@ class Legend(QWidget):
 CODE_ROW = 7                # px for each tile's row of bits
 CODE_CELL = 9               # a segment's column is at least this wide: a long film shows the stretch around the moment in view
 CODE_GAP = 5
+SHARE_H = 36                # a fine code's lane: each step's bits as a stack, read as given at the bottom
+PARTS_W, PARTS_H = 96, 54   # a fine code's bits at the moment in view, laid out as the picture's parts
+PARTS_GAP = 28
+PARTS_HEAD = 14             # each such picture's caption
 
 
 class CodeLayout:
     """Where the code strip's lanes sit, and which segment each column stands for. It shows as
-    many segments as fit, with the one in view near the middle."""
+    many segments as fit, with the one in view near the middle.
+
+    A code of a few bits a step has three lanes of bits: given, read, the same. A fine one
+    (`dense`) has one lane, `share`, and under it the bits of the step in view as three small
+    pictures of the film's parts: `given`, `read` and `same` are those pictures then."""
 
     def __init__(self, d: CodeData, rect: QRectF, at: int):
         x0, w = rect.left() + HEAD_W, max(10.0, rect.width() - HEAD_W - 8)
@@ -939,20 +961,57 @@ class CodeLayout:
         self.cw = w / cols                  # the whole width, as the timeline under it has
         self.first, self.stop = code_window(d.segments, min(max(0, at), d.segments - 1), cols)
         self.x0, self.w = x0, self.cw * cols
-        lane = d.given.shape[1] * CODE_ROW
+        self.dense = code_dense(d)
+        self.across = parts_across(d.given.shape[1])
+        self.down = d.given.shape[1] // self.across
         y = rect.top()
         self.ruler = QRectF(x0, y, self.w, 16)
         y += 18
-        self.given = QRectF(x0, y, self.w, lane)
-        y += lane + CODE_GAP
-        self.read = self.same = None
-        if d.read is not None:
-            self.read = QRectF(x0, y, self.w, lane)
+        self.share = self.read = self.same = None
+        if self.dense:
+            if d.read is not None:
+                self.share = QRectF(x0, y, self.w, SHARE_H)
+                y += SHARE_H + CODE_GAP
+            y += PARTS_HEAD
+            self.given = QRectF(x0, y, PARTS_W, PARTS_H)
+            if d.read is not None:
+                self.read = self.given.translated(PARTS_W + PARTS_GAP, 0)
+                self.same = self.read.translated(PARTS_W + PARTS_GAP, 0)
+            y += PARTS_H + CODE_GAP
+        else:
+            lane = d.given.shape[1] * CODE_ROW
+            self.given = QRectF(x0, y, self.w, lane)
             y += lane + CODE_GAP
-            self.same = QRectF(x0, y, self.w, lane)
-            y += lane + CODE_GAP
+            if d.read is not None:
+                self.read = QRectF(x0, y, self.w, lane)
+                y += lane + CODE_GAP
+                self.same = QRectF(x0, y, self.w, lane)
+                y += lane + CODE_GAP
         self.bottom = y
         self.rect = rect
+
+    @property
+    def track(self) -> QRectF:
+        """The lane whose columns stand for the film's steps: where a click moves the viewer."""
+        return (self.share or self.ruler) if self.dense else self.given
+
+    def pictures(self) -> list[tuple[str, QRectF]]:
+        """A fine code's pictures of the step in view, by name."""
+        return [(k, r) for k, r in (("given", self.given), ("read", self.read), ("same", self.same)) if r is not None]
+
+    def part(self, picture: QRectF, tile: int) -> QRectF:
+        """Where one part of the picture sits in a fine code's picture: parts run across, then down."""
+        w, h = picture.width() / self.across, picture.height() / self.down
+        return QRectF(picture.left() + tile % self.across * w, picture.top() + tile // self.across * h, w, h)
+
+    def part_at(self, pos: QPointF) -> tuple[str, int] | None:
+        """Which picture of a fine code, and which of its parts, a point is in."""
+        for name, r in self.pictures() if self.dense else ():
+            if r.contains(pos):
+                col = min(self.across - 1, int((pos.x() - r.left()) / r.width() * self.across))
+                row = min(self.down - 1, int((pos.y() - r.top()) / r.height() * self.down))
+                return name, row * self.across + col
+        return None
 
     @staticmethod
     def height(d: CodeData) -> float:
@@ -989,6 +1048,10 @@ def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None
                 p.setPen(QColor(pal["faint"]))
                 p.drawText(QPointF(x + 3, L.ruler.bottom() - 5), short_clock(seg * d.seg_frames, d.fps, long))
     p.setFont(theme.ui_font(9, QFont.Weight.DemiBold))
+    if L.dense:
+        _paint_fine_code(p, rect, d, pal, L, at)
+        p.restore()
+        return
     for lane, text in ((L.given, "CODE GIVEN"), (L.read, "CODE READ"), (L.same, "THE SAME?")):
         if lane is None:
             continue
@@ -1023,6 +1086,72 @@ def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None
     p.restore()
 
 
+def _paint_fine_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeLayout, at: int | None) -> None:
+    """A fine code: each step's bits as one stack (read as given from the bottom, read as the other
+    above them, not readable on top, with a line at half), and the bits of the step in view as
+    pictures of the film's parts."""
+    tiles = d.given.shape[1]
+    hatch = QBrush(QColor(pal["hatch"]), Qt.BrushStyle.BDiagPattern)
+
+    def head(top: float, height: float, text: str) -> None:
+        p.fillRect(QRectF(rect.left(), top, HEAD_W - 6, height), QColor(pal["head"]))
+        p.setPen(QColor(pal["dim"]))
+        p.drawText(QRectF(rect.left() + 8, top, HEAD_W - 16, height),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+
+    if L.share is not None:
+        lane = L.share
+        head(lane.top(), lane.height(), "READ AS GIVEN")
+        p.fillRect(lane, QColor(pal["lane"]))
+        read, same = code_shares(d)
+        for seg in range(L.first, L.stop):
+            if not d.covered[seg]:
+                continue
+            x, w = L.x_of(seg), max(1.0, L.cw - 1)
+            good = lane.height() * same[seg] / tiles
+            bad = lane.height() * (read[seg] - same[seg]) / tiles
+            none = lane.height() - good - bad
+            if none > 0:
+                box = QRectF(x, lane.top(), w, none)
+                p.fillRect(box, QColor(pal["unread"]))
+                p.fillRect(box, hatch)
+            p.fillRect(QRectF(x, lane.top() + none, w, bad), QColor(pal["against"]))
+            p.fillRect(QRectF(x, lane.bottom() - good, w, good), QColor(pal["agree"]))
+        p.setPen(QPen(QColor(pal["grid"]), 1))          # half: what a copy that is not this one reads at
+        p.drawLine(QPointF(lane.left(), lane.center().y()), QPointF(lane.right(), lane.center().y()))
+    seg = min(max(0, at or 0), d.segments - 1)
+    top = L.given.top() - PARTS_HEAD
+    head(top, PARTS_HEAD + L.given.height(),
+         "AT " + short_clock(seg * d.seg_frames, d.fps, d.segments * d.seg_frames / d.fps >= 3600))
+    one, zero = pal["one"], pal["zero"]
+    for (name, box), text in zip(L.pictures(), ("CODE GIVEN", "CODE READ", "THE SAME?")):
+        p.setPen(QColor(pal["dim"]))
+        p.drawText(QRectF(box.left(), top, box.width() + PARTS_GAP, PARTS_HEAD - 2),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.fillRect(box, QColor(pal["lane"]))
+        for i in range(tiles):
+            g = d.given[seg, i]
+            cell = L.part(box, i).adjusted(0, 0, -1, -1)
+            if name == "given":
+                p.fillRect(cell, QColor(one if g > 0 else zero))
+                continue
+            if not d.covered[seg]:
+                continue
+            y = float(d.read[seg, i])
+            if y == 0:
+                p.fillRect(cell, QColor(pal["unread"]))
+                p.fillRect(cell, hatch)
+                continue
+            sure = 0.3 + 0.7 * min(1.0, abs(y))
+            p.fillRect(cell, mix(pal["lane"], (one if y > 0 else zero) if name == "read"
+                                 else pal["agree"] if (y > 0) == (g > 0) else pal["against"], sure))
+    if at is not None and L.first <= at < L.stop and L.share is not None:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QPen(QColor(pal["accent"]), 1.5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(QRectF(L.x_of(at) - 1, L.share.top() - 2, L.cw + 1, L.share.height() + 3))
+
+
 class CodeStrip(QWidget):
     """The hidden code around the moment in view: what the shown copy was given, what was read
     from the suspect, and whether they are the same, a column for each segment and a row for each
@@ -1054,7 +1183,7 @@ class CodeStrip(QWidget):
 
     def point_for(self, seg: int) -> QPoint:
         L = self.layout_()
-        return QPointF(L.x_of(seg) + L.cw / 2, L.given.center().y()).toPoint()
+        return QPointF(L.x_of(seg) + L.cw / 2, L.track.center().y()).toPoint()
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -1065,7 +1194,10 @@ class CodeStrip(QWidget):
     def mousePressEvent(self, e: QMouseEvent) -> None:
         if self.data is None or e.button() != Qt.MouseButton.LeftButton:
             return
-        seg = self.layout_().seg_at(e.position().x())
+        L = self.layout_()
+        if L.dense and e.position().y() > L.track.bottom() + 1:
+            return                          # the pictures under the lane show the moment in view: nowhere to go
+        seg = L.seg_at(e.position().x())
         if seg is not None:
             self.seeked.emit(seg * self.data.seg_frames + self.data.seg_frames // 2)
 
@@ -1074,9 +1206,29 @@ class CodeStrip(QWidget):
             return
         L = self.layout_()
         seg = L.seg_at(e.position().x())
+        if L.dense:
+            part = L.part_at(e.position())
+            if part is not None and self.at is not None:
+                QToolTip.showText(e.globalPosition().toPoint(), self.tip(self.at, part[1]), self)
+            elif seg is not None and L.share is not None and L.share.contains(e.position()):
+                QToolTip.showText(e.globalPosition().toPoint(), self.step_tip(seg), self)
+            return
         tile = int((e.position().y() - L.given.top()) % (L.given.height() + CODE_GAP) // CODE_ROW)
         if seg is not None and e.position().y() >= L.given.top() and 0 <= tile < self.data.given.shape[1]:
             QToolTip.showText(e.globalPosition().toPoint(), self.tip(seg, tile), self)
+
+    def step_tip(self, seg: int) -> str:
+        """What one step of a fine code's lane says."""
+        d = self.data
+        when = short_clock(seg * d.seg_frames, d.fps, d.segments * d.seg_frames / d.fps >= 3600)
+        if not d.covered[seg]:
+            return f"{when}: this moment is not in the suspect file"
+        tiles = d.given.shape[1]
+        read, same = (int(x[seg]) for x in code_shares(d))
+        if not read:
+            return f"{when}: nothing could be read here"
+        count = f"all {tiles} bits read" if read == tiles else f"{read} of {tiles} bits read"
+        return f"{when}: {count}, {same} of them as the copy made for {d.who} was given ({same / read:.0%})"
 
     def tip(self, seg: int, tile: int) -> str:
         """What one bit of the strip says."""

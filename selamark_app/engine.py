@@ -16,8 +16,9 @@ from sela_mark.detect import Result
 from sela_mark.detect import recipient_code as engine_recipient_code
 from sela_mark.embed import Manifest, Settings, output_names
 from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, EngineError, FilterUnavailable, JobLocked,
-                              KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, SourceChanged,
-                              TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable, WouldOverwrite, WrongDuration)
+                              KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, ReferenceDamaged,
+                              ReferenceFailed, ReferenceNotMade, SourceChanged, SuspectChanged, TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable,
+                              WouldOverwrite, WrongDuration)
 from sela_mark.video import probe, source_chain
 
 from .model import (KEYS_INSIDE_COPIES, ClipFacts, LibraryEntry, MarkJob, Problem, ProblemKind, ScoreRow,
@@ -34,9 +35,11 @@ def clip_facts(path: Path) -> ClipFacts:
 
 
 def settings_for(job: MarkJob) -> Settings:
-    return Settings(seg_seconds=job.seg_seconds, alpha=job.alpha, pre_filter=job.pre_filter or None,
+    return Settings(seg_seconds=job.seg_seconds, tiles_x=job.tiles, tiles_y=job.tiles, alpha=job.alpha,
+                    pre_filter=job.pre_filter or None,
                     header=job.header or None, footer=job.footer or None, encoder=job.encoder,
-                    crf=job.crf, parallel=job.parallel, **job.card.settings())
+                    crf=job.crf, parallel=job.parallel, save_reference=job.save_reference, audio=job.audio,
+                    **job.card.settings())
 
 
 def expected_outputs(job: MarkJob) -> list[Path]:
@@ -51,6 +54,17 @@ def entry_from_manifest(manifest: Path, copies_dir: Path | None) -> LibraryEntry
     created = datetime.fromtimestamp(manifest.stat().st_mtime).astimezone().isoformat(timespec="seconds")
     return LibraryEntry(manifest.resolve(), m.job, created, Path(m.source), tuple(r.name for r in m.recipients),
                         copies_dir.resolve() if copies_dir else None)
+
+
+def sound_words(manifest: Path) -> str:
+    """Whether a job's sound was marked, for the Jobs page."""
+    try:
+        a = Manifest.load(manifest).sound
+    except (EngineError, OSError, ValueError):
+        return "unknown"
+    if a is None:
+        return "Not marked: copied as it was"
+    return f"Marked too: a second hidden mark in the first sound track (AAC {a.get('bitrate') or 're-encoded'})"
 
 
 def manifest_original(manifest: Path) -> Path:
@@ -83,7 +97,9 @@ def trace_outcome(res: Result, record: dict, checks: int, earlier: tuple = (),
                  for r in res.rows)
     return TraceOutcome(Verdict(res.verdict), tuple(res.accused), rows, float(res.presence), int(res.usable_bits),
                         int(res.total_bits), int(res.mapped_frames), float(res.speed), float(res.epsilon),
-                        int(res.tests), record, checks, res.evidence, tuple(earlier), earlier_unread)
+                        int(res.tests), record, checks, res.evidence, tuple(earlier), earlier_unread,
+                        bool(getattr(res, "used_reference", False)),
+                        str(res.sound), int(res.sound_bits), int(res.sound_bits_total), float(res.sound_presence))
 
 
 def epsilon_words(eps: float) -> str:
@@ -153,6 +169,9 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case EncoderFailed():
             return Problem(ProblemKind.GENERAL, "The video encoder stopped. Try the x264 encoder in Output, then "
                            "render again.", detail)
+        case SuspectChanged(path=path):
+            return Problem(ProblemKind.INPUT, f"{Path(path).name} was changed or replaced while it was traced, so "
+                           "no answer was recorded for it. Trace it again once it is whole.", detail, Path(path))
         case SourceChanged(path=path):
             return Problem(ProblemKind.INPUT, f"The source {path.name} changed while its copies were being made, so "
                            "none were kept. Leave the source as it is while rendering, then render again.", detail,
@@ -168,6 +187,16 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case UnreadableVideo(path=path):
             return Problem(ProblemKind.INPUT, f"SELAMARK could not read {path.name} to its end: the file may be "
                            "damaged or cut short. Try another copy of the file.", detail, path)
+        case ReferenceDamaged(why=why, path=path):
+            return Problem(ProblemKind.INPUT, f"This job's saved reference can't be used: {why}. It was not read. Relink "
+                           "the original film to trace against this job, then use Make Reference Again on the Jobs page.",
+                           detail, path)
+        case ReferenceNotMade(why=why):
+            return Problem(ProblemKind.GENERAL, f"The reference was not made: {why}. The job's key and any reference "
+                           "it had are as they were.", detail)
+        case ReferenceFailed(said=said):
+            return Problem(ProblemKind.GENERAL, "The small reference of the film could not be made: ffmpeg stopped "
+                           f"({said[:120]}).", detail)
         case DamagedKeyFile(what=what, path=path):
             return Problem(ProblemKind.INPUT, f"This job's key file is damaged: {what} Put back the copy from your "
                            "backup of the keys folder, then trace again.", detail, path)
@@ -188,13 +217,24 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
     return Problem(ProblemKind.GENERAL, f"Something went wrong: {first[:160]}", detail)
 
 
-def check_original(manifest: Path, original: Path | None) -> Problem | None:
-    """Before a trace: is the original where we will look for it?"""
+def check_original(manifest: Path, original: Path | None, reference_trouble: str = "") -> Problem | None:
+    """Before a trace: is the original where we will look for it? `reference_trouble`: why the job's
+    saved reference could not stand in for it, said too."""
     path = original or manifest_original(manifest)
     if not path.exists():
-        return Problem(ProblemKind.MISSING_ORIGINAL,
-                       f"The original video is not at {path}. Relink it to trace against this job.", "", path)
+        return Problem(ProblemKind.MISSING_ORIGINAL, f"The original video is not at {path}"
+                       + (f", and {reference_trouble}" if reference_trouble else "")
+                       + ". Relink it to trace against this job.", "", path)
     return None
+
+
+def reference_words(e: BaseException) -> str:
+    """Why a job's saved reference could not stand in for its original, as part of a sentence."""
+    if isinstance(e, ReferenceDamaged):
+        return f"its saved reference can't be used ({e.why}), so it was not read"
+    if isinstance(e, FileNotFoundError):
+        return "its saved reference is not beside its key file"
+    return f"its saved reference could not be opened ({type(e).__name__}: {str(e)[:100]})"
 
 
 def reveal_target(path: Path) -> Path:

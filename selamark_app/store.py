@@ -131,6 +131,41 @@ class Store:
         self.settings.setValue("updates/last_check", when.astimezone(timezone.utc).isoformat())
         self.settings.sync()
 
+    def watch_folder(self) -> Path | None:
+        """The folder the Trace page watches (None: none)."""
+        v = self.settings.value("watch/folder")
+        return Path(str(v)) if v else None
+
+    def save_watch_folder(self, folder: Path | None) -> None:
+        if folder is None:
+            self.settings.remove("watch/folder")
+        else:
+            self.settings.setValue("watch/folder", str(folder))
+        self.settings.sync()
+
+    @property
+    def watched_path(self) -> Path:
+        return self.data_dir / "watched.json"
+
+    def watched(self, folder: Path) -> dict[str, tuple[int, int, bool]]:
+        """The watched folder's files SELAMARK knows: path -> (size, modified time in ns, traced).
+        A file not traced was there when watching began. Kept for one folder: another's is empty."""
+        try:
+            raw = json.loads(self.watched_path.read_text(encoding="utf-8"))
+            if raw.get("folder") != str(folder):
+                return {}
+            return {p: (int(s), int(m), bool(t)) for p, (s, m, t) in raw["files"].items()}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return {}
+
+    def save_watched(self, folder: Path, files: dict[str, tuple[int, int, bool]], keep: int = 20_000) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        kept = dict(list(files.items())[-keep:])           # the newest, should the folder ever hold so many
+        tmp = self.watched_path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(dict(folder=str(folder), files={p: list(v) for p, v in kept.items()}),
+                                  ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.watched_path)
+
     def layout(self, key: str) -> QByteArray | None:
         v = self.settings.value(f"layout/{key}")
         return v if isinstance(v, QByteArray) else None

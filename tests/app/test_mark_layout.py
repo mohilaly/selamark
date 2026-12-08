@@ -57,10 +57,13 @@ def test_everything_in_the_right_panel_is_in_sight_with_nothing_to_scroll(window
     assert m.inspector_body.sizeHint().height() <= room, "with every row it can have"
     for i, (_, name, _) in enumerate(MARK_STRENGTHS):       # and whichever hidden mark is chosen: each has its own note
         m.strength.buttons[i].click()
-        for seg in model.MARK_SEGMENTS:
-            m.seg.setValue(seg)
+        for seg, tiles, pattern in model.MARK_PATTERNS:
+            m.pattern.setValue((seg, tiles))
             QTest.qWait(20)
-            assert m.inspector_body.sizeHint().height() <= room, f"{name}, a pattern every {seg:g} s"
+            # a wrapped note's own size hint guesses its width (half of 80 letters), and for a long note
+            # says a line more than it takes here; the scroll area goes by the height at its real width
+            need = m.inspector_body.heightForWidth(m.inspector_scroll.viewport().width())
+            assert need <= room and m.inspector_scroll.verticalScrollBar().maximum() == 0, f"{name}, {pattern}: {need}"
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "and none of them cut off"
     assert not m.inspector_scroll.verticalScrollBar().isVisible()
 
@@ -127,50 +130,103 @@ def test_the_hidden_mark_is_a_named_choice_that_says_what_was_tested(window, fak
     assert m.current_job().alpha == 0.8 and m.mark_tag.text() == "TESTED" and "least" in m.mark_note.text()
     m.strength.buttons[1].click()
     assert m.current_job().alpha == 1.2 and m.mark_tag.text() == "TESTED"
-    m.seg.setValue(0.5)
-    assert m.mark_tag.text() == "TESTED" and "0.5 s" in m.mark_note.text() and m.current_job().seg_seconds == 0.5
+    assert m.adv_note.text() == "" and (m.current_job().seg_seconds, m.current_job().tiles) == model.MARK_TESTED[1:]
+    m.pattern.setValue((1.0, 2))
+    assert m.mark_tag.text() == "FAILED A TEST" and "Classic" in m.mark_note.text() and "4 parts" in m.mark_note.text()
+    assert "5 s and 2 s" in m.mark_note.text() and "5 s and 2 s" in m.mark_tag.toolTip(), "what it cannot do is said"
+    assert (m.current_job().seg_seconds, m.current_job().tiles) == (1.0, 2)
+    assert "one real one traced" in m.mark_note.text(), "the one real recording was of a Standard, Classic copy"
     assert "pattern" in m.adv_note.text(), "what Advanced holds that is not as it comes"
+    m.pattern.setValue(model.MARK_TESTED[1:])
+    assert "one real one" not in m.mark_note.text() and "simulated only" in m.mark_note.text()
 
 
-def test_the_page_offers_only_what_the_bench_tested(window, fake_source, qtbot):
+def test_the_page_says_of_each_choice_what_the_bench_showed(window, fake_source, qtbot):
     """Lighter and Stronger said NOT TESTED, and Advanced took any strength from 0.6 to 2.4 and any
-    segment from 0.5 to 4 s: the page offered what nobody had tried. Every choice it has now was put
-    through the attack bench and passed every case; a job from elsewhere with another number is
-    shown as it is, with what is known of it."""
+    segment from 0.5 to 4 s: the page offered what nobody had tried. Every strength it has now
+    passed every case of the bench with the pattern a job starts with. The classic pattern is
+    offered beside it as the one older jobs have, and says which cases it does not pass; a job
+    from elsewhere with another number is shown as it is, with what is known of it."""
     w, m = shown(window)
     assert m.load_source(fake_source())
     m.add_names(["Name One"])
     assert not hasattr(m, "alpha"), "no strength of one's own: the three choices are the strengths"
-    assert [m.seg.itemData(i) for i in range(m.seg.count())] == list(model.MARK_SEGMENTS)
+    assert m.pattern.values() == [(seg, n) for seg, n, _ in model.MARK_PATTERNS]
+    assert [m.pattern.itemText(i).split(":")[0] for i in range(m.pattern.count())] == ["Fine", "Classic"]
+    fine, classic = (p[:2] for p in model.MARK_PATTERNS)
     for i, (alpha, _, _) in enumerate(MARK_STRENGTHS):
         m.strength.buttons[i].click()
-        for seg in model.MARK_SEGMENTS:
-            m.seg.setValue(seg)
-            job = m.current_job()
-            assert (job.alpha, job.seg_seconds) == (alpha, seg) and model.mark_tested(alpha, seg)
-            assert m.mark_tag.text() == "TESTED" and m.mark_tag.property("state") == "", (alpha, seg)
-            assert "Not tested" not in m.mark_note.text() and "mark not found" in m.mark_note.text()
-    offered = {(a, seg) for a, _, _ in MARK_STRENGTHS for seg in model.MARK_SEGMENTS}
-    assert offered <= set(model.MARK_BENCH) and all(model.MARK_BENCH[k] == "" for k in offered), "all passed"
-    odd = replace(m.current_job(), alpha=1.5, seg_seconds=3.0)       # a queued job from an older version
+        m.pattern.setValue(fine)
+        job = m.current_job()
+        assert (job.alpha, job.seg_seconds, job.tiles) == (alpha, *fine) and model.mark_tested(alpha, *fine)
+        assert m.mark_tag.text() == "TESTED" and m.mark_tag.property("state") == "", alpha
+        assert "Not tested" not in m.mark_note.text() and "mark not found" in m.mark_note.text()
+        m.pattern.setValue(classic)
+        job = m.current_job()
+        assert (job.alpha, job.seg_seconds, job.tiles) == (alpha, *classic)
+        assert model.mark_bench(alpha, *classic) == model.CLASSIC_SHORT and not model.mark_tested(alpha, *classic)
+        assert m.mark_tag.text() == "FAILED A TEST" and m.mark_tag.property("state") == "off", alpha
+        assert "5 s and 2 s" in m.mark_note.text() and "Not tested" not in m.mark_note.text()
+    assert all(model.MARK_BENCH[(a, *fine)] == "" for a, _, _ in MARK_STRENGTHS), "what a job starts with passed all"
+    odd = replace(m.current_job(), alpha=1.5, seg_seconds=3.0, tiles=2)      # a queued job from an older version
     assert m.show_job(odd)
-    assert m.strength.currentIndex() == -1 and m.seg.currentText() == "Every 3 s (not offered)"
+    assert m.strength.currentIndex() == -1 and m.pattern.currentText() == "4 parts, every 3 s (not offered)"
     assert m.mark_tag.text() == "NOT TESTED" and "1.5" in m.mark_note.text() and "Not tested" in m.mark_note.text()
     assert (m.current_job().alpha, m.current_job().seg_seconds) == (1.5, 3.0), "it is made as it was queued"
     long = replace(m.current_job(), alpha=1.8, seg_seconds=4.0)      # benched, and one case did not pass: said
     assert m.show_job(long)
     assert m.mark_tag.text() == "FAILED A TEST" and m.mark_tag.property("state") == "off"
     assert "20 s clip was too short" in m.mark_note.text() and "20 s clip" in m.mark_tag.toolTip()
-    assert not model.mark_tested(1.8, 4.0) and model.mark_tested(1.8, 2.0), "tested means every case passed"
+    assert not model.mark_tested(1.8, 4.0), "tested means every case passed"
+    assert model.mark_bench(1.8, 2.0) is None, "0.13's 19 cases are not this version's 23: not called tested"
     m.strength.buttons[1].click()
-    m.seg.setValue(1.0)
-    assert m.seg.count() == len(model.MARK_SEGMENTS) and m.mark_tag.text() == "TESTED", "and the odd number is gone"
+    m.pattern.setValue(fine)
+    assert m.pattern.count() == len(model.MARK_PATTERNS) and m.mark_tag.text() == "TESTED", "and the odd one is gone"
+    half = replace(m.current_job(), alpha=1.2, seg_seconds=0.5, tiles=2)     # what 0.13.0 offered as "Every 0.5 s"
+    assert m.show_job(half) and "not offered" in m.pattern.currentText()
+    assert (m.current_job().seg_seconds, m.current_job().tiles) == (0.5, 2)
+    assert m.mark_tag.text() == "FAILED A TEST" and "2 s clip named nobody" in m.mark_note.text(), "benched: said"
+    assert all(model.mark_bench(a, 0.5, 2) == model.HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS)
+
+
+def test_a_new_job_has_the_fine_pattern_and_an_older_one_keeps_its_own(window, fake_source, qtbot):
+    """Four parts of the picture carried a bit each, once a second, so a clip of a few seconds held
+    too little of a copy's code to name anyone. A job starts with the fine pattern; one made or
+    queued before keeps the pattern it has, and says which it is."""
+    from selamark_app import engine
+    from selamark_app.model import job_from_raw, job_to_raw
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    seg, fine = model.MARK_TESTED[1:]
+    assert (seg, fine) == (0.5, 8) == model.MARK_PATTERNS[0][:2]
+    job = m.current_job()
+    assert (job.seg_seconds, job.tiles) == (seg, fine) and m.mark_tag.text() == "TESTED" and m.adv_note.text() == ""
+    made = engine.settings_for(job)
+    assert (made.seg_seconds, made.tiles_x, made.tiles_y) == (seg, fine, fine), "the engine is given what the page shows"
+    assert m.pattern.currentText() == "Fine: 64 parts, every 0.5 s"
+    m.pattern.setValue((1.0, 2))
+    job = m.current_job()
+    assert job.tiles == 2 and engine.settings_for(job).tiles_x == 2 and "Classic" in m.adv_note.text()
+    assert m.mark_tag.text() == "FAILED A TEST"
+    raw = job_to_raw(replace(job, tiles=fine))
+    assert job_from_raw(raw).tiles == fine, "kept in the queue"
+    del raw["tiles"]                                    # as 0.13.0 wrote a queued job
+    old = job_from_raw(raw, m.store.data_dir / "cache")
+    assert old is not None and old.tiles == 2, "a job queued before the fine pattern is made as it was queued"
+    assert m.show_job(replace(job, seg_seconds=seg, tiles=fine)) and m.pattern.value() == (seg, fine)
+    assert m.show_job(old) and m.pattern.value() == (1.0, 2) and m.current_job().tiles == 2
+    for bad in (0, 17, 2.5, "8", True):
+        assert job_from_raw({**raw, "tiles": bad}) is None, bad
+    odd = replace(job, tiles=4)                         # the command line can make any: shown as it is
+    assert m.show_job(odd) and m.pattern.currentText() == "16 parts, every 1 s (not offered)"
+    assert m.mark_tag.text() == "NOT TESTED" and m.current_job().tiles == 4
 
 
 def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fake_source, qtbot):
     w, m = shown(window)
     assert m.load_source(fake_source())
-    hidden = (m.keys, m.encoder, m.seg, m.pre_filter)
+    hidden = (m.keys, m.encoder, m.pattern, m.pre_filter)
     assert not any(x.isVisible() for x in hidden)
     assert m.card_x.isHidden() and m.card_y.isHidden()
     m.more_btn.click()
@@ -187,8 +243,8 @@ def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fa
     assert m.current_job().encoder == "nvenc" and m.current_job().keys_dir == m.keys.path()
     m.adv_btn.click()
     sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
-    assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.seg, m.pre_filter))
-    assert "same tests as Standard" in sheet.text.text()
+    assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.pattern, m.pre_filter))
+    assert "fine pattern passed every test" in sheet.text.text()
     sheet.buttons["Done"].click()
     assert m.fine_btn.text() == "Exact position"
     m.fine_btn.click()
@@ -454,9 +510,9 @@ def test_what_is_wrong_with_a_field_in_a_sheet_is_said_in_the_sheet(window, fake
     m.pre_filter.setText("nosuchfilter=1")
     m.pre_filter.editingFinished.emit()
     assert sheet.isAncestorOf(m.filter_msg) and m.filter_msg.isVisible() and "nosuchfilter" in m.filter_msg.text.text()
-    m.seg.setValue(0.5)
+    m.pattern.setValue((1.0, 2))
     sheet.buttons["Done"].click()
-    assert m.seg.value() == 0.5 and "Advanced" in m.pre_filter_msg.text.text()
+    assert m.pattern.value() == (1.0, 2) and "Advanced" in m.pre_filter_msg.text.text()
 
 
 def test_more_settings_says_only_what_is_not_as_it_comes(window, fake_source):

@@ -81,9 +81,10 @@ def test_a_match_shows_both_frames_the_mark_the_timeline_and_the_bar(qtbot, wind
     read, same = code_counts(code.data)
     assert read == t.outcome.trace.usable_bits and same / read == pytest.approx(rows[0].bit_agreement)
     assert f"{same:,} of the {read:,} bits" in t.code_words.text() and "does not name" not in t.code_words.text()
-    assert code.at == v.moment.original // 24, "the strip marks the second in view"
+    part = code.data.seg_frames         # the strip counts in the pattern's own steps: half seconds for Fine
+    assert part == 12 and code.at == v.moment.original // part, "the strip marks the part of the film in view"
     qtbot.mouseClick(code, Qt.MouseButton.LeftButton, pos=code.point_for(3))
-    assert v.moment.original // 24 == 3 and code.at == 3 and tl.playhead == v.moment.original
+    assert v.moment.original // part == 3 and code.at == 3 and tl.playhead == v.moment.original
     named = t.export_pdf(tmp_path / "named.pdf").read_bytes().count(b"/Subtype /Image")
     assert named >= 7, "both frames, both marks, the code, the timeline and the chart"
 

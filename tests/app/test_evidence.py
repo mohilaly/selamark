@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sela_mark.detect import Evidence
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 
 from selamark_app.evidence import (FULL_SCALE, Moment, TimeMap, block_segments, blocks, clips, code_counts, code_data,
                                    code_window, code_words, columns, coverage_words, detail_range, heat_rgba,
@@ -280,3 +280,98 @@ def test_a_long_films_code_is_shown_around_the_moment_in_view():
     short = CodeLayout(code_data(evidence([(0, 0)], n_frames=96, covered=[24] * 4), GIVEN, "x"),
                        QRectF(0, 0, 1000, 200), 0)
     assert short.x_of(4) == pytest.approx(1000 - 8), "a short film's code takes the whole width, as its timeline does"
+
+
+# ---- a fine pattern's code: too many bits a step to draw a row each ----
+
+def fine_code(n=40, tiles=64):
+    rng = np.random.default_rng(1)
+    given = np.where(rng.random((n, tiles)) < 0.5, 1, -1).astype(np.int8)
+    soft = given * 0.8
+    soft[3] = -soft[3]              # a step read wholly the other way
+    soft[5, :32] = 0                # half of a step not readable
+    soft[6] = 0                     # a step with nothing readable
+    ev = evidence([(0, 0)], n_frames=n * 24, covered=[24] * 30 + [0] * (n - 30))
+    ev.soft = soft.tolist()
+    return ev, given
+
+
+def test_a_fine_code_is_counted_for_each_step():
+    from selamark_app.evidence import code_dense, code_shares, parts_across
+    ev, given = fine_code()
+    d = code_data(ev, given, "Name One")
+    assert code_dense(d) and not code_dense(code_data(evidence([(0, 0)], n_frames=96, covered=[24] * 4), GIVEN, "x"))
+    read, same = code_shares(d)
+    assert read[:8].tolist() == [64, 64, 64, 64, 64, 32, 0, 64] and same[:8].tolist() == [64, 64, 64, 0, 64, 32, 0, 64]
+    assert (int(read.sum()), int(same.sum())) == code_counts(d)
+    assert (parts_across(64), parts_across(16), parts_across(4), parts_across(12)) == (8, 4, 2, 12),         "as many across as down; a layout that is not square is drawn in one row"
+    assert "64 bits every 1 s" in code_words(code_data(evidence([(0, 0)], n_frames=960, covered=[24] * 40, exact=True),
+                                                       given, "Name One"), [])
+
+
+def test_a_fine_code_is_drawn_as_each_steps_share_and_the_parts_of_the_picture_in_view(qapp):
+    """Sixty-four rows of bits, three times over, would be 1,350 px of strip. A fine code shows for
+    each step how many of its bits were read as given, as the other, or not at all, and the bits
+    themselves for the moment in view, laid out as the parts of the picture they sit in."""
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from selamark_app.evidence_view import paint_code
+    ev, given = fine_code()
+    d = code_data(ev, given, "Name One")
+    L = CodeLayout(d, QRectF(0, 0, 1000, 400), 3)
+    assert L.dense and L.bottom <= 150 and CodeLayout.height(d) == L.bottom
+    assert L.share is not None and L.read is not None and L.same is not None
+    assert L.given.left() == L.x0 and L.read.left() > L.given.right() and L.same.left() > L.read.right()
+    first, beside, below, last = (L.part(L.given, t) for t in (0, 1, 8, 63))
+    assert first.topLeft() == L.given.topLeft() and beside.left() > first.left() and beside.top() == first.top()
+    assert below.top() > first.top() and below.left() == first.left(), "eight across, then the next row down"
+    assert last.right() <= L.given.right() + 1e-6 and last.bottom() <= L.given.bottom() + 1e-6
+    assert L.part_at(first.center()) == ("given", 0) and L.part_at(L.part(L.same, 63).center()) == ("same", 63)
+    assert L.part_at(L.share.center()) is None
+
+    img = QImage(1000, int(L.bottom) + 4, QImage.Format.Format_ARGB32)
+    img.fill(QColor(SCREEN["base"]))
+    p = QPainter(img)
+    paint_code(p, QRectF(0, 0, 1000, L.bottom + 4), d, SCREEN, 3)
+    p.end()
+
+    def column(seg):                # the colours down the middle of a step's column, top and bottom
+        x = int(L.x_of(seg) + L.cw / 2)
+        return img.pixelColor(x, int(L.share.top()) + 2).name(), img.pixelColor(x, int(L.share.bottom()) - 4).name()
+    agree, against, lane = (QColor(SCREEN[k]).name() for k in ("agree", "against", "lane"))
+    assert column(0) == (agree, agree), "every bit read as given"
+    assert column(3) == (against, against), "every bit read as the other"
+    assert column(5)[1] == agree and column(5)[0] not in (agree, against, lane), "half not readable, drawn above"
+    assert column(35) == (lane, lane), "not in the suspect: nothing drawn"
+    for t in (0, 9, 63):            # the moment in view is step 3: given as it is, read the other way, none the same
+        one, zero = QColor(SCREEN["one"]).name(), QColor(SCREEN["zero"]).name()
+        c = L.part(L.given, t).center().toPoint()
+        assert img.pixelColor(c).name() == (one if given[3, t] > 0 else zero)
+        c = L.part(L.same, t).center().toPoint()
+        assert img.pixelColor(c).name() not in (agree, lane), "shaded by how clearly it was read, and not as agreeing"
+    exact = code_data(evidence([(0, 0)], n_frames=960, covered=[24] * 40, exact=True), given, "Name One")
+    E = CodeLayout(exact, QRectF(0, 0, 1000, 400), 0)
+    assert E.dense and E.share is None and E.read is None and E.same is None and E.bottom < L.bottom
+
+
+def test_a_fine_codes_strip_is_clicked_and_asked_like_any_other(qapp, qtbot):
+    from selamark_app.evidence_view import CodeStrip
+    ev, given = fine_code()
+    strip = CodeStrip()
+    qtbot.addWidget(strip)
+    strip.resize(1000, 10)
+    strip.set_data(code_data(ev, given, "Name One"))
+    strip.set_playhead(3 * 24 + 5)
+    assert strip.height() == int(CodeLayout.height(strip.data)) + 2 and strip.at == 3
+    with qtbot.waitSignal(strip.seeked) as got:
+        qtbot.mouseClick(strip, Qt.MouseButton.LeftButton, pos=strip.point_for(7))
+    assert got.args == [7 * 24 + 12]
+    L = strip.layout_()
+    seen = []
+    strip.seeked.connect(seen.append)
+    qtbot.mouseClick(strip, Qt.MouseButton.LeftButton, pos=L.part(L.read, 20).center().toPoint())
+    assert not seen, "a click on the picture's parts moves nothing: they show the moment in view"
+    assert strip.step_tip(0) == "00:00: all 64 bits read, 64 of them as the copy made for Name One was given (100%)"
+    assert "32 of 64 bits read" in strip.step_tip(5) and "32 of them as" in strip.step_tip(5)
+    assert "nothing could be read" in strip.step_tip(6) and "not in the suspect file" in strip.step_tip(35)
+    assert "part 21 of the picture" in strip.tip(3, 20) and "not the same" in strip.tip(3, 20)

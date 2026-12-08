@@ -117,6 +117,15 @@ class SourceChanged(EngineError, RuntimeError):
         super().__init__(f"{path} changed while its copies were made; nothing was published")
 
 
+class SuspectChanged(EngineError, RuntimeError):
+    """The file being traced was replaced or written to while it was read: an answer would be recorded
+    against the SHA-256 of a file that is no longer the one read, so none is given."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        super().__init__(f"{path} changed while it was traced; no answer was recorded")
+
+
 class UnreadableVideo(EngineError, RuntimeError):
     """ffmpeg stopped while decoding `path` (a damaged or cut-short file, or a chain it cannot run)."""
 
@@ -132,3 +141,31 @@ class DamagedKeyFile(EngineError, ValueError):
     def __init__(self, what: str, path: Path | None = None):
         self.what, self.path = what, Path(path) if path is not None else None
         super().__init__(f"The key file is damaged: {what}")
+
+
+class ReferenceDamaged(EngineError, ValueError):
+    """A job's saved reference does not open as that job's: changed, cut short or reordered since it was
+    saved, not a reference at all, or another job's (its key does not open it). It is never read: a
+    trace treats the job as having no reference."""
+
+    def __init__(self, why: str, path: Path | None = None):
+        self.why, self.path = why, Path(path) if path is not None else None
+        super().__init__(f"the job's saved reference can't be used: {why}")
+
+
+class ReferenceNotMade(EngineError, RuntimeError):
+    """A job's reference was not made, and nothing of it was left: the film changed while it was
+    read (the reference would not be of the film the copies came from), or another window is making
+    this job's reference now. `why` says which, as the end of a sentence."""
+
+    def __init__(self, why: str):
+        self.why = why
+        super().__init__(f"the reference was not made: {why}")
+
+
+class ReferenceFailed(EngineError, RuntimeError):
+    """ffmpeg could not make a job's saved reference; its own words say why."""
+
+    def __init__(self, said: str):
+        self.said = said
+        super().__init__(f"the small reference of the film could not be made: {said}")

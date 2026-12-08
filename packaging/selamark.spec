@@ -30,7 +30,8 @@ datas = [
     (str(ROOT / "packaging" / "licenses"), "licenses"),   # GPL v3 (ffmpeg) and LGPL v3 (Qt), full texts
 ]
 # Each bundled library's licence files travel with it (its metadata folder holds them).
-LIBRARIES = ("numpy", "scipy", "opencv-python", "pillow", "pyside6-essentials", "shiboken6")
+LIBRARIES = ("numpy", "scipy", "opencv-python", "pillow", "pyside6-essentials", "shiboken6", "cryptography", "cffi",
+             "pycparser")
 datas += [d for dist in LIBRARIES for d in copy_metadata(dist)]
 binaries = [(str(FF / f"ffmpeg{EXT}"), "."), (str(FF / f"ffprobe{EXT}"), ".")]
 hidden = collect_submodules("selamark_app") + collect_submodules("sela_mark")

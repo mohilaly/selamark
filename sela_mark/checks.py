@@ -47,7 +47,8 @@ def record_check(manifest: Path, suspect: Path, res: Result, original: Path | No
     rec = dict(date=datetime.now().astimezone().isoformat(timespec="seconds"), suspect=str(suspect),
                suspect_sha256=suspect_sha256 or sha256(suspect), manifest_sha256=sha256(manifest), epsilon=res.epsilon,
                tests=res.tests, verdict=res.verdict, accused=res.accused, tool=__version__,
-               original=str(original) if original else "as in manifest", force=force,
+               original="saved reference" if getattr(res, "used_reference", False) else
+               str(original) if original else "as in manifest", force=force,
                frames_per_segment=frames_per_segment)
     with open(checks_log(manifest), "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")

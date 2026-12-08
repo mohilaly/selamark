@@ -30,7 +30,9 @@ def test_a_job_starts_with_the_card_every_copy_had_before(window, fake_source, q
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "no control is cut off at the panel's edge"
     m.add_names(["Name One"])
     s = engine.settings_for(m.current_job())
-    assert s == replace(Settings(), crf=s.crf, parallel=s.parallel, encoder=s.encoder), "nothing but the output differs"
+    assert s == replace(Settings(), crf=s.crf, parallel=s.parallel, encoder=s.encoder, seg_seconds=s.seg_seconds,
+                        tiles_x=s.tiles_x, tiles_y=s.tiles_y), "nothing but the output and the hidden pattern differs"
+    assert (s.seg_seconds, s.tiles_x, s.tiles_y) == (0.5, 8, 8), "the fine pattern: the app's own, since 0.14"
 
 
 def test_the_card_can_be_looked_at_before_anyone_is_added(window, fake_source, qtbot):

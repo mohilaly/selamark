@@ -15,10 +15,13 @@ NAMED = [errors.KeysInsideCopies(), errors.JobLocked("j", Path("k/j.lock")), err
          errors.TextDoesNotFit("Name One", (640, 360)), errors.OriginalDiffers(),
          errors.NotAVideo(Path("x.mp4"), "no video stream"), errors.TooShort(Path("s.mp4")), errors.WrongDuration(),
          errors.OtherScheme("selamark-v1", "selamark-v2"), errors.BadJobName(), errors.EncoderFailed(["exit 1"]),
-         errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")),
+         errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")), errors.SuspectChanged(Path("leak.mp4")),
          errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"]),
          errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
-         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json"))]
+         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
+         errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
+         errors.ReferenceFailed("Could not write header"),
+         errors.ReferenceNotMade("the film was changed or replaced while it was read")]
 
 
 def msg(m) -> str:
@@ -137,6 +140,7 @@ def test_trace_needs_a_file_and_asks_for_a_moved_original_only_when_it_needs_it(
     assert "Choose the suspect file first" in msg(t.result_msg)
     assert m.load_source(original)
     m.add_names(["Name One", "Name Two"])
+    m.save_reference.setChecked(False)      # a job without a saved reference: the original is all it has
     assert m.render()
     wait_idle(qtbot, m)
     manifest, copy = m.outcome.manifest, m.outcome.copies[0]

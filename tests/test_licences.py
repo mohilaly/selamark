@@ -48,7 +48,7 @@ def bundle(tmp_path: Path, truncate: str | None = None) -> Path:
         (base / "licenses" / name).write_bytes(data[:200] if name == truncate else data)
     if truncate != "ffmpeg-libraries.txt":
         (base / "licenses" / "ffmpeg-libraries.txt").write_bytes(fetch_ffmpeg.LIBRARY_NOTICES.read_bytes())
-    for lib in ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6"):
+    for lib in selftest.LIBRARIES:
         (base / f"{lib}-1.0.dist-info").mkdir()
     return base
 
@@ -138,8 +138,22 @@ def locked(name: str) -> str:
 
 def test_the_notices_name_the_locked_versions():
     notes = (ROOT / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
-    for name in ("pyside6-essentials", "shiboken6", "numpy", "scipy", "opencv-python", "pillow", "pyinstaller"):
+    for name in ("pyside6-essentials", "shiboken6", "numpy", "scipy", "opencv-python", "pillow", "pyinstaller",
+                 "cryptography", "cffi", "pycparser"):
         assert locked(name) in notes, f"{name} {locked(name)}"
+
+
+def test_every_bundled_library_carries_its_licence_into_the_app_and_is_checked_there():
+    """The saved reference is encrypted with the cryptography package, which brings cffi and pycparser
+    (and OpenSSL inside its own wheel): each travels with its licence files, and the self-test checks
+    each is there."""
+    spec_text = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
+    m = re.search(r"^LIBRARIES = \(([^)]*)\)", spec_text, re.M)
+    packaged = {n.strip().strip('"') for n in m.group(1).split(",") if n.strip()}
+    assert {n.replace("-", "_") for n in packaged} == set(selftest.LIBRARIES)
+    assert {"cryptography", "cffi", "pycparser"} <= packaged
+    notes = (ROOT / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+    assert "Apache License 2.0 or BSD 3-Clause" in notes and "OpenSSL" in notes
 
 
 def test_the_lgpl_libraries_can_be_replaced_and_the_notices_say_how():

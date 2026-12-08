@@ -8,6 +8,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import sela_mark.detect as dt
@@ -234,3 +235,29 @@ def test_two_reads_in_one_process_keep_their_own_jobs(monkeypatch):
     assert same(got_a, want_a), "the first read kept its own key and layout"
     assert same(got_b, want_b)
     assert want_a[0][0][1][0].shape[1] == 4 and want_b[0][0][1][0].shape[1] == 1, "four tiles and one"
+
+
+def test_each_worker_does_its_sums_on_one_thread(monkeypatch):
+    """A worker measures a frame with matrix sums, and the maths library would give each of twelve
+    workers a thread for every core: hundreds of threads fighting over the machine (a 20-core box
+    showed a load of 500 with three traces going). Workers are started with one maths thread each;
+    a number the user set is left alone."""
+    names = ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+    for k in names:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("MKL_NUM_THREADS", "3")
+    monkeypatch.setenv("SELAMARK_READ_WORKERS", "2")
+    r = dt._SegmentReader(10 ** 6, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32))
+    try:
+        assert r.pool is not None
+        assert [r.pool.submit(os.getenv, k).result(timeout=120) for k in names] == ["1", "3", "1"]
+        import cv2
+        if sys.platform != "darwin":        # on a Mac OpenCV runs on one thread once told to, and still reports the
+            # core count (measured: after setNumThreads(1), wall time equals CPU time and getNumThreads says 14)
+            assert r.pool.submit(cv2.getNumThreads).result(timeout=120) == 1, "and its picture work on one thread"
+    finally:
+        r.close()
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS")
+    r = dt._SegmentReader(3, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32))
+    assert r.pool is None and "OPENBLAS_NUM_THREADS" not in os.environ, "a read in this process changes nothing"
+    r.close()

@@ -76,17 +76,75 @@ def tile_windows(gw: int, gh: int, tx: int, ty: int) -> np.ndarray:
     """Smooth partition of unity over a tx x ty layout: (tx*ty, gh, gw), summing to 1 everywhere.
 
     Each tile carries its own bit; the soft edges keep a sign change between tiles invisible.
+    An edge is as wide as it is between two tiles of a 2 x 2 layout, in proportion to the tile:
+    with more tiles a fixed width would be wider than the tile itself.
     """
     def axis(n: int, k: int) -> np.ndarray:
         u = (np.arange(n) + 0.5) / n
         edges = [np.ones(n)]
         for i in range(1, k):
-            edges.append(0.5 * (1 + np.tanh((u - i / k) / 0.06)))
+            edges.append(0.5 * (1 + np.tanh((u - i / k) / (0.12 / k))))
         edges.append(np.zeros(n))
         return np.stack([edges[i] - edges[i + 1] for i in range(k)])  # (k, n)
 
     wx, wy = axis(gw, tx), axis(gh, ty)
     return np.stack([wy[j][:, None] * wx[i][None, :] for j in range(ty) for i in range(tx)]).astype(np.float32)
+
+
+SPLIT_TOL = 1e-8            # a tile's window below this share of its peak is taken as nothing
+
+
+def split_tiles(tiles: np.ndarray):
+    """Tile windows that are each a row profile times a column profile, taken apart so every
+    tile of a frame can be measured in one go: (columns, rows, tiles), or None when the windows
+    are not of that kind.
+
+    columns: [(first, stop, profile over x)], rows: [(first, stop, profile over y)], each cut to
+    where it is not nothing; tiles: for each tile (its row, its column, its scale), so that
+    tile = scale * rows[row] (down) * columns[column] (across).
+    """
+    cols: list[np.ndarray] = []
+    rows: list[np.ndarray] = []
+    index = []
+
+    def place(known: list[np.ndarray], prof: np.ndarray) -> int:
+        for i, k in enumerate(known):
+            if np.abs(k - prof).max() < 1e-6:
+                return i
+        known.append(prof)
+        return len(known) - 1
+
+    for t in np.asarray(tiles, np.float64):
+        peak = float(t.max())
+        if not peak > 0:
+            return None
+        y, x = np.unravel_index(int(np.argmax(t)), t.shape)
+        across, down = t[y] / peak, t[:, x] / peak
+        if np.abs(peak * down[:, None] * across[None, :] - t).max() > 1e-6 * peak:
+            return None
+        index.append((place(rows, down), place(cols, across), peak))
+
+    def cut(prof: np.ndarray):
+        on = np.flatnonzero(prof > SPLIT_TOL)
+        return int(on[0]), int(on[-1]) + 1, prof[on[0]:on[-1] + 1].astype(np.float32)
+
+    return [cut(c) for c in cols], [cut(r) for r in rows], index
+
+
+@lru_cache(maxsize=4)
+def band_waves(gw: int, gh: int):
+    """The waves the band-pass lets through, as it weighs them: (across (gw, n), down (m, gh),
+    weight (m, n)), so that for a picture x the energy of bandpass(x) is
+    sum(weight * |down @ x @ across|^2). The filter is exactly nothing outside F_LO / 2 to
+    1.5 * F_HI, which leaves a few hundred of the grid's waves."""
+    f = band_filter(gw, gh).astype(np.float64)
+    kx = np.flatnonzero(f.any(axis=0))
+    ky = np.flatnonzero(f.any(axis=1))
+    across = np.exp(-2j * np.pi * np.outer(np.arange(gw), kx) / gw)
+    down = np.exp(-2j * np.pi * np.outer(np.fft.fftfreq(gh, d=1 / gh)[ky], np.arange(gh)) / gh)
+    twice = np.where((kx == 0) | ((gw % 2 == 0) & (kx == gw // 2)), 1.0, 2.0)     # the half spectrum's other half
+    weight = f[np.ix_(ky, kx)] ** 2 * twice[None, :] / (gw * gh)
+    return across.astype(np.complex64), down.astype(np.complex64), weight.astype(np.float32)
 
 
 def ramp(pos: int, seg_frames: int, ramp_frames: int) -> float:

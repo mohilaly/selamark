@@ -18,7 +18,7 @@ from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPaint
 from sela_mark.checks import checks_log
 
 from . import engine
-from .answer import copy_files, earlier_text, shared_text, tried_text, words
+from .answer import copy_files, earlier_text, shared_text, sound_detail, tried_text, words
 from .evidence import counted
 from .model import (BOUND_HEAD, PHONE_NOTE, Answer, ClipFacts, LibraryEntry, SearchOutcome, Verdict,
                     breaks_at_separators, odds_text)
@@ -81,7 +81,9 @@ def pictures_html(r: Report) -> str:
     if pics.suspect is not None or pics.original is not None:
         cells = []
         for img, name, title, tc in ((pics.suspect, "suspect.png", "Suspect file", pics.suspect_tc),
-                                     (pics.original, "original.png", "Original", pics.original_tc)):
+                                     (pics.original, "original.png",
+                                      "Saved reference (low resolution)" if r.outcome.trace.used_reference
+                                      else "Original", pics.original_tc)):
             body = (f"<img src='{name}' width='{half}'>" if img is not None else
                     "<p class='sub'>Not in this file at this moment.</p>")
             cells.append(f"<td width='{half}' valign='top'>{body}<br><span class='cap'>{title}"
@@ -153,7 +155,8 @@ def report_html(r: Report) -> str:
                                                           if digest else ""))]
     if e:
         facts += [("Job", f"{esc(e.job)} (made {esc(e.created[:10])}, {len(e.recipients)} recipients)"),
-                  ("Original", esc(str(e.original_path)))]
+                  ("Original", esc(str(e.original_path)) + (" (not found: the job's saved reference was read in its "
+                                                               "place)" if t is not None and t.used_reference else ""))]
     if rec:
         facts += [("Manifest", f"<span class='mono'>SHA-256 {esc(str(rec.get('manifest_sha256', '')))}</span>"),
                   ("Check record", f"check {t.checks_recorded} in {esc(checks_log(o.manifest).name)}, "
@@ -169,6 +172,8 @@ def report_html(r: Report) -> str:
                   ("Hidden bits read", f"{t.usable_bits:,} of {t.total_bits:,}"),
                   ("Mark presence", f"{t.presence:.1f} (found above 5)"),
                   ("Lined up", f"{t.mapped_frames:,} frames at {t.speed:.3f}× speed")]
+        if (sound := sound_detail(t)) is not None:
+            facts += [("Sound", esc(sound))]
     fact_rows = "".join(f"<tr><td class='k'>{k}</td><td>{v}</td></tr>" for k, v in facts)
     searched = "".join(f"<tr><td class='k'>{esc(x.job)}</td><td>{esc(tried_text(x))}</td></tr>" for x in o.tried)
     rows = []

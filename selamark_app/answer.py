@@ -9,8 +9,8 @@ from datetime import datetime
 from sela_mark import film as film_step
 from sela_mark.embed import Manifest
 
-from .model import (ANSWER_BADGE, ORIGINAL_GAPS, Answer, Film, LibraryEntry, ProblemKind, SearchOutcome, Tone,
-                    TraceOutcome, Tried, Verdict, clock_text, not_read, odds_sentence, unchecked)
+from .model import (ANSWER_BADGE, ORIGINAL_GAPS, SOUND_FOUND, Answer, Film, LibraryEntry, ProblemKind, SearchOutcome,
+                    Tone, TraceOutcome, Tried, Verdict, clock_text, not_read, odds_sentence, unchecked)
 
 
 @dataclass(frozen=True)
@@ -149,12 +149,47 @@ def differs_text(o: SearchOutcome) -> str:
             "that differ” was on), so the evidence there may be weaker.")
 
 
+def reference_text(o: SearchOutcome) -> str:
+    """Which jobs were read against their saved reference, and why: one plain sentence."""
+    jobs = [t.job for t in o.tried if t.reference]
+    if not jobs:
+        return ""
+    if len(jobs) == 1:
+        return (f" Job {jobs[0]} was read against the job's saved reference, because its original film was not "
+                "found.")
+    return (f" Jobs {and_text(jobs)} were read against each job's saved reference, because their original films "
+            "were not found.")
+
+
 def words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...] = ()) -> Words:
     """Everything the answer card says. `job` is the job the answer comes from; `files` the
     issued file of each person named."""
     w = _words(o, job, files)
-    note = differs_text(o)
+    note = differs_text(o) + reference_text(o) + sound_text(o.trace)
     return replace(w, how=w.how + note) if note else w
+
+
+def sound_text(t: TraceOutcome | None) -> str:
+    """How found, when the job's sound mark took part in the answer: one plain sentence."""
+    if t is None or t.sound != "used" or t.verdict is Verdict.EXACT:
+        return ""
+    return f" Read from the picture and the sound: {t.sound_bits:,} of the sound's {t.sound_bits_total:,} bits."
+
+
+def sound_detail(t: TraceOutcome | None) -> str | None:
+    """What came of the job's sound mark, for Details and the report; None when the job did not mark it."""
+    if t is None or not t.sound or t.verdict is Verdict.EXACT:
+        return None
+    return {
+        "used": f"{t.sound_bits:,} of {t.sound_bits_total:,} bits read, presence {t.sound_presence:.1f} "
+                f"(found above {SOUND_FOUND:.0f})",
+        "not found": f"Its mark was not found in the sound (presence {t.sound_presence:.1f}): the picture alone was read",
+        "no sound": "The file has no sound: the picture alone was read",
+        "not placed": "No stretch long enough to read the sound: the picture alone was read",
+        "unreadable": "The sound could not be read (the file's, or the original film's): the picture alone was read",
+        "needs original": "The sound's mark is read against the original film only, and this trace read the saved "
+                          "reference: the picture alone was read",
+    }.get(t.sound, "The picture alone was read")
 
 
 def _words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...]) -> Words:
@@ -287,7 +322,12 @@ def own_words(t: Tried) -> bool:
 
 
 def tried_text(t: Tried) -> str:
-    """What the search found in one job, in a few words."""
+    """What the search found in one job, in a few words (and that its film was its saved reference)."""
+    said = _tried_text(t)
+    return f"{said}, against its saved reference" if t.reference else said
+
+
+def _tried_text(t: Tried) -> str:
     if t.verdict is Verdict.EXACT:
         return "exact copy"
     if t.by_hash is not None:
