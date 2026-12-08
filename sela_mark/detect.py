@@ -351,19 +351,52 @@ class SegStats:
 
 
 def frame_evidence(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, pats: np.ndarray,
-                   keep: np.ndarray, tiles: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
-    """Correlation and its noise scale for each pattern (real first, then decoys) and tile."""
+                   keep: np.ndarray, tiles: np.ndarray, split=None) -> tuple[np.ndarray, np.ndarray] | None:
+    """Correlation and its noise scale for each pattern (real first, then decoys) and tile.
+    `split`: the tiles taken apart (`pattern.split_tiles`), when the caller has them."""
     r = residual(susp, orig, H, keep)
     if r is None:
         return None
-    rb, shape, s2 = r
-    c, d = np.zeros((len(pats), len(tiles))), np.zeros((len(pats), len(tiles)))
-    for i, pat in enumerate(pats):
-        for k, wt in enumerate(tiles):
-            tb = pt.bandpass(shape * pat * wt)
-            c[i, k], d[i, k] = float(np.sum(rb * tb)), s2 * float(np.sum(tb * tb))
+    c, d = tile_evidence(*r, pats, tiles, split)
     if not (np.isfinite(c).all() and np.isfinite(d).all()):
         return None
+    return c, d
+
+
+def tile_evidence(rb: np.ndarray, shape: np.ndarray, s2: float, pats: np.ndarray, tiles: np.ndarray,
+                  split=None) -> tuple[np.ndarray, np.ndarray]:
+    """For each pattern and tile: how the residual `rb` goes with the mark expected there
+    (bandpass(shape * pattern * tile)), and that expectation's own energy times the residual's
+    power `s2`.
+
+    Measured one by one that is a band-pass of the whole grid for every pattern and tile: 36 for
+    four tiles, 576 for sixty-four. The band-pass is its own transpose, so the residual is passed
+    once and each tile's sum taken from it; and a tile is a row profile times a column profile,
+    so the few waves the band-pass lets through are summed across for each column of tiles and
+    then down for each row. The numbers are the same to about one part in a million.
+    """
+    split = split if split is not None else pt.split_tiles(tiles)
+    c, d = np.zeros((len(pats), len(tiles))), np.zeros((len(pats), len(tiles)))
+    if split is None:               # windows of some other kind: one by one
+        for i, pat in enumerate(pats):
+            for k, wt in enumerate(tiles):
+                tb = pt.bandpass(shape * pat * wt)
+                c[i, k], d[i, k] = float(np.sum(rb * tb)), s2 * float(np.sum(tb * tb))
+        return c, d
+    cols, rows, index = split
+    gh, gw = shape.shape
+    across, down, weight = pt.band_waves(gw, gh)
+    marks = shape[None] * np.asarray(pats, np.float32)              # (patterns, gh, gw)
+    held = pt.bandpass(rb)[None] * marks
+    # For each column of tiles: every row of the grid summed across, against the residual and
+    # against each wave. Then each row of tiles sums those down.
+    with_rb = [np.matmul(held[:, :, x0:x1], prof.astype(np.float64)) for x0, x1, prof in cols]          # (patterns, gh)
+    waves = [np.matmul(marks[:, :, x0:x1], prof[:, None] * across[x0:x1]) for x0, x1, prof in cols]     # (patterns, gh, n)
+    for k, (row, col, scale) in enumerate(index):
+        y0, y1, prof = rows[row]
+        c[:, k] = scale * (with_rb[col][:, y0:y1] @ prof.astype(np.float64))
+        spectrum = np.matmul(down[:, y0:y1] * prof[None, :], waves[col][:, y0:y1, :])                   # (patterns, m, n)
+        d[:, k] = s2 * scale * scale * np.einsum("pmn,mn->p", spectrum.real ** 2 + spectrum.imag ** 2, weight)
     return c, d
 
 
@@ -507,6 +540,7 @@ class _Job:
 
     def __init__(self, key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray):
         self.key, self.gw, self.gh, self.keep, self.tiles = key, gw, gh, keep, tiles
+        self.split = pt.split_tiles(tiles)          # once for the read: every frame's tiles are measured together
         self.pats: dict[int, np.ndarray] = {}
 
     def patterns(self, seg: int) -> np.ndarray:
@@ -525,7 +559,8 @@ class _Job:
         for s, o, H, find in frames:
             if find:
                 H = register(s, _features(o))[0]
-            ev = frame_evidence(s, o, H, self.patterns(seg), self.keep, self.tiles) if H is not None else None
+            ev = (frame_evidence(s, o, H, self.patterns(seg), self.keep, self.tiles, self.split)
+                  if H is not None else None)
             out.append((H, ev))
         return out
 
