@@ -144,9 +144,9 @@ Mark presence (found above 5): 20 s excerpt 10.8, simulated phone recording 6.1,
 
 Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-minute clip (`bench/copy_speed.py`, PC with a Ryzen 9 9950X3D and an RTX 3090 Ti, median of 4 runs): NVENC 127 s, x264 128 s (239 s and 273 s before the speed-up of 3 Dec 2026). NVENC is at the encoder's own rate: fed unmarked frames, the NVENC encoders alone take 124 s. x264 shares the 32 hardware threads with the marking: alone it takes 94 to 98 s. Projected from these runs on a test-pattern clip, not measured on a film: 20 copies of a 2-hour 1080p film take 4.2 to 4.3 hours with either encoder. Detecting takes 60 to 110 s per 3:44 at 854x480; a whole 87-minute 2K feature, re-encoded, took 9 minutes on an Apple silicon Mac with 0.7.1 (45 with 0.7.0).
 
-## Bench results: every setting the app offers (8 Dec 2026)
+## Bench results: every hidden-mark setting the app offers (8 Dec 2026)
 
-`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score. The phone recording is simulated, not filmed.
+`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score. The phone recording is simulated, not filmed.
 
 | Hidden mark | Pattern | Encoder, Quality | Name size | Cases passed | VMAF (lowest frame) | PSNR dB | z, re-encode | z, 20 s excerpt | z, simulated phone recording (bound) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -170,7 +170,7 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 
 What it shows:
 
-- **Every setting the Mark page offers passed all 19 cases:** Lighter, Standard and Stronger, each with a pattern every 0.5 s and every 1 s. The right people were named, nobody else was, and the unmarked encode gave "mark not found".
+- **Every hidden-mark setting the Mark page offers passed all 19 cases:** Lighter, Standard and Stronger, each with a pattern every 0.5 s and every 1 s, at the Quality a job starts with. Quality, encoder and name size were tried at their far ends with the weaker marks (the rows below those), not in every combination. The right people were named, nobody else was, and the unmarked encode gave "mark not found".
 - **A shorter pattern reads more clearly, a longer one worse.** As Stronger, the 20 s excerpt scored 9.5, 7.0 and 4.8 with a pattern every 0.5, 1 and 2 s, and with 4 s it could not be named (3.0: "not enough evidence", nobody named). So 2 s and 4 s are not offered.
 - **Strength changes the picture more than it changes most answers.** Re-encodes score about the same from 0.6 to 2.4 grey levels. The simulated phone recording is where strength counts: 6.3 at 0.6, 8.5 as Lighter, 11.8 as Standard, 14.7 as Stronger. 0.6 and 2.4 were run to see the margins and are not offered.
 - **The lowest Quality and the largest name passed with the weakest mark offered:** Lighter at CRF 30 with x264, NVENC and VideoToolbox, and Lighter with the visible name at 200 % with a header and a footer, each 19 of 19. So did Standard with NVENC at CRF 30, with VideoToolbox at CRF 17, and with the largest name. The VideoToolbox copies were made on an Apple silicon Mac and benched on the PC.
