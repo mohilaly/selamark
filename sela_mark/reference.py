@@ -315,7 +315,9 @@ def making(manifest_path: Path) -> Iterator[None]:
     """One reference of a job is made at a time on this computer. A second maker (another window)
     is refused (`ReferenceNotMade`) before it writes anything: it would put its file over the
     first one's, and whichever finished second would undo the other. The lock beside the key file
-    names its process; one left by a process that is gone is taken over."""
+    names its process; one left by a process that is gone is taken over. With the lock held, a
+    half-written reference a killed maker left (`<name>.<8 hex digits>.tmp`: only a maker writes one, and
+    it holds the lock while it does) is removed."""
     from .errors import ReferenceNotMade
     lock = Path(manifest_path).parent / (file_name(manifest_path) + ".lock")
     fd = None
@@ -339,6 +341,11 @@ def making(manifest_path: Path) -> Iterator[None]:
             os.write(fd, str(os.getpid()).encode("ascii"))
         finally:
             os.close(fd)
+        left = re.compile(re.escape(file_name(manifest_path)) + "[.][0-9a-f]{8}[.]tmp")
+        with contextlib.suppress(OSError):
+            for f in lock.parent.iterdir():
+                if left.fullmatch(f.name):
+                    f.unlink(missing_ok=True)
         yield
     finally:
         lock.unlink(missing_ok=True)

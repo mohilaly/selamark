@@ -88,3 +88,41 @@ def test_with_the_original_at_hand_the_reference_is_not_used(moved_job, tmp_path
     o = run(d, leak, m, tmp_path / "cache")
     assert o.answer is Answer.MATCH and not o.trace.used_reference and not o.tried[0].reference
     assert "saved reference" not in words(o, None).how
+
+
+@pytest.fixture
+def replaced(moved_job):
+    """The film exported again over the original: the same path, another file."""
+    d, src, m, leak = moved_job
+    shutil.move(src, d / "archived.mp4")
+    reencode(d / "archived.mp4", src, "-vf", "hue=s=0.5")
+    yield
+    src.unlink()
+    shutil.move(d / "archived.mp4", src)
+
+
+def test_an_original_replaced_in_place_is_traced_against_the_reference(moved_job, tmp_path, request):
+    """A file is where the original was, and it is not the film the copies were made from. The job's
+    saved reference stands in for it, as for an original that is not found: "Needs the original"
+    is for a job with neither. Also when the film's track was kept by an earlier search, so the
+    file is first read whole when the mark is."""
+    d, src, m, leak = moved_job
+    before = run(d, leak, m, tmp_path / "kept")            # with the original at hand: its track is kept
+    assert before.answer is Answer.MATCH and not before.trace.used_reference
+    request.getfixturevalue("replaced")
+    for cache in ("fresh", "kept"):
+        o = run(d, leak, m, tmp_path / cache)
+        assert o.answer is Answer.MATCH and o.trace.accused == ("Name Two",), (cache, o.answer, o.tried)
+        assert o.trace.used_reference and o.tried[0].reference and o.tried[0].problem is None, cache
+        assert "saved reference" in words(o, None).how
+
+
+def test_an_original_replaced_in_place_with_no_reference_needs_the_original(moved_job, tmp_path, replaced):
+    d, src, m, leak = moved_job
+    sealed = m.parent / "jobR.reference"
+    shutil.move(sealed, tmp_path / "ref")
+    try:
+        o = run(d, leak, m, tmp_path / "cache")
+    finally:
+        shutil.move(tmp_path / "ref", sealed)
+    assert o.answer is Answer.NEEDS_ORIGINAL and o.trace is None

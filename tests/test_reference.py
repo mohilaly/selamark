@@ -563,3 +563,18 @@ def test_a_film_replaced_after_its_copies_were_made_gets_no_reference(tmp_path, 
     assert Manifest.load(path).reference is None and started == []
     assert len(said) == 1 and said[0].startswith(em.REFERENCE_NOT_SAVED) and "changed or replaced" in said[0]
     assert sorted(q.name for q in (tmp_path / "keys").iterdir()) == ["job.manifest.json"]
+
+
+def test_a_killed_make_reference_leaves_nothing_for_the_next_one(tmp_path):
+    """Make Reference, killed half-way, left its half-written file in the keys folder for good: no
+    clean-up knew its name. The next maker of that job's reference removes it, and nothing else."""
+    manifest = tmp_path / "j.manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    name = ref.file_name(manifest)
+    left = tmp_path / f"{name}.0a1b2c3d.tmp"
+    others = [tmp_path / f"{name}.notes.tmp", tmp_path / f"other.{name}.0a1b2c3d.tmp", tmp_path / name]
+    for f in (left, *others):
+        f.write_bytes(b"x")
+    with ref.making(manifest):
+        assert not left.exists()
+    assert all(f.exists() for f in others) and manifest.exists()

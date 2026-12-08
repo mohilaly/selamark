@@ -177,7 +177,8 @@ def test_the_page_says_of_each_choice_what_the_bench_showed(window, fake_source,
     assert m.show_job(long)
     assert m.mark_tag.text() == "FAILED A TEST" and m.mark_tag.property("state") == "off"
     assert "20 s clip was too short" in m.mark_note.text() and "20 s clip" in m.mark_tag.toolTip()
-    assert not model.mark_tested(1.8, 4.0) and model.mark_tested(1.8, 2.0), "tested means every case passed"
+    assert not model.mark_tested(1.8, 4.0), "tested means every case passed"
+    assert model.mark_bench(1.8, 2.0) is None, "0.13's 19 cases are not this version's 23: not called tested"
     m.strength.buttons[1].click()
     m.pattern.setValue(fine)
     assert m.pattern.count() == len(model.MARK_PATTERNS) and m.mark_tag.text() == "TESTED", "and the odd one is gone"
