@@ -24,10 +24,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 from scipy.ndimage import uniform_filter
-from scipy.signal import csd, fftconvolve, istft, resample, resample_poly, sosfiltfilt, butter, stft, welch
+from scipy.signal import csd, fftconvolve, get_window, istft, resample, resample_poly, sosfiltfilt, butter, stft, welch
 
 from .keys import uniform
 
@@ -57,14 +58,17 @@ def codeword(key: bytes, recipient_id: str, p: np.ndarray) -> np.ndarray:
     return uniform(key, len(p), "audio", "code", recipient_id) < p
 
 
-def carrier_chips(key: bytes, which: object, n_bins: int, n_frames: int) -> np.ndarray:
-    """Unit complex chips (bins, frames) of the real carrier (`which` = "mark") or decoy i.
-    Drawn in chunks of CHUNK frames, so a longer draw starts with the shorter one."""
+def carrier_chips(key: bytes, which: object, n_bins: int, n_frames: int, first: int = 0) -> np.ndarray:
+    """Unit complex chips (bins, frames) of the real carrier (`which` = "mark") or decoy i, for
+    frames `first` to `first + n_frames - 1` of the sound. Drawn in chunks of CHUNK frames, so a
+    longer draw starts with the shorter one, and any stretch of frames is the same wherever it is drawn."""
     out = np.empty((n_bins, n_frames), np.complex128)
-    for c in range(0, n_frames, CHUNK):
-        m = min(CHUNK, n_frames - c)
-        u = uniform(key, n_bins * CHUNK, "audio", "carrier", which, c // CHUNK)
-        out[:, c:c + m] = np.exp(2j * np.pi * u.reshape(CHUNK, n_bins).T[:, :m])
+    if n_frames <= 0:
+        return out
+    for c in range(first // CHUNK, (first + n_frames - 1) // CHUNK + 1):
+        lo, hi = max(first, c * CHUNK), min(first + n_frames, (c + 1) * CHUNK)
+        u = uniform(key, n_bins * CHUNK, "audio", "carrier", which, c).reshape(CHUNK, n_bins).T
+        out[:, lo - first:hi - first] = np.exp(2j * np.pi * u[:, lo - c * CHUNK:hi - c * CHUNK])
     return out
 
 
@@ -78,6 +82,47 @@ def n_bits(n_samples: int, rate: int) -> int:
 def _frame(rate: int) -> tuple[int, int]:
     n = 2 * max(64, round(FRAME_48K * rate / 48000 / 2))
     return n, n // 2
+
+
+def hop(rate: int) -> int:
+    """Samples between frames: frame k is centred on sample k * hop(rate) of the sound."""
+    return _frame(rate)[1]
+
+
+def _window(n: int) -> np.ndarray:
+    return get_window("hann", n)                     # periodic, as scipy's stft takes it
+
+
+def _frames_at(x: np.ndarray, x0: int, rate: int, k0: int, k1: int) -> np.ndarray:
+    """Frames k0 to k1 - 1 of a sound's STFT (bins, frames), numbered over the whole sound, from
+    `x` (1-D), which holds its samples x0 to x0 + len(x) - 1; samples it does not hold count as
+    silence. The same numbers as `_stft` of the whole sound, so a stretch is framed as the whole is."""
+    n, hp = _frame(rate)
+    m = max(0, k1 - k0)
+    a = k0 * hp - hp                                 # first sample of frame k0 (a frame is two hops)
+    seg = np.zeros((m + 1) * hp)
+    s0, s1 = max(a, x0), min(a + len(seg), x0 + len(x))
+    if s1 > s0:
+        seg[s0 - a:s1 - a] = x[s0 - x0:s1 - x0]
+    halves = seg.reshape(m + 1, hp)
+    w = _window(n)
+    return np.fft.rfft(np.concatenate([halves[:-1], halves[1:]], 1) * w, axis=1).T / w.sum()
+
+
+def _samples_at(X: np.ndarray, k0: int, rate: int, a: int, b: int) -> np.ndarray:
+    """Samples a to b - 1 of the inverse STFT of frames X (bins, frames) numbered from k0, as
+    `_istft` of the whole sound gives them; X must hold every frame that reaches those samples
+    (k0 <= a // hop, k0 + frames >= (b - 1) // hop + 2)."""
+    n, hp = _frame(rate)
+    m = X.shape[1]
+    w = _window(n)
+    Y = np.fft.irfft(X, n, axis=0).T * (w.sum() * w)
+    buf = np.zeros((m + 1) * hp)
+    buf[:m * hp] += Y[:, :hp].ravel()
+    buf[hp:] += Y[:, hp:].ravel()
+    origin = k0 * hp - hp
+    norm = w[hp:] ** 2 + w[:hp] ** 2                 # the two frames over each sample, by its place in the hop
+    return buf[a - origin:b - origin] / norm[np.arange(a, b) % hp]
 
 
 def _stft(x: np.ndarray, rate: int) -> tuple[np.ndarray, np.ndarray]:
@@ -100,33 +145,33 @@ def _band(f: np.ndarray) -> slice:
     return slice(int(idx[0]), int(idx[-1]) + 1)
 
 
-def frame_bits(n_frames: int, rate: int) -> np.ndarray:
-    """The bit each frame carries (frame k is centred on sample k * hop)."""
-    _, hop = _frame(rate)
-    return (np.arange(n_frames) * hop * BITS_PER_SECOND) // rate
+def frame_bits(n_frames: int, rate: int, first: int = 0) -> np.ndarray:
+    """The bit each frame carries (frame k is centred on sample k * hop), for frames `first` on."""
+    _, hp = _frame(rate)
+    return ((first + np.arange(n_frames)) * hp * BITS_PER_SECOND) // rate
+
+
+def _box(a: np.ndarray, size: int, axis: int) -> np.ndarray:
+    """Mean over `size` neighbours along `axis` (centred, zeros beyond the ends), as plain sums:
+    a stretch of silence stays exactly 0, and a stretch gives the numbers the whole sound gives."""
+    h = size // 2
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (h, h)
+    p = np.pad(a, pad)
+    n = a.shape[axis]
+    return sum(np.take(p, range(i, i + n), axis=axis) for i in range(size)) / size
 
 
 def _shape(X: np.ndarray) -> np.ndarray:
     """The carrier's size per cell: the programme's magnitude smoothed over 5 bands, and over
     3 frames only where that is smaller (no mark before an onset, none in silence)."""
-    a = np.abs(X)
-    s = np.minimum(uniform_filter(a, size=(5, 3), mode="constant"),
-                   uniform_filter(a, size=(5, 1), mode="constant"))
-    s[s < 1e-9 * max(float(a.max()), 1e-30)] = 0.0       # the filter's round-off in silence: nothing
-    return s
+    bands = _box(np.abs(X), 5, 0)
+    return np.minimum(_box(bands, 3, 1), bands)
 
 
 def _marked_channels(n_channels: int) -> list[int]:
     """Left, right and centre: mono 0; stereo 0, 1; 5.1 and wider 0, 1, 2 (FL, FR, FC)."""
     return list(range(min(n_channels, 3)))
-
-
-def _carrier(x: np.ndarray, rate: int, key: bytes, which: object) -> tuple[np.ndarray, slice, tuple]:
-    """STFT-domain carrier of one channel, unmodulated, in the band only: (cells, band slice, STFT shape)."""
-    f, X = _stft(x, rate)
-    b = _band(f)
-    P = 10 ** (LEVEL_DB / 20) * _shape(X)[b] * carrier_chips(key, which, b.stop - b.start, X.shape[1])
-    return P, b, X.shape
 
 
 # ---------- marking ----------
@@ -142,24 +187,140 @@ def mark(samples: np.ndarray, rate: int, key: bytes, bits: np.ndarray) -> np.nda
     """The sound with a recipient's bits hidden in it: same shape, dtype and sample count.
 
     `samples` is (n,) or (n, channels), floats in [-1, 1]; `bits` the recipient's audio codeword
-    (True = 1), one per 125 ms from the start (frames past its end carry nothing)."""
+    (True = 1), one per 125 ms from the start (frames past its end carry nothing). The same as
+    marking it a stretch at a time with `Marker`."""
     x = np.asarray(samples)
-    two = x.reshape(len(x), -1).astype(np.float64)
-    out = two.copy()
-    bits = np.asarray(bits, bool)
-    wm = np.zeros_like(two)
-    for ch in _marked_channels(two.shape[1]):
-        P, b, shape = _carrier(two[:, ch], rate, key, "mark")
-        fb = frame_bits(shape[1], rate)
-        sign = np.zeros(shape[1])
-        ok = fb < len(bits)
-        sign[ok] = np.where(bits[fb[ok]], 1.0, -1.0)
-        full = np.zeros(shape, np.complex128)
-        full[b] = P * sign[None, :]
-        wm[:, ch] = _istft(full, rate, len(two))
-    wm = _guard_peaks(two, wm, rate)
-    out += wm
+    two = x.reshape(len(x), 1 if x.ndim == 1 else x.shape[1])
+    m = Marker(rate, key, two.shape[1], chunk=max(len(two), 1))
+    parts = [st.signed(bits) for st in (*m.push(two), *m.close())]
+    out = np.concatenate(parts) if parts else np.zeros((0, two.shape[1]))
     return out.reshape(x.shape).astype(x.dtype, copy=False)
+
+
+MARK_CHUNK = 1 << 20             # samples a stretch of a film's sound is marked by (about 22 s at 48 kHz)
+GUARD_MARGIN = 4096              # samples either side a stretch's true-peak guard looks at
+
+
+@lru_cache(maxsize=4)
+def _peak_gain(up: int = 4) -> float:
+    """How far the true-peak meter's oversampling can lift a signal over its largest sample: the
+    largest sum of |taps| of a phase of its filter. |up(v)| <= this * max|v| for any v, and
+    up(x + v) <= up(x) + up(v) sample by sample."""
+    d = np.zeros(401)
+    d[200] = 1.0
+    h = resample_poly(d, up, 1)
+    return float(max(np.sum(np.abs(h[i::up])) for i in range(up)))
+
+
+class Stretch:
+    """One stretch of a film's sound with the per-film work of marking it done: the carrier of
+    each marked channel split into the part the even bits carry (A) and the part the odd bits
+    carry (B), and which bit each sample's parts belong to. A recipient's mark is a sign per bit:
+    `signed`. The parts of two bits of the same parity never overlap (a bit lasts 125 ms, a frame
+    43 ms), so this is exactly the inverse STFT of the signed carrier."""
+
+    def __init__(self, x: np.ndarray, a: int, b: int, ga: int, A: np.ndarray, B: np.ndarray,
+                 be: np.ndarray, bo: np.ndarray, rate: int, risky: bool):
+        self.x, self.a, self.b, self.ga = x, a, b, ga     # x: samples ga.. of all channels
+        self.A, self.B, self.be, self.bo, self.rate, self.risky = A, B, be, bo, rate, risky
+
+    def __len__(self) -> int:
+        return self.b - self.a
+
+    def signed(self, bits: np.ndarray) -> np.ndarray:
+        """Samples a to b - 1 of the sound with `bits` hidden in them (n, channels), float64."""
+        bits = np.asarray(bits, bool)
+        sign = np.concatenate([np.where(bits, 1.0, -1.0), [0.0]])      # past the code's end: nothing
+
+        def at(idx: np.ndarray) -> np.ndarray:
+            return sign[np.where((idx >= 0) & (idx < len(bits)), idx, len(bits))]
+
+        nm = self.A.shape[1]
+        c0, c1 = self.a - self.ga, self.b - self.ga
+        if self.risky:
+            wm = at(self.be)[:, None] * self.A + at(self.bo)[:, None] * self.B
+            wm = _guard_peaks(self.x[:, :nm], wm, self.rate)[c0:c1]
+        else:
+            wm = at(self.be[c0:c1])[:, None] * self.A[c0:c1] + at(self.bo[c0:c1])[:, None] * self.B[c0:c1]
+        out = self.x[c0:c1].astype(np.float64)
+        out[:, :nm] += wm
+        return out
+
+
+class Marker:
+    """Marks a film's sound as it is decoded: `push` it the samples (n, channels) as they come,
+    `close` it at the end; each gives the stretches now ready, in order, each `signed` for every
+    recipient. The per-film work (the programme's STFT, the carrier and its shaping, the inverse
+    STFT) is done once per stretch, whatever the number of recipients. Only the samples a stretch
+    needs are held."""
+
+    def __init__(self, rate: int, key: bytes, channels: int, chunk: int = MARK_CHUNK):
+        n, hp = _frame(rate)
+        self.rate, self.key, self.channels, self.hp = rate, key, channels, hp
+        self.chunk = max(hp, chunk // hp * hp)
+        self.reach = GUARD_MARGIN + 4 * hp               # samples past a stretch its work looks at
+        self.buf, self.buf0, self.done = np.zeros((0, channels)), 0, 0
+        self.marked = _marked_channels(channels)
+
+    def push(self, x: np.ndarray) -> list[Stretch]:
+        x = np.asarray(x, np.float64).reshape(-1, self.channels)
+        self.buf = np.concatenate([self.buf, x])
+        out = []
+        while self.buf0 + len(self.buf) >= self.done + self.chunk + self.reach:
+            out.append(self._stretch(self.done, self.done + self.chunk, None))
+        return out
+
+    def close(self) -> list[Stretch]:
+        end = self.buf0 + len(self.buf)
+        out = []
+        while self.done < end:
+            out.append(self._stretch(self.done, min(end, self.done + self.chunk), end))
+        return out
+
+    def _stretch(self, a: int, b: int, end: int | None) -> Stretch:
+        rate, hp = self.rate, self.hp
+        ga = max(0, a - GUARD_MARGIN)
+        gb = b + GUARD_MARGIN if end is None else min(end, b + GUARD_MARGIN)
+        x = self.buf[ga - self.buf0:gb - self.buf0]
+        ka, kb = ga // hp, (gb - 1) // hp + 2               # every frame reaching samples ga..gb-1
+        fb = ((ka + np.arange(kb - ka)) * hp * BITS_PER_SECOND) // rate
+        A = np.zeros((gb - ga, len(self.marked)))
+        B = np.zeros_like(A)
+        for i, ch in enumerate(self.marked):
+            X = _frames_at(self.buf[:, ch], self.buf0, rate, ka - 1, kb + 1)
+            f = np.fft.rfftfreq(_frame(rate)[0], 1 / rate)
+            band = _band(f)
+            P = 10 ** (LEVEL_DB / 20) * _shape(X)[band, 1:-1] * carrier_chips(
+                self.key, "mark", band.stop - band.start, kb - ka, ka)
+            for parity, out in ((0, A), (1, B)):
+                full = np.zeros((X.shape[0], kb - ka), np.complex128)
+                full[band] = P * (fb % 2 == parity)[None, :]
+                out[:, i] = _samples_at(full, ka, rate, ga, gb)
+        t = np.arange(ga, gb)
+        core = (t * BITS_PER_SECOND) // rate
+        first_half = (t * BITS_PER_SECOND) % rate < rate / 2
+        near = np.where(first_half, core - 1, core + 1)
+        even = core % 2 == 0
+        be, bo = np.where(even, core, near), np.where(even, near, core)
+        # The guard (`_guard_peaks`) can only act where the programme's true peak plus the most the
+        # mark can add to it, whatever its signs, passes the ceiling: elsewhere it is not run.
+        tp = _true_peak(x[:, self.marked])
+        ceiling = max(10 ** (TRUE_PEAK_CEILING_DB / 20), tp)
+        most = float(np.max(np.abs(A) + np.abs(B))) if len(x) else 0.0
+        st = Stretch(x, a, b, ga, A, B, be, bo, rate, tp + _peak_gain() * most > ceiling)
+        self.done = b
+        keep = max(0, b - self.reach - hp) - self.buf0     # what the next stretch still looks at
+        if keep > 0:
+            self.buf, self.buf0 = self.buf[keep:], self.buf0 + keep
+        return st
+
+
+def _smooth_gain(gain: np.ndarray, block: int, n: int) -> np.ndarray:
+    """Per-sample gain from per-block gains, smoothed over a block (no click where it changes);
+    the ends hold their block's gain, so a stretch's edges are not faded."""
+    k = np.hanning(block) / np.hanning(block).sum()
+    g = np.pad(np.repeat(gain, block)[:n], block, mode="edge")
+    return np.convolve(g, k, "same")[block:block + n]
 
 
 def _guard_peaks(x: np.ndarray, wm: np.ndarray, rate: int, block: int = 512) -> np.ndarray:
@@ -169,8 +330,7 @@ def _guard_peaks(x: np.ndarray, wm: np.ndarray, rate: int, block: int = 512) -> 
     nb = -(-n // block)
     gain = np.ones(nb)
     for _ in range(4):
-        g = np.repeat(gain, block)[:n]
-        g = np.convolve(g, np.hanning(block) / np.hanning(block).sum(), "same")   # smooth hand-overs
+        g = _smooth_gain(gain, block, n)
         y = x + wm * g[:, None]
         over = np.abs(resample_poly(y, 4, 1, axis=0)).max(1) > ceiling
         if not over.any():
@@ -178,7 +338,7 @@ def _guard_peaks(x: np.ndarray, wm: np.ndarray, rate: int, block: int = 512) -> 
         hit = np.unique(np.flatnonzero(over) // 4 // block)
         for d in (-1, 0, 1):
             gain[np.clip(hit + d, 0, nb - 1)] = 0.0
-    return wm * np.convolve(np.repeat(gain, block)[:n], np.hanning(block) / np.hanning(block).sum(), "same")[:, None]
+    return wm * _smooth_gain(gain, block, n)[:, None]
 
 
 # ---------- lining up ----------
@@ -392,28 +552,55 @@ def soft(z: np.ndarray) -> np.ndarray:
     return np.tanh(z / kappa)
 
 
-def _bit_stats(Res: np.ndarray, Ts: list[np.ndarray], fb: np.ndarray, ok: np.ndarray,
-               nb: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Per bit and carrier: z, whitened correlation, its noise scale; and per bit the real
-    carrier's own whitened energy (the correlation a fully carried bit would give)."""
+@dataclass
+class Sums:
+    """What the bits read so far add up to, before any calibration: per carrier (real, then each
+    decoy) and bit the whitened correlation and its variance, and per bit the real carrier's own
+    whitened energy and the frames read. Stretches of a suspect read one at a time add up here."""
+    corr: np.ndarray
+    var: np.ndarray
+    energy: np.ndarray
+    counts: np.ndarray
+    lineups: list = field(default_factory=list)      # per stretch read: (speed, offset s, mode, fit, peak)
+
+    @staticmethod
+    def zero(nb: int) -> "Sums":
+        return Sums(np.zeros((1 + N_DECOYS, nb)), np.zeros((1 + N_DECOYS, nb)), np.zeros(nb), np.zeros(nb, np.int64))
+
+    def add(self, other: "Sums") -> None:
+        self.corr += other.corr
+        self.var += other.var
+        self.energy += other.energy
+        self.counts += other.counts
+        self.lineups += other.lineups
+
+
+def _bit_sums(Res: np.ndarray, Ts: list[np.ndarray], fb: np.ndarray, ok: np.ndarray, nb: int) -> Sums:
+    """Per bit and carrier: the whitened correlation and its variance; and per bit the real
+    carrier's own whitened energy (the correlation a fully carried bit would give) and the frames read."""
     v = uniform_filter(np.abs(Res) ** 2, size=(5, 9), mode="nearest") + 1e-30
     rv = np.abs(Res) ** 2 / v ** 2
-    sel = ok & (fb < nb)
-    counts = np.bincount(fb[sel], minlength=nb)[:nb]
-    corr = np.zeros((len(Ts), nb))
-    var = np.zeros((len(Ts), nb))
+    sel = ok & (fb < nb) & (fb >= 0)
+    s = Sums.zero(nb)
+    s.counts += np.bincount(fb[sel], minlength=nb)[:nb]
     for i, T in enumerate(Ts):
         num = np.sum(np.real(Res * np.conj(T)) / v, 0)
         vv = np.sum(rv * np.abs(T) ** 2, 0) / 2
-        corr[i] = np.bincount(fb[sel], weights=num[sel], minlength=nb)[:nb]
-        var[i] = np.bincount(fb[sel], weights=vv[sel], minlength=nb)[:nb]
+        s.corr[i] = np.bincount(fb[sel], weights=num[sel], minlength=nb)[:nb]
+        s.var[i] = np.bincount(fb[sel], weights=vv[sel], minlength=nb)[:nb]
     own = np.sum(np.abs(Ts[0]) ** 2 / v, 0)
-    energy = np.bincount(fb[sel], weights=own[sel], minlength=nb)[:nb]
-    keep = counts >= MIN_FRAMES
-    scale = np.sqrt(var)
-    z = np.where(keep[None, :] & (scale > 0), corr / np.where(scale > 0, scale, 1), 0.0)
-    return (z, np.where(keep[None, :], corr, 0.0), np.where(keep[None, :], scale, 0.0),
-            np.where(keep, energy, 0.0))
+    s.energy += np.bincount(fb[sel], weights=own[sel], minlength=nb)[:nb]
+    return s
+
+
+def _bit_stats(s: Sums) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Per bit and carrier: z, whitened correlation, its noise scale; and per bit the real
+    carrier's own whitened energy. A bit with fewer than MIN_FRAMES frames is not read."""
+    keep = s.counts >= MIN_FRAMES
+    scale = np.sqrt(s.var)
+    z = np.where(keep[None, :] & (scale > 0), s.corr / np.where(scale > 0, scale, 1), 0.0)
+    return (z, np.where(keep[None, :], s.corr, 0.0), np.where(keep[None, :], scale, 0.0),
+            np.where(keep, s.energy, 0.0))
 
 
 def _local_gain(R: np.ndarray, PX: np.ndarray) -> np.ndarray:
@@ -425,20 +612,26 @@ def _local_gain(R: np.ndarray, PX: np.ndarray) -> np.ndarray:
     return num / den
 
 
-def _carrier_signals(original: np.ndarray, rate: int, key: bytes) -> list[np.ndarray]:
+def _carrier_signals(original: np.ndarray, rate: int, key: bytes, start: int = 0) -> list[np.ndarray]:
     """Time signals of the real carrier and each decoy, unmodulated, as the mono downmix of
-    the marked channels' carriers (the reader works on the mean of all channels)."""
+    the marked channels' carriers (the reader works on the mean of all channels). `original`
+    holds samples `start` on of the original sound (framed as the whole sound is); near its ends,
+    where the sound it does not hold would count, the carriers are not the marker's."""
     two = original.reshape(len(original), -1).astype(np.float64)
     whichs = ["mark", *range(N_DECOYS)]
     out = [np.zeros(len(two)) for _ in whichs]
+    if len(two) == 0:
+        return out
+    hp = hop(rate)
+    ka, kb = start // hp, (start + len(two) - 1) // hp + 2
+    band = _band(np.fft.rfftfreq(_frame(rate)[0], 1 / rate))
     for ch in _marked_channels(two.shape[1]):
-        f, X = _stft(two[:, ch], rate)
-        b = _band(f)
-        S = 10 ** (LEVEL_DB / 20) * _shape(X)[b]
+        X = _frames_at(two[:, ch], start, rate, ka - 1, kb + 1)
+        S = 10 ** (LEVEL_DB / 20) * _shape(X)[band, 1:-1]
         for i, w in enumerate(whichs):
-            full = np.zeros(X.shape, np.complex128)
-            full[b] = S * carrier_chips(key, w, b.stop - b.start, X.shape[1])
-            out[i] += _istft(full, rate, len(two)) / two.shape[1]
+            full = np.zeros((X.shape[0], kb - ka), np.complex128)
+            full[band] = S * carrier_chips(key, w, band.stop - band.start, kb - ka, ka)
+            out[i] += _samples_at(full, ka, rate, start, start + len(two)) / two.shape[1]
     return out
 
 
@@ -541,19 +734,49 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
     """Read the audio bits of `suspect` against `original` (both (n,) or (n, channels) floats;
     `original` at `rate`, `suspect` at `suspect_rate`, default the same). `offset` is the
     original time (s) at the suspect's start when known (e.g. from the picture's time map)."""
+    nb = n_bits(len(original), rate) if n_bits_ is None else n_bits_
+    return finish(read_sums(suspect, original, rate, key, nb, offset, suspect_rate), nb)
+
+
+def read_pieces(pieces, rate: int, key: bytes, nb: int, tick=None) -> AudioReading:
+    """Read a suspect a stretch at a time: `pieces` yields (suspect samples, original samples,
+    the original's first sample's place in the whole original sound (a whole number of hops),
+    the original time (s, from that first sample) at the suspect's start, or None). Each needs
+    only its own stretch of the original; their sums are calibrated together, as one read.
+    `tick`, if given, runs after each piece."""
+    total = Sums.zero(nb)
+    count = 0
+    for sus, orig, start, offset in pieces:
+        total.add(read_sums(sus, orig, rate, key, nb, offset, start=start))
+        count += 1
+        if tick:
+            tick()
+    r = finish(total, nb)
+    r.info["pieces"] = count
+    return r
+
+
+def read_sums(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, nb: int,
+              offset: float | None = None, suspect_rate: int | None = None, start: int = 0) -> Sums:
+    """The sums one read adds (`Sums`), uncalibrated. `original` holds samples `start` on of the
+    original sound, `start` a whole number of hops (frames and bits are counted on the whole sound)."""
+    hp = hop(rate)
+    if start % hp:
+        raise ValueError(f"start {start} is not a whole number of hops ({hp})")
     orig = _mono(original)
     sus = _mono(suspect)
     if suspect_rate and suspect_rate != rate:
         g = math.gcd(int(rate), int(suspect_rate))
         sus = resample_poly(sus, rate // g, suspect_rate // g)
-    nb = n_bits(len(orig), rate) if n_bits_ is None else n_bits_
+    out = Sums.zero(nb)
+    if len(sus) < rate or len(orig) < rate:
+        return out
     cands = coarse_candidates(sus, orig, rate, offset)
     speed, off, peak = cands[0]
-    carriers = _carrier_signals(original, rate, key)
+    carriers = _carrier_signals(original, rate, key, start)
     f, X0 = _stft(orig, rate)
     b = _band(f)
-    fb = frame_bits(X0.shape[1], rate)
-    n, hop = _frame(rate)
+    fb = frame_bits(X0.shape[1], rate, start // hp)
 
     tries = []
     lu = _line_up_resampled(sus, orig, rate, cands)
@@ -562,11 +785,21 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
     if abs(speed - 1) > 0.004 or lu is None:
         tries.append(_evidence_tempo(_line_up_tempo(sus, orig, rate, speed, off), X0, carriers, rate, b, fb, nb))
     if not tries:
+        return out
+    sums, fit, lu_used = min(tries, key=lambda t: t[1])  # the lineup that explains the programme best
+    sums.lineups = [(lu_used.speed, start / rate + lu_used.offset, lu_used.mode, float(fit), peak,
+                     {t[2].mode: float(t[1]) for t in tries})]
+    return sums
+
+
+def finish(s: Sums, nb: int) -> AudioReading:
+    """The reading the sums give: z per bit calibrated on the decoys, presence, and only the bits
+    expected to carry signal (see `read`)."""
+    if not s.lineups:
         z0 = np.zeros(nb)
-        return AudioReading(z0, z0.copy(), z0.copy(), np.zeros((N_DECOYS, nb)), 0.0, speed, off, "none", 1.0,
-                            dict(peak=peak), z0.copy(), z0.copy())
-    best = min(tries, key=lambda t: t[1])               # the lineup that explains the programme best
-    (z, corr, scale, energy), fit, lu_used = best
+        return AudioReading(z0, z0.copy(), z0.copy(), np.zeros((N_DECOYS, nb)), 0.0, 1.0, 0.0, "none", 1.0,
+                            dict(peak=0.0), z0.copy(), z0.copy())
+    z, corr, scale, energy = _bit_stats(s)
     used = z[0] != 0
     expected = np.where(scale[0] > 0, energy / np.where(scale[0] > 0, scale[0], 1), 0.0)
     if used.sum() >= 8:
@@ -589,9 +822,9 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
         strength = math.sqrt(max(gain2, 0.0) / max(float(np.mean(expected[used] ** 2)), 1e-12))
     expected = strength * expected
     zout = np.where(used & (expected >= MIN_EXPECTED), z[0], 0.0)
-    return AudioReading(zout, corr[0], scale[0], z[1:], presence, lu_used.speed, lu_used.offset, lu_used.mode,
-                        float(fit), dict(peak=peak, strength=strength, fits={t[2].mode: float(t[1]) for t in tries}),
-                        expected, z[0])
+    speed, offset, mode, fit, peak, fits = s.lineups[0]
+    return AudioReading(zout, corr[0], scale[0], z[1:], presence, speed, offset, mode, fit,
+                        dict(peak=peak, strength=strength, fits=fits, covered=int(used.sum())), expected, z[0])
 
 
 def _evidence_resampled(lu: Lineup, orig, carriers, rate, b, fb, nb):
@@ -613,7 +846,7 @@ def _evidence_resampled(lu: Lineup, orig, carriers, rate, b, fb, nb):
         cc[lo:hi] = _apply(c, h)[lo:hi]
         Ts.append(g * _stft(cc, rate)[1][b])
     fit = np.sum(np.abs(Res[:, ok]) ** 2) / (np.sum(np.abs(R[:, ok]) ** 2) + 1e-30)
-    return _bit_stats(Res, Ts, fb, ok, nb), fit, lu
+    return _bit_sums(Res, Ts, fb, ok, nb), fit, lu
 
 
 def _evidence_tempo(lu: Lineup, X0, carriers, rate, b, fb, nb):
@@ -627,4 +860,4 @@ def _evidence_tempo(lu: Lineup, X0, carriers, rate, b, fb, nb):
     Ts = [np.where(ok[None, :], g * H[:, None] * _stft(c, rate)[1][b][:, :R.shape[1]], 0) for c in carriers]
     fit = np.sum(np.abs(Res[:, ok]) ** 2) / (np.sum(np.abs(R[:, ok]) ** 2) + 1e-30)
     fbb = fb[:R.shape[1]]
-    return _bit_stats(Res, Ts, fbb, ok, nb), fit, lu
+    return _bit_sums(Res, Ts, fbb, ok, nb), fit, lu

@@ -218,3 +218,100 @@ def test_another_rate_is_read(marked):
     low = resample_poly(y.mean(1), 1, 3)                     # 16 kHz mono
     r = audio.read(low, x, RATE, KEY, suspect_rate=16000)
     assert agreement(r, bits) >= 0.97
+
+
+# ---------- a film's sound, a stretch at a time ----------
+
+def mark_streamed(x: np.ndarray, bits_by_id: dict, chunk: int, feed: int) -> dict:
+    """Mark `x` for several recipients as embed does: the sound handed over `feed` samples at a
+    time, the per-film work done once per stretch, only the signs per recipient."""
+    m = audio.Marker(RATE, KEY, 1 if x.ndim == 1 else x.shape[1], chunk=chunk)
+    got = {rid: [] for rid in bits_by_id}
+    for i in range(0, len(x), feed):
+        for stretch in m.push(x[i:i + feed]):
+            for rid, bits in bits_by_id.items():
+                got[rid].append(stretch.signed(bits))
+    for stretch in m.close():
+        for rid, bits in bits_by_id.items():
+            got[rid].append(stretch.signed(bits))
+    return {rid: (np.concatenate(parts) if parts else np.zeros((0, m.channels))).reshape(x.shape)
+            for rid, parts in got.items()}
+
+
+def test_a_long_sound_marked_a_stretch_at_a_time_is_the_whole_sound_marked():
+    x = programme(9.0, seed=21)
+    n = audio.n_bits(len(x), RATE)
+    bits = {rid: code(KEY, rid, n) for rid in ("r001", "r002")}
+    for chunk, feed in ((1 << 16, 7777), (1 << 17, 48000), (1 << 22, len(x))):
+        got = mark_streamed(x, bits, chunk, feed)
+        for rid, b in bits.items():
+            whole = audio.mark(x, RATE, KEY, b)
+            assert got[rid].shape == x.shape
+            assert np.max(np.abs(got[rid] - whole)) < 1e-9, (chunk, feed, rid)
+    assert not np.allclose(got["r001"], got["r002"])
+
+
+def test_the_sign_work_is_the_mark():
+    """One film-wide carrier split by even and odd bits, signed per recipient, is the mark."""
+    x = programme(5.0, seed=22)
+    n = audio.n_bits(len(x), RATE)
+    b = code(KEY, "r003", n)
+    y = mark_streamed(x, {"r003": b}, 1 << 16, len(x))["r003"]
+    r = audio.read(y, x, RATE, KEY)
+    assert agreement(r, b) == 1.0 and r.used.sum() >= 0.9 * n
+
+
+def test_five_one_marks_left_right_and_centre_only():
+    rng = np.random.default_rng(5)
+    st = programme(6.0, seed=23)
+    six = np.stack([st[:, 0], st[:, 1], 0.7 * st[:, 0] + 0.3 * st[:, 1],          # FL FR FC
+                    0.5 * rng.standard_normal(len(st)) * 0.05,                     # LFE
+                    0.4 * st[:, 1], 0.4 * st[:, 0]], 1)                            # surrounds
+    b = code(KEY, "r001", audio.n_bits(len(six), RATE))
+    y = mark_streamed(six, {"r001": b}, 1 << 16, 30000)["r001"]
+    assert all(np.any(y[:, c] != six[:, c]) for c in (0, 1, 2))
+    assert all(np.array_equal(y[:, c], six[:, c]) for c in (3, 4, 5))
+    r = audio.read(y, six, RATE, KEY)
+    assert agreement(r, b) == 1.0
+
+
+def test_a_short_sound_and_silence_stream_too():
+    x = np.zeros((3000, 2))
+    y = mark_streamed(x, {"r001": code(KEY, "r001", 1)}, 1 << 16, 1000)["r001"]
+    assert np.array_equal(y, x)
+    assert mark_streamed(np.zeros((0, 2)), {"r001": code(KEY, "r001", 0)}, 1 << 16, 1000)["r001"].shape == (0, 2)
+
+
+def test_a_read_in_pieces_gives_the_bits_of_the_whole_read(marked):
+    """A suspect read a stretch at a time against only the original's sound around it (as the trace
+    reads a film) gives the bits the proof's whole-signal read gives."""
+    x = programme(30.0, seed=24)
+    n = audio.n_bits(len(x), RATE)
+    bits = code(KEY, "r002", n)
+    y = audio.mark(x, RATE, KEY, bits)
+    lo, hi = int(4.1 * RATE), int(27.9 * RATE)
+    suspect = y[lo:hi] + np.random.default_rng(3).standard_normal((hi - lo, 2)) * 0.002
+    whole = audio.read(suspect, x, RATE, KEY)
+    hop = audio.hop(RATE)
+    pieces = []
+    for a in range(0, hi - lo, 8 * RATE):                          # 8 s of suspect at a time
+        b = min(hi - lo, a + 8 * RATE)
+        o0 = (lo + a - 3 * RATE) // hop * hop                       # the original 3 s either side, on the frame grid
+        o1 = lo + b + 3 * RATE
+        pieces.append((suspect[a:b], x[o0:o1], o0, (lo + a - o0) / RATE))
+    chunked = audio.read_pieces(pieces, RATE, KEY, n)
+    both = (whole.z != 0) & (chunked.z != 0)
+    assert both.sum() >= 0.95 * max((whole.z != 0).sum(), (chunked.z != 0).sum())
+    assert np.array_equal(whole.z[both] > 0, chunked.z[both] > 0)
+    assert agreement(chunked, bits) == 1.0 and agreement(whole, bits) == 1.0
+    assert chunked.presence > 20 and chunked.info["pieces"] == len(pieces)
+
+
+def test_a_piece_that_does_not_line_up_shows_no_mark():
+    """Sound from somewhere else: the presence test (no codeword) says no mark; the trace then
+    takes no bits from it (`detect`)."""
+    x = programme(20.0, seed=25)
+    n = audio.n_bits(len(x), RATE)
+    other = programme(8.0, seed=26)
+    r = audio.read_pieces([(other, x, 0, 5.0)], RATE, KEY, n)
+    assert r.presence < 3
