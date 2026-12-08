@@ -280,9 +280,10 @@ MARK_STRENGTHS = (
 # Beside what the page offers: the two longer patterns as Stronger, for a job that still holds one.
 MARK_BENCH: dict[tuple[float, float], str] = {(a, seg): "" for a, _, _ in MARK_STRENGTHS for seg in MARK_SEGMENTS} | {
     (1.8, 2.0): "", (1.8, 4.0): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
-TESTED_TIP = ("Copies made with these settings were re-encoded, shrunk, cropped, cut to short clips, filmed in "
-              "simulation and mixed together, 19 cases in all, and each trace named the right people. The figures "
-              "are in the README, under Bench results.")
+TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to short clips, "
+              "filmed in simulation and mixed together, 19 cases in all, and each trace named the right people. "
+              "Not every Quality, encoder and name size was run with them: the README says which, under Bench "
+              "results.")
 ADVANCED_WORDS = ("Both patterns were put through the same tests as Standard, with each of the three strengths. "
                   "Change it only if you know why.")
 SEGMENT_HINT = ("How often the hidden pattern changes. Every 0.5 s puts twice as much of a copy's code in each "

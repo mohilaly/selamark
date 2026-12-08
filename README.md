@@ -146,7 +146,7 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 
 ## Bench results: every hidden-mark setting the app offers (8 Dec 2026)
 
-`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, rounded towards the weaker claim. The phone recording is simulated, not filmed.
+`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim (the bench stores the exponent to one decimal, and that half step is given away too). The phone recording is simulated, not filmed.
 
 | Hidden mark | Pattern | Encoder, Quality | Name size | Cases passed | VMAF (lowest frame) | PSNR dB | z, re-encode | z, 20 s excerpt | z, simulated phone recording (bound) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -154,11 +154,11 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 | Lighter (0.8) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 96.7 (93.2) | 48.1 | 22.8 | 6.8 | 8.5 (10^-17) |
 | Standard (1.2) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 96.0 (91.3) | 47.2 | 32.0 | 9.5 | 14.6 (10^-54) |
 | Standard (1.2) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 95.7 (91.4) | 46.7 | 23.2 | 7.0 | 11.8 (10^-35) |
-| Stronger (1.8) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 94.4 (87.5) | 45.5 | 32.4 | 9.5 | 18.4 (10^-100) |
+| Stronger (1.8) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 94.4 (87.5) | 45.5 | 32.4 | 9.5 | 18.4 (10^-99) |
 | Stronger (1.8) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 93.8 (87.6) | 44.8 | 23.5 | 7.0 | 14.7 (10^-62) |
 | Stronger (1.8) | 2 s | x264, CRF 17 | 100 % | 19 of 19 | 93.4 (87.4) | 44.5 | 16.8 | 4.8 | 10.8 (10^-34) |
 | Stronger (1.8) | 4 s | x264, CRF 17 | 100 % | 18 of 19 | 93.2 (87.4) | 44.3 | 11.9 | not named (3.0) | 8.2 (10^-21) |
-| 0.6, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 97.0 (94.0) | 48.7 | 22.4 | 6.8 | 6.3 (10^-9) |
+| 0.6, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 97.0 (94.0) | 48.7 | 22.4 | 6.8 | 6.3 (10^-8) |
 | 2.4, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 91.5 (83.2) | 43.1 | 23.6 | 7.1 | 15.8 (10^-78) |
 | Lighter (0.8) | 1 s | x264, CRF 17 | 200 %, header and footer | 19 of 19 | 96.7 (93.2) | 48.1 | 22.8 | 6.9 | 8.2 (10^-15) |
 | Standard (1.2) | 1 s | x264, CRF 17 | 200 %, header and footer | 19 of 19 | 95.7 (91.4) | 46.7 | 23.2 | 7.0 | 11.5 (10^-33) |
@@ -172,7 +172,7 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 
 What it shows:
 
-- **Every hidden-mark setting the Mark page offers passed all 19 cases:** Lighter, Standard and Stronger, each with a pattern every 0.5 s and every 1 s, at the Quality a job starts with. Quality, encoder and name size were tried at their far ends with the weaker marks (the rows below those), not in every combination: the lowest Quality with both patterns for x264 and NVENC, VideoToolbox and the largest name with the 1 s pattern only. The right people were named, nobody else was, and the unmarked encode gave "mark not found".
+- **Every hidden-mark setting the Mark page offers passed all 19 cases:** Lighter, Standard and Stronger, each with a pattern every 0.5 s and every 1 s, at the Quality a job starts with. The lowest Quality (CRF 30), each encoder and the largest name were tried with the weaker marks (the rows below those), not in every combination: the lowest Quality with both patterns for x264 and NVENC, VideoToolbox and the largest name with the 1 s pattern only. No Quality above the one a job starts with (CRF 17; the page goes up to CRF 10) was benched. The page's TESTED stands for the strength and the pattern. The right people were named, nobody else was, and the unmarked encode gave "mark not found".
 - **A shorter pattern reads more clearly, a longer one worse.** As Stronger, the 20 s excerpt scored 9.5, 7.0 and 4.8 with a pattern every 0.5, 1 and 2 s, and with 4 s it could not be named (3.0: "not enough evidence", nobody named). So 2 s and 4 s are not offered.
 - **Strength changes the picture more than it changes most answers.** Re-encodes score about the same from 0.6 to 2.4 grey levels. The simulated phone recording is where strength counts: 6.3 at 0.6, 8.5 as Lighter, 11.8 as Standard, 14.7 as Stronger. 0.6 and 2.4 were run to see the margins and are not offered.
 - **The lowest Quality and the largest name passed with the weakest mark offered:** Lighter at CRF 30 with x264 and NVENC (each with both patterns) and with VideoToolbox (the 1 s pattern), and Lighter with the visible name at 200 % with a header and a footer, each 19 of 19. So did Standard with NVENC at CRF 30, with VideoToolbox at CRF 17, and with the largest name. The VideoToolbox copies were made on an Apple silicon Mac and benched on the PC.

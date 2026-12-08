@@ -201,22 +201,24 @@ class PairLoader(QObject):
         return val
 
     def make(self, src: TraceSource, m: Moment, sizes, reveal: bool, who: str | None = None) -> Shown:
-        """The pair for one moment, now (from the cache where it can)."""
+        """The pair for one moment, now (from the cache where it can). What is kept is kept under the
+        trace it was made for: two jobs can share a file and differ in their key or Pre-filter, and a
+        decode for the trace shown before can end after the next one opened."""
         s_size, o_size = sizes
         jobs = {}
         if m.suspect is not None:
-            jobs["s"] = self._pool.submit(self._cached, ("s", src.suspect, m.suspect, s_size),
+            jobs["s"] = self._pool.submit(self._cached, ("s", src, m.suspect, s_size),
                                           lambda: to_qimage(grab_frame(src.suspect, m.suspect / src.fps, s_size)))
         if m.original is not None:
-            jobs["o"] = self._pool.submit(self._cached, ("o", src.original, m.original, o_size),
+            jobs["o"] = self._pool.submit(self._cached, ("o", src, m.original, o_size),
                                           lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
                                                                        src.pre_filter)))
         if reveal and m.suspect is not None and m.original is not None:
-            jobs["r"] = self._pool.submit(self._cached, ("r", src.manifest, src.suspect, m.suspect, m.original),
+            jobs["r"] = self._pool.submit(self._cached, ("r", src, m.suspect, m.original),
                                           lambda: mark_residual(src.manifest, src.suspect, src.original,
                                                                 m.suspect, m.original))
         if reveal and who and m.original is not None:
-            jobs["g"] = self._pool.submit(self._cached, ("g", src.manifest, src.original, m.original, who),
+            jobs["g"] = self._pool.submit(self._cached, ("g", src, m.original, who),
                                           lambda: mark_given(src.manifest, src.original, m.original, who))
         got = {k: f.result() for k, f in jobs.items()}
         problems = [str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"]

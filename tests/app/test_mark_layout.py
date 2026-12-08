@@ -548,3 +548,11 @@ def test_a_message_closed_in_a_sheet_gives_its_room_back(window, fake_source):
     QTest.qWait(20)
     assert sheet.card.height() == plain
 
+
+
+def test_the_tested_tip_says_what_was_tested_and_what_was_not():
+    """TESTED stands for the strength and the pattern. It must not read as if every Quality, encoder
+    and name size had been run with them."""
+    tip = model.TESTED_TIP
+    assert "this strength and pattern" in tip and "these settings" not in tip
+    assert "Not every Quality, encoder and name size" in tip and "README" in tip
