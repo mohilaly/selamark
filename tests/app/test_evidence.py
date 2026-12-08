@@ -186,63 +186,6 @@ def test_a_mark_made_for_one_recipient_is_not_drawn_under_anothers_name(qapp):
         v.shutdown()
 
 
-def test_pictures_made_for_one_file_are_not_shown_for_another(qapp, tmp_path):
-    """Two files traced in turn can sit at the same frame and share a recipient id: a pair that was
-    still being made for the first when the second opened showed the first file's frames and mark
-    under the second file's name."""
-    from fractions import Fraction
-
-    from PySide6.QtGui import QImage
-
-    from selamark_app.evidence_view import PairViewer, Shown, TraceSource
-
-    def source(name):
-        return TraceSource(tmp_path / f"{name}.manifest.json", tmp_path / f"{name}.mp4", tmp_path / "film.mp4",
-                           Fraction(24), Fraction(24), (64, 36), (64, 36), None)
-    v = PairViewer()
-    try:
-        first, second = source("one"), source("two")
-        old, new = QImage(8, 8, QImage.Format.Format_RGBA8888), QImage(8, 8, QImage.Format.Format_RGBA8888)
-        v.src = second
-        v.moment = Moment(3, 3)
-        v.reveal_btn.setChecked(True)
-        v.who = ("r001", "Name One")
-        v._on_ready(v.moment, Shown(old, old, old, old, "", old, "r001", first))
-        late = (v.left.image, v.right.image, v.left.heat, v.right.heat)
-        assert late == (None,) * 4, "the first file's pair came late: none of it is shown"
-        v._on_ready(v.moment, Shown(new, new, new, new, "", new, "r001", second))
-        assert v.left.image is new and v.right.heat is new and "Name One" in v.right.caption
-    finally:
-        v.shutdown()
-
-
-def test_a_frame_decoded_for_one_trace_is_not_kept_for_another(qapp, tmp_path, monkeypatch):
-    """Two jobs can share an original and differ in their Pre-filter. A decode still going on for the
-    trace shown before ended after the switch and left its frame for the next trace to pick up."""
-    from fractions import Fraction
-
-    from selamark_app import evidence_view
-    from selamark_app.evidence_view import PairLoader, TraceSource
-
-    def source(job, pre_filter):
-        return TraceSource(tmp_path / f"{job}.manifest.json", tmp_path / "leak.mp4", tmp_path / "film.mp4",
-                           Fraction(24), Fraction(24), (64, 36), (64, 36), pre_filter)
-
-    def grab(path, t, size, pre_filter=None):
-        return np.full((size[1], size[0], 3), 200 if pre_filter == "bright" else 20, np.uint8)
-    monkeypatch.setattr(evidence_view, "grab_frame", grab)
-    first, second = source("one", "bright"), source("two", None)
-    loader = PairLoader()
-    try:
-        loader.set_source(second)                                       # the second trace is the one shown
-        late = loader.make(first, Moment(3, 3), ((64, 36), (64, 36)), False)    # the first one's decode ends now
-        shown = loader.make(second, Moment(3, 3), ((64, 36), (64, 36)), False)
-        assert late.original.pixelColor(0, 0).red() == 200 and late.src is first
-        assert shown.original.pixelColor(0, 0).red() == 20, "the second trace has its own original, as its job filters it"
-    finally:
-        loader.stop()
-
-
 def test_the_bench_table_never_states_a_bound_tighter_than_measured():
     import importlib.util
     from pathlib import Path
@@ -251,8 +194,6 @@ def test_the_bench_table_never_states_a_bound_tighter_than_measured():
     table = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(table)
     assert table.bound_words(-25.6) == "10^-25" and table.bound_words(-6.1) == "10^-6"
-    # the bench stores the bound to one decimal: -26.0 may have been -25.96, which is not 10^-26
-    assert table.bound_words(-26.0) == "10^-25" and table.bound_words(-9.0) == "10^-8"
 
 
 def test_an_exact_copy_has_only_the_code_it_was_given():

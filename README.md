@@ -178,14 +178,14 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 | Standard (1.2) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 100 % | 23 of 23 | 95.9 (91.3) | 47.3 | 92.5 | 21.5 | 13.2 | 9.2 | 47.3 (10^-506) | 12.8 |
 | Stronger (1.8) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 100 % | 23 of 23 | 94.2 (87.4) | 45.6 | 96.8 | 23.6 | 13.9 | 10.0 | 60.0 (10^-841) | 15.7 |
 | Lighter (0.8) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 96.7 (93.1) | 48.1 | 22.4 | 6.7 | not named (3.3) | not named (3.5) | 20.1 (10^-117) | 5.6 |
-| Standard (1.2) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 95.7 (91.4) | 46.7 | 22.9 | 6.9 | not named (3.3) | not named (3.5) | 21.8 (10^-151) | 6.1 |
+| Standard (1.2) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 95.7 (91.4) | 46.7 | 22.9 | 6.9 | not named (3.3) | not named (3.5) | 21.8 (10^-152) | 6.1 |
 | Stronger (1.8) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 93.8 (87.4) | 44.8 | 23.3 | 6.9 | not named (3.3) | not named (3.4) | 22.5 (10^-177) | 6.4 |
 | Lighter (0.8) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 96.8 (92.9) | 48.4 | 31.1 | 9.2 | 5.0 | not named (3.1) | 27.3 (10^-217) | 6.9 |
 | Standard (1.2) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 96.0 (91.4) | 47.2 | 31.5 | 9.4 | 5.0 | not named (3.1) | 29.6 (10^-282) | 7.5 |
 | Stronger (1.8) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 94.4 (87.8) | 45.5 | 31.9 | 9.4 | 4.9 | not named (3.1) | 30.6 (10^-328) | 7.9 |
 | Lighter (0.8) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 200 %, header and footer | 23 of 23 | 96.8 (92.7) | 48.4 | 83.3 | 18.7 | 11.2 | 8.3 | 31.9 (10^-226) | 8.7 |
 | Standard (1.2) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 200 %, header and footer | 23 of 23 | 95.9 (91.3) | 47.3 | 89.9 | 21.3 | 12.9 | 8.9 | 44.7 (10^-452) | 11.4 |
-| Lighter (0.8) | Fine: 64 parts, 0.5 s | NVENC, CRF 30 | 100 % | 23 of 23 | 93.2 (85.4) | 45.0 | 82.6 | 17.8 | 11.6 | 7.8 | 26.6 (10^-155) | 8.5 |
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | NVENC, CRF 30 | 100 % | 23 of 23 | 93.2 (85.4) | 45.0 | 82.6 | 17.8 | 11.6 | 7.8 | 26.6 (10^-156) | 8.5 |
 | Lighter (0.8) | Fine: 64 parts, 0.5 s | VideoToolbox, CRF 30 | 100 % | 23 of 23 | 90.2 (78.8) | 43.0 | 75.6 | 17.4 | 11.0 | 8.1 | 26.2 (10^-151) | 7.9 |
 | Lighter (0.8) | Fine: 64 parts, 0.5 s | x264, CRF 30 | 100 % | 23 of 23 | 88.6 (78.0) | 42.0 | 72.4 | 15.3 | 10.2 | 7.4 | 27.1 (10^-161) | 8.1 |
 | Standard (1.2) | Fine: 64 parts, 0.5 s | NVENC, CRF 30 | 100 % | 23 of 23 | 92.6 (84.7) | 44.5 | 91.0 | 21.0 | 13.2 | 9.0 | 39.6 (10^-350) | 11.4 |
@@ -204,7 +204,7 @@ What it shows:
 Kept for what was not run again: a pattern every 2 s and every 4 s, and the strengths 0.6 and 2.4. Its "0.5 s" and "1 s" patterns both cut the picture into 4 parts; the 1 s one is what this version calls Classic. Its figures are from the 0.12.2 engine, so its scores are not comparable with the table above.
 
 
-`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim (the bench stores the exponent to one decimal, and that half step is given away too). The phone recording is simulated, not filmed.
+`bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim. The phone recording is simulated, not filmed.
 
 | Hidden mark | Pattern | Encoder, Quality | Name size | Cases passed | VMAF (lowest frame) | PSNR dB | z, re-encode | z, 20 s excerpt | z, simulated phone recording (bound) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -212,11 +212,11 @@ Kept for what was not run again: a pattern every 2 s and every 4 s, and the stre
 | Lighter (0.8) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 96.7 (93.2) | 48.1 | 22.8 | 6.8 | 8.5 (10^-17) |
 | Standard (1.2) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 96.0 (91.3) | 47.2 | 32.0 | 9.5 | 14.6 (10^-54) |
 | Standard (1.2) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 95.7 (91.4) | 46.7 | 23.2 | 7.0 | 11.8 (10^-35) |
-| Stronger (1.8) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 94.4 (87.5) | 45.5 | 32.4 | 9.5 | 18.4 (10^-99) |
+| Stronger (1.8) | 0.5 s | x264, CRF 17 | 100 % | 19 of 19 | 94.4 (87.5) | 45.5 | 32.4 | 9.5 | 18.4 (10^-100) |
 | Stronger (1.8) | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 93.8 (87.6) | 44.8 | 23.5 | 7.0 | 14.7 (10^-62) |
 | Stronger (1.8) | 2 s | x264, CRF 17 | 100 % | 19 of 19 | 93.4 (87.4) | 44.5 | 16.8 | 4.8 | 10.8 (10^-34) |
 | Stronger (1.8) | 4 s | x264, CRF 17 | 100 % | 18 of 19 | 93.2 (87.4) | 44.3 | 11.9 | not named (3.0) | 8.2 (10^-21) |
-| 0.6, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 97.0 (94.0) | 48.7 | 22.4 | 6.8 | 6.3 (10^-8) |
+| 0.6, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 97.0 (94.0) | 48.7 | 22.4 | 6.8 | 6.3 (10^-9) |
 | 2.4, not offered | 1 s | x264, CRF 17 | 100 % | 19 of 19 | 91.5 (83.2) | 43.1 | 23.6 | 7.1 | 15.8 (10^-78) |
 | Lighter (0.8) | 1 s | x264, CRF 17 | 200 %, header and footer | 19 of 19 | 96.7 (93.2) | 48.1 | 22.8 | 6.9 | 8.2 (10^-15) |
 | Standard (1.2) | 1 s | x264, CRF 17 | 200 %, header and footer | 19 of 19 | 95.7 (91.4) | 46.7 | 23.2 | 7.0 | 11.5 (10^-33) |

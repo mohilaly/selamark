@@ -287,27 +287,23 @@ class JobsPage(QWidget):
     # ---------- Make Reference: an older job's film, read once ----------
 
     def _say_reference(self, e: LibraryEntry | None) -> None:
-        """Make Reference is offered for a job whose original film is at hand; while one is made, the
-        button cancels it. A job that has a reference is offered Make Reference Again: "saved" says
-        only that the file is there at its size, and one a trace found damaged is repaired this way."""
+        """Make Reference is offered for a job without a reference (or whose reference is gone) whose
+        original film is at hand; while one is made, the button cancels it."""
         busy = self.ref_driver.busy
-        s = reference_status(e) if e is not None else None
-        self.make_ref_btn.setText("Cancel Reference" if busy else
-                                  "Make Reference Again" if s is Status.SAVED else "Make Reference")
+        self.make_ref_btn.setText("Cancel Reference" if busy else "Make Reference")
         if busy:
             self.make_ref_btn.setEnabled(self.ref_driver.run.phase is Phase.RUNNING)
             self.make_ref_btn.setToolTip(f"Stop making the reference of {self._ref_job.job}")
             return
+        s = reference_status(e) if e is not None else None
         here = e is not None and e.original_path.exists()
-        self.make_ref_btn.setEnabled(e is not None and s is not None and here)
+        self.make_ref_btn.setEnabled(e is not None and s in (Status.NONE, Status.MISSING, Status.DAMAGED) and here)
         self.make_ref_btn.setToolTip(
             "" if e is None else
+            "This job already has its saved reference." if s is Status.SAVED else
             "Its key file can't be read." if s is None else
             f"Needs the original film, which is not at {e.original_path}. Relink it on the Trace page first."
             if not here else
-            "This job has its saved reference. If a trace said it can't be used, read the original film once more "
-            "and save a new one in its place. The one it has stays until the new one is whole."
-            if s is Status.SAVED else
             "Read the original film once and save a small encrypted reference of it with the job's key, so a "
             "trace can run after the film is moved. The key file is updated safely.")
 

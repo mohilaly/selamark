@@ -251,8 +251,7 @@ def test_a_link_is_fetched_then_traced_and_its_answer_names_the_link(window, fak
     wait_idle(qtbot, t)
     assert not t.fetch_row.isVisible() and t.fetch_btn.isEnabled() and t.link_field.text() == ""
     got = t.files[0].facts.path
-    assert got.read_bytes() == VIDEO and got.parent == t.links_dir
-    assert t.links_dir.parent == t.store.data_dir / "cache" / "links", "a folder of this window's own in the cache"
+    assert got.read_bytes() == VIDEO and got.parent == t.store.data_dir / "cache" / "links"
     assert t.card.head.text() == "Name One" and url in t.card.source.text()
     assert t.files_view.item(0).toolTip().endswith(url)
 
@@ -276,32 +275,17 @@ def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, 
     t.fetch_cancel_btn.click()
     qtbot.waitUntil(lambda: not t.fetch_row.isVisible(), timeout=10_000)
     assert "cancelled" in t.suspect_msg.text.text().lower() and not asked
-    links = t.links_dir
+    links = t.store.data_dir / "cache" / "links"
     assert not links.exists() or not list(links.iterdir()), "no partial file is left"
 
 
 def test_files_fetched_before_are_cleared_when_the_app_starts(window, make_store, fake_source, searches, monkeypatch):
     store = make_store()
-    """Also what a window that is gone left in its own folder. A folder whose process still runs is
-    another SELAMARK window's: its files are being traced or shown there, and stay."""
-    import subprocess
-    import sys
-    store = make_store()
     links = store.data_dir / "cache" / "links"
     links.mkdir(parents=True)
     (links / "old.mp4").write_bytes(b"fetched last time")
-    gone = subprocess.Popen([sys.executable, "-c", "pass"])
-    gone.wait()
-    other = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
-    try:
-        for pid in (gone.pid, other.pid):
-            (links / str(pid)).mkdir()
-            (links / str(pid) / "film.mp4").write_bytes(b"fetched there")
-        window(store)
-        assert not (links / "old.mp4").exists() and not (links / str(gone.pid)).exists()
-        assert (links / str(other.pid) / "film.mp4").exists(), "a window still open keeps what it fetched"
-    finally:
-        other.communicate(b"")
+    window(store)
+    assert not (links / "old.mp4").exists()
 
 
 def test_the_left_column_still_fits_the_window(window, tmp_path):
@@ -344,30 +328,6 @@ def test_what_was_asked_for_and_not_traced_when_the_app_closes_is_traced_at_the_
     wait_idle(qtbot, t2)
     assert ("b.mp4", "Match · Name One") in said(t2)
     t2.watch.shutdown()
-
-
-def test_a_second_version_that_lands_while_the_first_is_traced_is_traced_too(
-        window, fake_source, searches, monkeypatch, qtbot, tmp_path):
-    """A new upload over a file being traced took the first one's place in the watch's books: when
-    the first trace ended, the second version was written down as traced, and never was."""
-    answers, held, asked = searches
-    folder = inbox(tmp_path)
-    w, t = page(window, monkeypatch)
-    fast(t)
-    t.watch_folder(folder)
-    answers["up.mp4"] = nothing()
-    held["up.mp4"] = threading.Event()
-    (folder / "up.mp4").write_bytes(b"the first upload")
-    qtbot.waitUntil(lambda: asked == ["up.mp4"], timeout=5_000)
-    (folder / "up.mp4").write_bytes(b"the second upload, longer")
-    qtbot.wait(900)
-    assert asked == ["up.mp4"], "not handed over while its first version is traced"
-    held.pop("up.mp4").set()
-    qtbot.waitUntil(lambda: asked == ["up.mp4", "up.mp4"], timeout=8_000)
-    wait_idle(qtbot, t)
-    qtbot.wait(700)
-    assert asked == ["up.mp4", "up.mp4"], "each version once"
-    t.watch.shutdown()
 
 
 def test_after_cancel_another_upload_at_the_same_name_is_traced(window, fake_source, searches, monkeypatch, qtbot,

@@ -103,7 +103,6 @@ class Shown:
     problem: str = ""
     given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
     who: str | None = None          # the id of that recipient
-    src: TraceSource | None = None  # the trace these were made for
 
 
 REFERENCE_TIP = ("The job's saved reference, read because the original film was not found: a small copy of the film "
@@ -212,26 +211,24 @@ class PairLoader(QObject):
         return val
 
     def make(self, src: TraceSource, m: Moment, sizes, reveal: bool, who: str | None = None) -> Shown:
-        """The pair for one moment, now (from the cache where it can). What is kept is kept under the
-        trace it was made for: two jobs can share a file and differ in their key or Pre-filter, and a
-        decode for the trace shown before can end after the next one opened."""
+        """The pair for one moment, now (from the cache where it can)."""
         s_size, o_size = sizes
         jobs = {}
         if m.suspect is not None:
-            jobs["s"] = self._pool.submit(self._cached, ("s", src, m.suspect, s_size),
+            jobs["s"] = self._pool.submit(self._cached, ("s", src.suspect, m.suspect, s_size),
                                           lambda: to_qimage(grab_frame(src.suspect, m.suspect / src.fps, s_size)))
         if m.original is not None:
-            jobs["o"] = self._pool.submit(self._cached, ("o", src, m.original, o_size),
+            jobs["o"] = self._pool.submit(self._cached, ("o", src.original, m.original, o_size),
                                           lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
                                                                        None if src.reference else src.pre_filter)))
         if reveal and m.suspect is not None and m.original is not None:
-            jobs["r"] = self._pool.submit(self._cached, ("r", src, m.suspect, m.original),
+            jobs["r"] = self._pool.submit(self._cached, ("r", src.manifest, src.suspect, m.suspect, m.original),
                                           lambda: mark_residual(src.manifest, src.suspect,
                                                                 None if src.reference else src.original,
                                                                 m.suspect, m.original,
                                                                 src.original if src.reference else None))
         if reveal and who and m.original is not None:
-            jobs["g"] = self._pool.submit(self._cached, ("g", src, m.original, who),
+            jobs["g"] = self._pool.submit(self._cached, ("g", src.manifest, src.original, m.original, who),
                                           lambda: mark_given(src.manifest, None if src.reference else src.original,
                                                              m.original, who, src.original if src.reference else None))
         got = {k: f.result() for k, f in jobs.items()}
@@ -247,7 +244,7 @@ class PairLoader(QObject):
             if img.get("g") is not None:
                 given = heat_image(img["g"])
         return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given,
-                     who if given is not None else None, src)
+                     who if given is not None else None)
 
 
 def heat_image(r: np.ndarray) -> QImage:
@@ -573,9 +570,7 @@ class PairViewer(QFrame):
             self.loader.prepare(self.samples, self._sizes(), on, self.who[0] if self.who else None)
 
     def _on_ready(self, m: Moment, shown: Shown) -> None:
-        # A pair made for another moment, or for the trace shown before this one (two files can sit at
-        # the same frame and share a recipient id), is not this one's: the one asked for since comes next.
-        if m != self.moment or shown.src is not self.src:
+        if m != self.moment:
             return
         reveal = self.reveal_btn.isChecked()
         if m.suspect is not None:

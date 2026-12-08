@@ -117,15 +117,6 @@ class SourceChanged(EngineError, RuntimeError):
         super().__init__(f"{path} changed while its copies were made; nothing was published")
 
 
-class SuspectChanged(EngineError, RuntimeError):
-    """The file being traced was replaced or written to while it was read: an answer would be recorded
-    against the SHA-256 of a file that is no longer the one read, so none is given."""
-
-    def __init__(self, path: Path):
-        self.path = Path(path)
-        super().__init__(f"{path} changed while it was traced; no answer was recorded")
-
-
 class UnreadableVideo(EngineError, RuntimeError):
     """ffmpeg stopped while decoding `path` (a damaged or cut-short file, or a chain it cannot run)."""
 
@@ -155,8 +146,8 @@ class ReferenceDamaged(EngineError, ValueError):
 
 class ReferenceNotMade(EngineError, RuntimeError):
     """A job's reference was not made, and nothing of it was left: the film changed while it was
-    read (the reference would not be of the film the copies came from), or another window is making
-    this job's reference now. `why` says which, as the end of a sentence."""
+    read (the reference would not be of the film the copies came from). `why` says so, as the end of
+    a sentence."""
 
     def __init__(self, why: str):
         self.why = why

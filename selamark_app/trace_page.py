@@ -6,7 +6,6 @@ says of each who it names, and the file picked there is the one the page shows."
 from __future__ import annotations
 
 import contextlib
-import os
 import queue
 import shutil
 import threading
@@ -25,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QWidget)
 
 from sela_mark.checks import checks_log
-from sela_mark.embed import Manifest, identity
+from sela_mark.embed import Manifest
 from sela_mark.reference import opened
 
 from . import engine, fetch, report, theme
@@ -52,8 +51,6 @@ EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
 VIDEO_FILTER = f"Video files ({' '.join('*' + e for e in VIDEO_EXTS)});;All files (*)"
 SAID = Qt.ItemDataRole.UserRole + 1         # a file in the list: what is said of it
 SAID_TONE = Qt.ItemDataRole.UserRole + 2    # and the tone of that (a key of theme.TONE)
-CHANGED_SINCE = ("This file was changed or replaced after it was traced, so its pictures are not shown: they would "
-                 "be another file's. Trace it again.")
 
 
 @dataclass(eq=False)
@@ -515,7 +512,7 @@ class TracePage(QWidget):
         self.fetch_timer = QTimer(self)
         self.fetch_timer.setInterval(100)
         self.fetch_timer.timeout.connect(self._fetch_poll)
-        self._clear_links()                 # files fetched last time: their answers are gone too
+        shutil.rmtree(self.links_dir, ignore_errors=True)   # files fetched last time: their answers are gone too
         self._build()
         self.set_library(library)
         self.watch.resume()
@@ -1155,11 +1152,6 @@ class TracePage(QWidget):
         o = self.outcome
         if o is None or o.trace is None or o.trace.evidence is None:
             return False
-        if not self._same_file(o):
-            # The pictures would be read from another file than the one this answer is about.
-            self._put_away()
-            self.result_msg.show_message(CHANGED_SINCE)
-            return False
         if self._evidence_for is o:
             return True
         self._evidence_for = o
@@ -1192,16 +1184,6 @@ class TracePage(QWidget):
         self.legend.setVisible(not ev.exact)
         self._show_recipient(first)
         return True
-
-    def _same_file(self, o: SearchOutcome | None) -> bool:
-        """Whether the file on disk is still the one this answer was given of (a new upload can land
-        over a watched file after its trace)."""
-        if o is None or o.suspect_identity is None or self.shown is None:
-            return True
-        try:
-            return identity(self.shown.facts.path) == tuple(o.suspect_identity)
-        except OSError:
-            return False
 
     def _show_recipient(self, rid: str | None) -> None:
         """The timeline shows how each block of the film agrees with this recipient (the strongest at first)."""
@@ -1320,9 +1302,7 @@ class TracePage(QWidget):
             if not self.card.evidence_btn.isChecked():      # opened for the report's pictures only
                 self._put_away()
         self.store.save_last_folder("report", path)
-        self.result_msg.show_message(
-            f"Report saved: {path}" + ("" if self._same_file(self.outcome) else ", without pictures. " + CHANGED_SINCE),
-            "info", action=("Show in Folder", lambda: reveal(path)))
+        self.result_msg.show_message(f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path)))
         if interactive:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         return path
@@ -1355,19 +1335,8 @@ class TracePage(QWidget):
 
     @property
     def links_dir(self) -> Path:
-        """Where this window fetches links to: a folder of its own in the app's cache, named by its
-        process, removed when the app next starts."""
-        return self.store.data_dir / "cache" / "links" / str(os.getpid())
-
-    def _clear_links(self) -> None:
-        """Remove what earlier runs fetched. A folder whose process is still running is another
-        SELAMARK window's: its files are being traced or shown there, and stay."""
-        from .runner import pid_alive
-        root = self.links_dir.parent
-        for q in list(root.iterdir()) if root.is_dir() else []:
-            if q.name.isdigit() and int(q.name) != os.getpid() and pid_alive(int(q.name)):
-                continue
-            shutil.rmtree(q, ignore_errors=True) if q.is_dir() else q.unlink(missing_ok=True)
+        """Where links are fetched to: the app's own cache, emptied when the app starts."""
+        return self.store.data_dir / "cache" / "links"
 
     def choose_watch_folder(self) -> None:
         got = QFileDialog.getExistingDirectory(self, "Choose a folder to watch", self.store.last_folder("watch"))

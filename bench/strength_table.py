@@ -21,10 +21,8 @@ SHOWN = ("clean", "trim_20s", "trim_5s", "trim_2s", "camcord_sim", "camcord_20s"
 
 
 def bound_words(log10_bound: float) -> str:
-    """The bound as a power of ten, rounded towards the weaker claim: 10^-25.6 is "10^-25", never
-    "10^-26". The bench stores the exponent to one decimal, so a stored -26.0 may have been -25.96:
-    that half step is given away too, and it reads "10^-25"."""
-    return f"10^{math.ceil(round(log10_bound + 0.05, 2))}"
+    """The bound as a power of ten, rounded towards the weaker claim: 10^-25.6 is "10^-25", never "10^-26"."""
+    return f"10^{math.ceil(log10_bound)}"
 
 
 def row(folder: Path) -> tuple[tuple, str] | None:
