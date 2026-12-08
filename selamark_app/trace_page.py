@@ -5,22 +5,26 @@ waits behind Show Evidence. Several files dropped together are traced one after 
 says of each who it names, and the file picked there is the one the page shows."""
 from __future__ import annotations
 
+import queue
+import shutil
+import threading
 import time
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
 from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QRect, QRectF, QSignalBlocker, QSize, QStandardPaths, Qt,
-                            QUrl, Signal)
+                            QTimer, QUrl, Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
                                QProgressBar, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyle,
-                               QStyledItemDelegate, QTableView, QToolButton, QVBoxLayout, QWidget)
+                               QStyledItemDelegate, QSystemTrayIcon, QTableView, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from sela_mark.checks import checks_log
 
-from . import engine, report, theme
+from . import engine, fetch, report, theme
 from .answer import Words, and_text, copy_files, earlier_text, shared_text, short_words, tried_text, words
 from .driver import RunDriver
 from .evidence import code_data, code_words, counted, coverage_words, naming_bar, odds_bar, standings
@@ -35,11 +39,12 @@ from .runner import EngineProcess, run_search
 from .search import known_jobs, relink_plan
 from .store import Store
 from .theme import C, TONE
+from .watch import VIDEO_EXTS, FolderWatch
 from .widgets import (ActionBar, DropZone, ElidedLabel, EmptyState, FactsGrid, InlineMessage, Panel, Section,
                       button, eat_wheel, form, label, reveal, shortcut, table_header, tool_button)
 
 EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
-VIDEO_FILTER = "Video files (*.mp4 *.mov *.mkv *.avi *.m4v *.webm *.ts *.3gp);;All files (*)"
+VIDEO_FILTER = f"Video files ({' '.join('*' + e for e in VIDEO_EXTS)});;All files (*)"
 SAID = Qt.ItemDataRole.UserRole + 1         # a file in the list: what is said of it
 SAID_TONE = Qt.ItemDataRole.UserRole + 2    # and the tone of that (a key of theme.TONE)
 
@@ -51,6 +56,8 @@ class Suspect:
     facts: ClipFacts
     request: SearchRequest | None = None
     run: Run | None = None
+    link: str | None = None             # the link it was fetched from
+    watched: bool = False               # it landed in the watched folder
 
 
 def file_words(f: Suspect, running: bool) -> tuple[str, str]:
@@ -309,6 +316,9 @@ class AnswerCard(QFrame):
         self.line = label("", name="Explanation", wrap=True)
         self.line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         bl.addWidget(self.line)
+        self.source = label("", "hint", wrap=True)          # where the file came from: a link, the watched folder
+        self.source.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        bl.addWidget(self.source)
         bl.addSpacing(8)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
@@ -345,7 +355,7 @@ class AnswerCard(QFrame):
         self.lay.setContentsMargins(*(self.BRIEF if on else self.FULL))
         self.evidence_toggled.emit(on)
 
-    def show_answer(self, o: SearchOutcome, w: Words, relink: str | None) -> None:
+    def show_answer(self, o: SearchOutcome, w: Words, relink: str | None, source: str = "") -> None:
         col = TONE[w.tone.value]
         q = QColor(col)
         self.badge.setText(w.badge)
@@ -356,6 +366,8 @@ class AnswerCard(QFrame):
         self.brief.setText(f"{w.headline}   ·   {w.sure}" if w.sure else w.headline)
         self.brief.setToolTip(w.line)
         self.line.setText(breaks_at_separators(w.line))
+        self.source.setText(source)
+        self.source.setVisible(bool(source))
         self.sure.setText(breaks_at_separators(w.sure))
         self.how.setText(breaks_at_separators(w.how))
         while self.searched.count():
@@ -484,8 +496,21 @@ class TracePage(QWidget):
         self._evidence_for: SearchOutcome | None = None
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
+        self.watch = FolderWatch(store, self)
+        self.watch.ready.connect(lambda paths: self.add_suspects(paths, watched=True))
+        self.watch.changed.connect(self._show_watch)
+        self.notify = self._desktop_notice  # (title, text): a watched file names someone
+        self._tray: QSystemTrayIcon | None = None
+        self.link_refuse_local = True       # a link is never redirected to this computer or the local network
+        self._fetch: tuple[threading.Event, queue.Queue, str] | None = None
+        self.fetch_timer = QTimer(self)
+        self.fetch_timer.setInterval(100)
+        self.fetch_timer.timeout.connect(self._fetch_poll)
+        shutil.rmtree(self.links_dir, ignore_errors=True)   # files fetched last time: their answers are gone too
         self._build()
         self.set_library(library)
+        self.watch.resume()
+        self._show_watch()
         self._show_state()
 
     # ---------- layout ----------
@@ -499,6 +524,53 @@ class TracePage(QWidget):
                              "computer; or click to browse", "search-file")
         self.drop.dropped_all.connect(self.load_suspects)
         self.drop.browse.connect(self.browse_suspect)
+        # A watched folder: each new video in it is traced by itself.
+        self.watch_btn = tool_button("Watch a Folder…", "folder", "Trace each new video that lands in a folder by "
+                                     "itself, while SELAMARK is open", "flat", self.choose_watch_folder)
+        self.watch_label = ElidedLabel("", "hint")
+        self.watch_there_btn = tool_button("Trace What Is There", None, "Trace the videos that were in the folder "
+                                           "before it was watched", "flat", self.trace_what_is_there)
+        self.watch_stop_btn = tool_button("", "close", "Stop watching this folder", "flat", self.stop_watching)
+        watch_row = QWidget()
+        wr = QHBoxLayout(watch_row)
+        wr.setContentsMargins(0, 0, 0, 0)
+        wr.setSpacing(4)
+        wr.addWidget(self.watch_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        wr.addWidget(self.watch_label, 1)
+        wr.addWidget(self.watch_there_btn)
+        wr.addWidget(self.watch_stop_btn)
+        # A direct link to a video file: fetched, then traced.
+        self.link_field = QLineEdit()
+        self.link_field.setPlaceholderText("Or paste a link to a video file")
+        self.link_field.setToolTip("A direct link (http or https) to a video file: SELAMARK downloads it, then traces "
+                                   "it. Not a page on a video site. Fetching a link shows this computer's address to "
+                                   "that site.")
+        self.link_field.returnPressed.connect(self.fetch_link)
+        self.link_field.setFocusPolicy(Qt.FocusPolicy.ClickFocus)    # the page's keys (R, [ and ]) stay the page's
+        self.fetch_btn = tool_button("Fetch", "link", "Download the file at this link, then trace it", "flat",
+                                     self.fetch_link)
+        link_row = QWidget()
+        lr = QHBoxLayout(link_row)
+        lr.setContentsMargins(0, 0, 0, 0)
+        lr.setSpacing(4)
+        lr.addWidget(self.link_field, 1)
+        lr.addWidget(self.fetch_btn)
+        self.fetch_words = ElidedLabel("", "hint")
+        self.fetch_bar = QProgressBar()
+        self.fetch_bar.setTextVisible(False)
+        self.fetch_bar.setFixedHeight(6)
+        self.fetch_cancel_btn = tool_button("Cancel", None, "Stop the download: nothing of it is kept", "flat",
+                                            self.cancel_fetch)
+        self.fetch_row = QWidget()
+        fl = QGridLayout(self.fetch_row)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setHorizontalSpacing(4)
+        fl.setVerticalSpacing(2)
+        fl.addWidget(self.fetch_words, 0, 0)
+        fl.addWidget(self.fetch_cancel_btn, 0, 1)
+        fl.addWidget(self.fetch_bar, 1, 0, 1, 2)
+        fl.setColumnStretch(0, 1)
+        self.fetch_row.hide()
         self.files_view = QListWidget()         # several files: each with what its search found
         self.files_view.setObjectName("SuspectList")
         self.files_view.setItemDelegate(SuspectDelegate(self.files_view))
@@ -521,6 +593,9 @@ class TracePage(QWidget):
         sb.setContentsMargins(10, 10, 10, 8)
         sb.setSpacing(8)
         sb.addWidget(self.drop)
+        sb.addWidget(watch_row)
+        sb.addWidget(link_row)
+        sb.addWidget(self.fetch_row)
         sb.addWidget(self.suspect_msg)
         sb.addWidget(self.files_view)
         sb.addWidget(self.suspect_facts)
@@ -788,6 +863,49 @@ class TracePage(QWidget):
         after another. A file that cannot be opened is named and left out."""
         if self.driver.busy:
             return False
+        files = self._open(paths)
+        if not files:
+            return False
+        self.store.save_last_folder("suspect", files[0].facts.path)
+        self.files, self.shown, self._picked = [], files[0], False
+        with QSignalBlocker(self.files_view):
+            self.files_view.clear()
+        self._list(files)
+        with QSignalBlocker(self.files_view):
+            self.files_view.setCurrentRow(0)
+        self._show_file()
+        self.driver.edited()
+        self.trace()
+        self._show_state()
+        return True
+
+    def add_suspects(self, paths: list[Path], link: str | None = None, watched: bool = False) -> bool:
+        """Trace these files after the ones here (a video that landed in the watched folder, a link
+        fetched): they join the list and are traced in turn, at once when nothing else is."""
+        files = self._open(paths)
+        for f in files:
+            f.link, f.watched = link, watched
+        if not files:
+            return False
+        first = not self.files
+        self._list(files)
+        if first:
+            self.shown = files[0]
+            with QSignalBlocker(self.files_view):
+                self.files_view.setCurrentRow(0)
+            self._show_file()
+        if not self.driver.busy:
+            if not self.jobs():
+                self.result_msg.show_message("There are no jobs on this computer to search yet. Make copies on the "
+                                             "Mark page first, or add a job's manifest on the Jobs page.", "info")
+            else:
+                self._stopping = False
+                self._next()
+        self._show_state()
+        return True
+
+    def _open(self, paths: list[Path]) -> list[Suspect]:
+        """The files that can be opened; the others are named, and left out."""
         self.suspect_msg.clear()
         files, bad = [], []
         for path in dict.fromkeys(Path(p) for p in paths):
@@ -799,29 +917,25 @@ class TracePage(QWidget):
             self.suspect_msg.show_message(bad[0][1] if len(paths) == 1 else
                                           f"Left out, as {'it' if len(bad) == 1 else 'they'} could not be opened: "
                                           f"{and_text([name for name, _ in bad])}. {bad[0][1]}")
-        if not files:
-            return False
-        self.store.save_last_folder("suspect", files[0].facts.path)
-        self.files, self.shown, self._picked = files, files[0], False
+        return files
+
+    def _list(self, files: list[Suspect]) -> None:
+        """Put these files at the end of the list."""
         with QSignalBlocker(self.files_view):
-            self.files_view.clear()
             for f in files:
+                self.files.append(f)
                 item = QListWidgetItem(f.facts.path.name)
-                item.setToolTip(str(f.facts.path))
+                item.setToolTip(str(f.facts.path) + ("\nFrom the watched folder" if f.watched else "")
+                                + (f"\nFetched from {f.link}" if f.link else ""))
                 self.files_view.addItem(item)
                 self._say(f)
-            self.files_view.setCurrentRow(0)
-        self.files_view.setFixedHeight(min(6, len(files)) * SuspectDelegate.ROW + 4)
-        self.files_view.setVisible(len(files) > 1)
-        if len(files) > 1:
-            self.drop.set_text(f"{len(files)} files", "Drop other files to trace them instead")
+        n = len(self.files)
+        self.files_view.setFixedHeight(min(6, n) * SuspectDelegate.ROW + 4)
+        self.files_view.setVisible(n > 1 or any(f.watched for f in self.files))
+        if n > 1:
+            self.drop.set_text(f"{n} files", "Drop other files to trace them instead")
         else:
-            self.drop.set_text(files[0].facts.path.name, "Drop another file to trace it instead")
-        self._show_file()
-        self.driver.edited()
-        self.trace()
-        self._show_state()
-        return True
+            self.drop.set_text(self.files[0].facts.path.name, "Drop another file to trace it instead")
 
     def _show_file(self) -> None:
         f = self.suspect
@@ -943,6 +1057,10 @@ class TracePage(QWidget):
             if f is not None:
                 f.run = run
                 self._say(f)
+                if f.watched and run.phase is Phase.DONE and run.outcome is not None and \
+                        run.outcome.answer in (Answer.EXACT, Answer.MATCH):
+                    self.notify("SELAMARK: a watched file names someone",
+                                f"{f.facts.path.name} names someone. The answer is on the Trace page.")
             # Nothing is started after a stop was asked for, also when the search going on was past
             # stopping and still finished with its answer.
             if self._stopping or isinstance(ev, CancelledEv):
@@ -970,7 +1088,10 @@ class TracePage(QWidget):
     def _show_answer(self, o: SearchOutcome) -> None:
         job = self._entry(o.manifest) if o.manifest else None
         relink = self._needs_original()
-        self.card.show_answer(o, words(o, job, copy_files(o)), self._job_name(relink) if relink else None)
+        f = self.shown
+        source = (f"Fetched from {f.link}" if f is not None and f.link else
+                  f"Landed in the watched folder {f.facts.path.parent}" if f is not None and f.watched else "")
+        self.card.show_answer(o, words(o, job, copy_files(o)), self._job_name(relink) if relink else None, source)
         self.pair.reveal_btn.setChecked(False)
         if o.warnings:
             self.result_msg.show_message(" ".join(o.warnings), "warning")
@@ -1150,7 +1271,140 @@ class TracePage(QWidget):
                                if marks and k is not None else None,
                                code, self.code_words.text() if k is not None else "", k.who if k is not None else "")
 
+    # ---------- the watched folder, and links ----------
+
+    @property
+    def links_dir(self) -> Path:
+        """Where links are fetched to: the app's own cache, emptied when the app starts."""
+        return self.store.data_dir / "cache" / "links"
+
+    def choose_watch_folder(self) -> None:
+        got = QFileDialog.getExistingDirectory(self, "Choose a folder to watch", self.store.last_folder("watch"))
+        if got:
+            self.watch_folder(Path(got))
+
+    def watch_folder(self, folder: Path) -> None:
+        """Watch this folder: each new video in it is traced by itself once it has stopped growing.
+        What is in it now is traced only on Trace What Is There."""
+        self.store.save_last_folder("watch", folder)
+        self.watch.start(folder)
+
+    def stop_watching(self) -> None:
+        self.watch.stop()
+
+    def trace_what_is_there(self) -> None:
+        n, arriving = self.watch.there()
+        if arriving and not n:
+            self.suspect_msg.show_message("The videos in the watched folder not traced yet are still arriving: each "
+                                          "is traced once it has stopped growing.", "info")
+        elif not n:
+            self.suspect_msg.show_message("Every video in the watched folder has been traced already.", "info")
+
+    def _show_watch(self) -> None:
+        folder = self.watch.folder
+        on = folder is not None
+        self.watch_btn.setVisible(not on)
+        for w in (self.watch_label, self.watch_there_btn, self.watch_stop_btn):
+            w.setVisible(on)
+        if on:
+            self.watch_label.setText(f"Watching {folder.name or folder}" +
+                                     ("" if self.watch.reachable else " (cannot be reached now)"))
+            self.watch_label.setToolTip(f"{folder}\nEach new video in this folder is traced by itself once it has "
+                                        "stopped growing, while SELAMARK is open.")
+
+    def _desktop_notice(self, title: str, text: str) -> None:
+        """A notice from the system tray, where the system has one: no window opens, nothing takes
+        the focus."""
+        if not (QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages()):
+            return
+        if self._tray is None:
+            self._tray = QSystemTrayIcon(theme.app_icon(), self)
+            self._tray.setToolTip("SELAMARK")
+        self._tray.show()
+        self._tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Information, 15_000)
+
+    def fetch_link(self) -> None:
+        """Download the video file at the link in the field into the app's cache, then trace it."""
+        url = self.link_field.text().strip()
+        if not url or self._fetch is not None:
+            return
+        self.suspect_msg.clear()
+        try:
+            fetch.checked_link(url)
+        except fetch.FetchError as e:
+            self.suspect_msg.show_message(str(e))
+            return
+        cancel, q, folder, refuse = threading.Event(), queue.Queue(), self.links_dir, self.link_refuse_local
+
+        def work() -> None:
+            try:
+                q.put(("done", fetch.fetch(url, folder, cancel=cancel, refuse_local=refuse,
+                                           progress=lambda n, total: q.put(("progress", n, total)))))
+            except fetch.FetchCancelled:
+                q.put(("cancelled",))
+            except fetch.FetchError as e:
+                q.put(("failed", str(e)))
+            except Exception as e:      # noqa: BLE001 - said, never raised on a thread nobody reads
+                q.put(("failed", f"The link could not be fetched: {e}"))
+        self._fetch = (cancel, q, url)
+        self.fetch_words.setText(f"Fetching {url}")
+        self.fetch_words.setToolTip(url)
+        self.fetch_bar.setRange(0, 0)
+        self.fetch_row.show()
+        self.fetch_btn.setEnabled(False)
+        self.fetch_cancel_btn.setEnabled(True)
+        self.link_field.setReadOnly(True)
+        threading.Thread(target=work, daemon=True, name="fetch-link").start()
+        self.fetch_timer.start()
+
+    def cancel_fetch(self) -> None:
+        if self._fetch is not None:
+            self._fetch[0].set()
+            self.fetch_words.setText("Cancelling…")
+            self.fetch_cancel_btn.setEnabled(False)
+
+    def _fetch_poll(self) -> None:
+        if self._fetch is None:
+            self.fetch_timer.stop()
+            return
+        cancel, q, url = self._fetch
+        moved, end = None, None
+        while True:
+            try:
+                ev = q.get_nowait()
+            except queue.Empty:
+                break
+            if ev[0] == "progress":
+                moved = ev
+            else:
+                end = ev
+        if moved is not None and not cancel.is_set():
+            _, n, total = moved
+            if total:
+                self.fetch_bar.setRange(0, 1000)
+                self.fetch_bar.setValue(round(1000 * n / total))
+            self.fetch_words.setText(f"Fetching   ·   {size_text(n)}" + (f" of {size_text(total)}" if total else ""))
+        if end is None:
+            return
+        self._fetch = None
+        self.fetch_timer.stop()
+        self.fetch_row.hide()
+        self.fetch_btn.setEnabled(True)
+        self.link_field.setReadOnly(False)
+        if end[0] == "done":
+            self.link_field.clear()
+            self.add_suspects([end[1]], link=url)
+        elif end[0] == "cancelled":
+            self.suspect_msg.show_message("Fetch cancelled: nothing of it was kept.", "info")
+        else:
+            self.suspect_msg.show_message(end[1])
+
     def shutdown(self) -> None:
+        if self._fetch is not None:
+            self._fetch[0].set()
+        self.watch.shutdown()
+        if self._tray is not None:
+            self._tray.hide()
         self.pair.shutdown()
 
     def save_layout(self) -> None:
