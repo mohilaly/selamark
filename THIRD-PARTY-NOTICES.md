@@ -86,6 +86,9 @@ OpenCV (opencv-python 5.1.0.95, below) carries its own FFmpeg libraries, under t
 | SciPy (with OpenBLAS and the GCC runtime) | 1.18.1 | BSD 3-Clause, and the bundled libraries' licences in its `LICENSE.txt` |
 | OpenCV (opencv-python, with its bundled libraries, among them an FFmpeg build under the LGPL v2.1: see above) | 5.1.0.95 | Apache License 2.0, and the licences listed in its `LICENSE-3RD-PARTY.txt` |
 | Pillow (with libjpeg-turbo, libpng, zlib, libtiff, FreeType, libwebp and others) | 13.0.0 | MIT-CMU (HPND), and the licences of its bundled libraries |
+| cryptography (encrypts the film's saved reference; with OpenSSL 4.1.1 inside its own library) | 51.0.1 | Apache License 2.0 or BSD 3-Clause (the user's choice), and OpenSSL's Apache License 2.0 |
+| cffi (used by cryptography) | 2.1.1 | MIT-0 |
+| pycparser (used by cffi) | 3.12 | BSD 3-Clause |
 | PyInstaller bootloader (starts the app) | 6.22.3 | GPL v2 with the PyInstaller bootloader exception, which allows it in any program |
 
 Each library's licence files are inside the app, in its `.dist-info` folder.

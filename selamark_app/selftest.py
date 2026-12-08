@@ -202,6 +202,12 @@ LICENCE_TEXTS = {
 }
 
 
+# The Python libraries packaged with the app, by their metadata folders' names (packaging/selamark.spec
+# copies each one's metadata, which holds its licence files).
+LIBRARIES = ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6", "cryptography", "cffi",
+             "pycparser")
+
+
 def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
     """A packaged app carries its own licence, every third-party notice (THIRD-PARTY-NOTICES.md, and
     the notices of the libraries compiled into ffmpeg), and the full GPL and LGPL texts, each exactly
@@ -219,7 +225,7 @@ def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
         if got != sha:
             missing.append(f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})")
     libs = sorted(p.name for p in base.glob("*.dist-info"))
-    for lib in ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6"):
+    for lib in LIBRARIES:
         if not any(n.lower().startswith(lib + "-") for n in libs):
             missing.append(f"{lib} licence (its .dist-info folder)")
     return ("licence notices in the app", not missing,
