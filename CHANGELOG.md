@@ -2,7 +2,9 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
-## Unreleased
+## 0.14.0 (8 December 2026)
+
+A clip of a few seconds now names its copy: a new job is marked with a fine pattern that puts 128 bits of a copy's code in each second of film where there were 4. A trace no longer needs the original film at hand: a job keeps a small encrypted reference of it beside its key. The Trace page watches a folder and takes a link, and the sound can carry a second hidden mark, off unless you switch it on. A copy sent out before keeps the pattern it was made with, and this version reads it better than the last one did.
 
 **The hidden mark: a clip of a few seconds names its copy**
 - **A new job is marked with the fine pattern.** The picture is cut into 64 parts where it was cut into 4, and the pattern changes twice a second where it changed once, so each second of film carries 128 bits of a copy's code where it carried 4. On the bench's 3:44 excerpt, a clip of 5 seconds and a clip of 2 seconds, re-encoded, each named the right copy; with the pattern every job had before, neither names anyone. On a real 87-minute 2K feature marked this way, re-encoded clips of 2, 5, 10, 20 and 60 seconds and of 3 minutes each named the right copy, and so did simulated phone recordings of 20 seconds and more (the README has every figure).
