@@ -275,8 +275,7 @@ MARK_PATTERNS = (               # how often the pattern changes (s), parts acros
 MARK_TESTED = (1.2, *MARK_PATTERNS[0][:2])      # what a job starts with: strength, pattern length (s), parts across
 OLD_TILES = 2                   # what a job holds that does not say: it was made or queued before the fine pattern
 PHONE_SIMULATED = "Phone recording: simulated only; a real one may give “mark not found”."
-PHONE_ONE_REAL = ("Phone recording: one real one traced, the rest simulated; yours may come back “mark not "
-                  "found”.")
+PHONE_ONE_REAL = "Phone recording: one real one traced, the rest simulated; yours may not be."
 MARK_STRENGTHS = (
     (0.8, "Lighter", "Changes the picture least. Passed Standard's tests."),
     (1.2, "Standard", "Tested against re-encoding, scaling, cropping and short clips."),
@@ -286,7 +285,7 @@ MARK_STRENGTHS = (
 # right people), from the 23 cases of 0.14's bench. The classic pattern names nobody from a clip of
 # 5 s or 2 s (it never could: the two cases are new), and says so. Beside what the page offers: the
 # two longer patterns as Stronger, from 0.13's 19 cases, for a job that still holds one.
-CLASSIC_SHORT = "Clips of 5 s and 2 s were too short to name anyone; the other 21 cases passed."
+CLASSIC_SHORT = "Clips of 5 s and 2 s named nobody; the other 21 cases passed."
 MARK_BENCH: dict[tuple[float, float, int], str] = {(a, 0.5, 8): "" for a, _, _ in MARK_STRENGTHS} | {
     (a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS} | {
     (1.8, 2.0, 2): "", (1.8, 4.0, 2): "A 20 s clip was too short to name anyone; the other 18 cases passed."}

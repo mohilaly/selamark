@@ -60,7 +60,10 @@ def test_everything_in_the_right_panel_is_in_sight_with_nothing_to_scroll(window
         for seg, tiles, pattern in model.MARK_PATTERNS:
             m.pattern.setValue((seg, tiles))
             QTest.qWait(20)
-            assert m.inspector_body.sizeHint().height() <= room, f"{name}, {pattern}"
+            # a wrapped note's own size hint guesses its width (half of 80 letters), and for a long note
+            # says a line more than it takes here; the scroll area goes by the height at its real width
+            need = m.inspector_body.heightForWidth(m.inspector_scroll.viewport().width())
+            assert need <= room and m.inspector_scroll.verticalScrollBar().maximum() == 0, f"{name}, {pattern}: {need}"
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "and none of them cut off"
     assert not m.inspector_scroll.verticalScrollBar().isVisible()
 

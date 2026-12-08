@@ -26,6 +26,7 @@ import sys
 import threading
 from collections import deque
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -588,6 +589,19 @@ def _start_worker(key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndar
     _watch_parent(parent)
 
 
+@contextmanager
+def _one_picture_thread():
+    """Frames read in this process are read as a worker reads them, with OpenCV on one thread. On
+    more, its picture work gives numbers that differ in the ninth digit: a trace's numbers would
+    depend on whether workers read it and on how many cores the machine has."""
+    was = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    try:
+        yield
+    finally:
+        cv2.setNumThreads(was)
+
+
 def _read_in_worker(seg: int, frames: list) -> list:
     return _worker_job.read_segment(seg, frames)
 
@@ -610,7 +624,8 @@ class _SegmentReader:
         if self.pool is not None:
             return self.pool.submit(_read_in_worker, seg, frames)
         f: Future = Future()
-        f.set_result(self.job.read_segment(seg, frames))
+        with _one_picture_thread():
+            f.set_result(self.job.read_segment(seg, frames))
         return f
 
     def close(self) -> None:
