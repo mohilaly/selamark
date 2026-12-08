@@ -220,7 +220,9 @@ class CodeData:
 def code_data(ev: Evidence, given: np.ndarray, who: str) -> CodeData:
     """The code `given` to `who`'s copy (the engine's `recipient_code`) beside the bits the trace read."""
     n = min(len(given), len(ev.covered))
-    read = np.array(ev.soft, np.float32).reshape(-1, given.shape[1])[:n] if ev.soft else None
+    # Nothing read (None) is an exact copy's alone: its words say "byte for byte".
+    read = None if ev.exact else (np.array(ev.soft, np.float32).reshape(-1, given.shape[1])[:n] if ev.soft
+                                  else np.zeros(given[:n].shape, np.float32))
     return CodeData(given[:n], read, np.array(ev.covered[:n]) > 0, ev.seg_frames, float(Fraction(ev.fps)), who)
 
 

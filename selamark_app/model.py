@@ -302,7 +302,8 @@ def mark_bench(alpha: float, seg_seconds: float) -> str | None:
 
 
 def mark_tested(alpha: float, seg_seconds: float) -> bool:
-    return mark_bench(alpha, seg_seconds) is not None
+    """These settings were put through the bench and every case passed."""
+    return mark_bench(alpha, seg_seconds) == ""
 
 
 def mark_words(alpha: float, seg_seconds: float) -> str:

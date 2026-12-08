@@ -29,7 +29,7 @@ from .model import (ADVANCED_WORDS, CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPA
                     STAGE_WORDS, TESTED_TIP, CancelledEv, CardLook,
                     ClipFacts, Failed, Finished, Kept, LibraryEntry, MarkJob, Phase, Preferences, ProblemKind,
                     Progressed, RecipientRow, RenderEstimate, RenderOutcome, RowStatus, Run, add_names, clock_text,
-                    duration_text, estimate_render, folder_problem, job_problems, kept_words, mark_choice,
+                    duration_text, estimate_render, folder_problem, job_problems, kept_words, mark_bench, mark_choice,
                     mark_tested, mark_words, parse_names, remove, rename, rows_after, rows_for_progress,
                     pre_filter_problem, quality_line, quality_words, size_text, span_text, suggest_job,
                     unproven_words)
@@ -904,12 +904,13 @@ class MarkPage(QWidget):
         """The hidden mark's settings changed: light the choice they are, and say what they mean
         and whether that was tested."""
         a, seg = round(self._alpha, 2), round(self.seg.value(), 2)
-        i, tested = mark_choice(a), mark_tested(a, seg)
+        i, tested, bench = mark_choice(a), mark_tested(a, seg), mark_bench(a, seg)
         self.strength.blockSignals(True)
         self.strength.setCurrentIndex(i)
         self.strength.blockSignals(False)
-        self.mark_tag.setText("TESTED" if tested else "NOT TESTED")
-        self.mark_tag.setToolTip(TESTED_TIP if tested else "No test was run with these settings")
+        # Tested: benched, and every case passed. A setting that failed a case says so, and which.
+        self.mark_tag.setText("TESTED" if tested else "NOT TESTED" if bench is None else "FAILED A TEST")
+        self.mark_tag.setToolTip(TESTED_TIP if tested else bench or "No test was run with these settings")
         set_prop(self.mark_tag, "state", "" if tested else "off")
         self.mark_note.setText(mark_words(a, seg))
         own = (([f"strength {a:g}"] if i < 0 else []) + ([f"pattern every {seg:g} s"] if seg != MARK_TESTED[1] else [])

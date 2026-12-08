@@ -33,7 +33,8 @@ MARK_NOTE = ("What the suspect file holds beyond the original at this moment, li
              "so the invisible mark can be seen: warm where the file is brighter, cool where it is darker. "
              "It includes compression noise; the verdict rests on the statistics, not on this picture.")
 GIVEN_NOTE = ("The picture on the right is made from the job's key and the original alone: it is the mark that copy "
-              "was given at this moment. Where the two look alike, the file carries that copy's mark.")
+              "was given at this moment. At any one moment other copies can carry the same mark: the verdict rests on "
+              "the statistics over the whole file, not on these pictures.")
 CODE_NOTE = ("A column for each step of the code around the moment shown above, a row for each part of the picture: "
              "the bit the copy was given (top), the bit read from the file (middle, fainter where it was read less "
              "clearly) and whether the two are the same (bottom: green the same, red not). Orange is 1, blue is 0. "

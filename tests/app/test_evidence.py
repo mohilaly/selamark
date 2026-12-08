@@ -153,6 +153,37 @@ def test_the_code_strip_counts_the_bits_read_as_given():
                                                        "the bar below.")
     ev.soft = [[0.0] * 4] * 4
     assert "No bit could be read" in code_words(code_data(ev, GIVEN, "Name One"), [])
+    ev.soft = []                    # evidence with no bits kept is not an exact copy: never "byte for byte"
+    d = code_data(ev, GIVEN, "Name One")
+    assert d.read is not None and code_counts(d) == (0, 0) and "byte for byte" not in code_words(d, [])
+
+
+def test_a_bit_read_faintly_is_still_a_bit():
+    """Rounded to three decimals, a bit of 0.0004 became 0, "not read": the strip then counted fewer
+    bits than the scores were made from."""
+    from sela_mark.detect import _soft_bits
+    y = np.array([0.0004, -0.0003, 0.0, 0.5126, -1.0])
+    assert _soft_bits(y).tolist() == [0.001, -0.001, 0.0, 0.513, -1.0]
+
+
+def test_a_mark_made_for_one_recipient_is_not_drawn_under_anothers_name(qapp):
+    """With the mark revealed, picking another recipient while the first one's picture was still
+    being made drew the first one's mark under the second one's name."""
+    from PySide6.QtGui import QImage
+
+    from selamark_app.evidence_view import PairViewer, Shown
+    v = PairViewer()
+    try:
+        img = QImage(8, 8, QImage.Format.Format_RGBA8888)
+        v.moment = Moment(3, 3)
+        v.reveal_btn.setChecked(True)
+        v.who = ("r002", "Name Two")
+        v._on_ready(v.moment, Shown(img, img, img, img, "", img, "r001"))
+        assert v.right.heat is None and v.right.caption == "", "the first one's picture came late: it is not shown"
+        v._on_ready(v.moment, Shown(img, img, img, img, "", img, "r002"))
+        assert v.right.heat is img and "Name Two" in v.right.caption
+    finally:
+        v.shutdown()
 
 
 def test_an_exact_copy_has_only_the_code_it_was_given():

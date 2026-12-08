@@ -159,7 +159,9 @@ def test_the_page_offers_only_what_the_bench_tested(window, fake_source, qtbot):
     assert (m.current_job().alpha, m.current_job().seg_seconds) == (1.5, 3.0), "it is made as it was queued"
     long = replace(m.current_job(), alpha=1.8, seg_seconds=4.0)      # benched, and one case did not pass: said
     assert m.show_job(long)
-    assert m.mark_tag.text() == "TESTED" and "20 s clip was too short" in m.mark_note.text()
+    assert m.mark_tag.text() == "FAILED A TEST" and m.mark_tag.property("state") == "off"
+    assert "20 s clip was too short" in m.mark_note.text() and "20 s clip" in m.mark_tag.toolTip()
+    assert not model.mark_tested(1.8, 4.0) and model.mark_tested(1.8, 2.0), "tested means every case passed"
     m.strength.buttons[1].click()
     m.seg.setValue(1.0)
     assert m.seg.count() == len(model.MARK_SEGMENTS) and m.mark_tag.text() == "TESTED", "and the odd number is gone"

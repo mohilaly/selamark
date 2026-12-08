@@ -33,19 +33,21 @@ def searches(monkeypatch):
     answers: dict[str, SearchOutcome | str] = {}
     held: dict[str, threading.Event] = {}
     asked: list[str] = []
+    deaf: set[str] = set()          # files whose search is past stopping: it ends with its answer all the same
 
     def run_search(req, q, cancel) -> None:
         name = req.suspect.name
         asked.append(name)
         gate = held.get(name)
         while gate is not None and not gate.wait(0.02):
-            if cancel.is_set():
+            if cancel.is_set() and name not in deaf:
                 from selamark_app.model import CancelledEv
                 return q.put(CancelledEv())
         a = answers[name]
         q.put(Failed(Problem(ProblemKind.GENERAL, a)) if isinstance(a, str) else Finished(a))
     monkeypatch.setattr(trace_page, "EngineProcess", InlineEngine)
     monkeypatch.setattr(trace_page, "run_search", run_search)
+    run_search.deaf = deaf
     return answers, held, asked
 
 
@@ -156,6 +158,83 @@ def test_a_file_that_fails_does_not_stop_the_others_and_cancel_leaves_the_rest(w
     assert said(t) == [("one.mp4", "Could not be traced"), ("two.mp4", "Not traced"), ("three.mp4", "Not traced")]
     assert asked == [a.name, b.name], "nothing is started after a cancel"
     assert t.trace_btn.isEnabled() and not t.driver.busy
+
+
+def test_a_stop_asked_for_holds_when_the_search_still_ends_with_its_answer(window, fake_source, searches,
+                                                                          monkeypatch, qtbot):
+    """Cancel, or Stop and Quit, pressed when the search going on is past stopping: it ends with its
+    answer, not with "cancelled". The next file was started all the same, and so was the one after."""
+    answers, held, asked = searches
+    w, t = page(window, monkeypatch)
+    a, b, c = fake_source("k1.mp4"), fake_source("k2.mp4"), fake_source("k3.mp4")
+    answers.update({a.name: named("Name One"), b.name: named("Name Two"), c.name: nothing()})
+    held[a.name] = threading.Event()
+    trace_page.run_search.deaf.add(a.name)
+    assert t.load_suspects([a, b, c])
+    t.driver.cancel()                   # as Stop and Quit asks: of the driver, not of the page
+    held[a.name].set()
+    wait_idle(qtbot, t)
+    assert asked == [a.name], "no file is started after a stop was asked for"
+    assert said(t) == [("k1.mp4", "Match · Name One"), ("k2.mp4", "Not traced"), ("k3.mp4", "Not traced")]
+    assert t.bar.stage.text() == "1 file traced: 1 names someone; 2 not traced" and t.trace_btn.isEnabled()
+    assert t.trace()                    # and the stop is not remembered: Trace searches for all of them
+    wait_idle(qtbot, t)
+    assert [x for _, x in said(t)] == ["Match · Name One", "Match · Name Two", "Not our film"]
+
+
+def test_relink_waits_for_the_search_going_on(window, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    """Relink Original on a finished file while another was traced recorded the original and then
+    searched for nothing, without a word."""
+    answers, held, asked = searches
+    w, t = page(window, monkeypatch)
+    a, b = fake_source("n1.mp4"), fake_source("n2.mp4")
+    gap = SearchOutcome(Answer.NEEDS_ORIGINAL, (Tried(M, "jobA", Film.NO_ORIGINAL, problem=Problem(
+        ProblemKind.MISSING_ORIGINAL, "The original video is not at x.mp4.")),), 0, 1e-6, M, suspect_sha256="ef" * 32)
+    answers.update({a.name: gap, b.name: nothing()})
+    held[b.name] = threading.Event()
+    assert t.load_suspects([a, b])
+    qtbot.waitUntil(lambda: said(t)[1][1] == "Tracing…", timeout=5_000)
+    t.files_view.setCurrentRow(0)
+    assert t.card.badge.text() == "NEEDS THE ORIGINAL" and not t.card.relink_btn.isEnabled()
+    changed = []
+    t.entry_changed.connect(changed.append)
+    t.relink(tmp_path / "film.mp4", M)
+    assert not changed and "Another file is being traced" in t.result_msg.text.text()
+    held[b.name].set()
+    wait_idle(qtbot, t)
+    assert t.card.relink_btn.isEnabled()
+
+
+def test_an_engine_that_cannot_be_started_is_that_files_failure_and_the_rest_go_on(window, fake_source, searches,
+                                                                                  monkeypatch, qtbot):
+    """A file's name must never stand over another file's answer: when the engine for the second
+    file cannot be started, that file says so, and the third is still traced."""
+    answers, held, asked = searches
+    w, t = page(window, monkeypatch)
+    a, b, c = fake_source("s1.mp4"), fake_source("s2.mp4"), fake_source("s3.mp4")
+    answers.update({a.name: named("Name One"), c.name: named("Name Three")})
+
+    class FailsFor(InlineEngine):
+        def start(self) -> None:
+            if self.request.suspect == b:
+                raise OSError("no engine to be had")
+            super().start()
+    monkeypatch.setattr(trace_page, "EngineProcess", FailsFor)
+    busy = []
+    t.busy_changed.connect(busy.append)
+    assert t.load_suspects([a, b, c])
+    wait_idle(qtbot, t)
+    assert said(t) == [("s1.mp4", "Match · Name One"), ("s2.mp4", "Could not be traced"),
+                       ("s3.mp4", "Match · Name Three")]
+    assert busy and busy[-1] is False and t.trace_btn.isEnabled(), "the page is free again"
+    assert t.suspect.path == c and t.card.head.text() == "Name Three"
+    t.files_view.setCurrentRow(1)
+    assert t.suspect.path == b and not t.card.isVisible() and t.result is None and not t.pdf_btn.isEnabled()
+    assert t.result_msg.isVisibleTo(t) and t.result_msg.text.text(), "and it says why"
+    # the only file, and no engine: it says so and the page is not left busy
+    assert t.load_suspect(b)
+    assert not t.driver.busy and said(t) == [("s2.mp4", "Could not be traced")] and t.result_msg.text.text()
+    assert t.bar.stage.text() == "Trace stopped: see the message" and t.trace_btn.isEnabled()
 
 
 def test_several_files_can_be_dropped_or_chosen_together(window, fake_source, searches, monkeypatch, qtbot):

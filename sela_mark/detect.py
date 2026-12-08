@@ -507,6 +507,13 @@ def mark_residual(manifest_path: Path, suspect: Path, original: Path | None, sus
     return None if r is None else r[0]
 
 
+def _soft_bits(y: np.ndarray) -> np.ndarray:
+    """The soft bits to three decimals for the evidence. A bit read faintly keeps its sign (0.001 at
+    the least): 0 means only "not read", so the bits shown are the bits the scores were made from."""
+    s = np.round(y, 3)
+    return np.where((s == 0) & (y != 0), np.copysign(0.001, y), s)
+
+
 def recipient_code(manifest_path: Path, recipient_id: str) -> np.ndarray | None:
     """The hidden code one recipient's copy carries: +1 or -1 for each segment and tile, as
     (segments, tiles). It is the sign the segment's pattern was painted with in that tile, and
@@ -942,7 +949,7 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
         {r["id"]: score_parts(y, codeword(key, r["id"], p), p).reshape(n_segs, n_tiles).sum(1).tolist()
          for r in res.rows[:TRACKS]},
         [[j, mo] for _, j, mo in sorted(samples.values(), key=lambda t: t[1])],
-        soft=np.round(y, 3).reshape(n_segs, n_tiles).tolist())
+        soft=_soft_bits(y).reshape(n_segs, n_tiles).tolist())
     best = y > 0                    # the codeword that would fit this evidence perfectly
     if res.accused:
         res.verdict = "match"

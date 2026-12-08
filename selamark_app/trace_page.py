@@ -70,8 +70,10 @@ def traced_words(files: list[Suspect]) -> tuple[str, bool]:
     done = [f.run.outcome for f in files if f.run is not None and f.run.phase is Phase.DONE and f.run.outcome]
     named = sum(o.answer in (Answer.EXACT, Answer.MATCH) for o in done)
     failed = sum(f.run is not None and f.run.phase is Phase.FAILED for f in files)
+    left = len(files) - len(done) - failed
     return (f"{len(done)} {'file' if len(done) == 1 else 'files'} traced: {named} {'names' if named == 1 else 'name'} "
-            "someone" + (f"; {failed} could not be traced" if failed else "")), named > 0
+            "someone" + (f"; {failed} could not be traced" if failed else "")
+            + (f"; {left} not traced" if left else "")), named > 0
 
 
 class ScoresModel(QAbstractTableModel):
@@ -476,6 +478,7 @@ class TracePage(QWidget):
         self.shown: Suspect | None = None   # the one in view
         self._running: Suspect | None = None
         self._picked = False                # a file was picked in the list: the view no longer follows the search
+        self._stopping = False              # a stop was asked for: no file is started after the one going on
         self.first: Path | None = None      # a job to try first (Jobs page, Trace a File)
         self._evidence_for: SearchOutcome | None = None
         self.driver = RunDriver(self)
@@ -730,6 +733,10 @@ class TracePage(QWidget):
     def relink(self, path: Path | None = None, manifest: Path | None = None) -> None:
         """Find a job's original film, then search again. The job is the one the answer needs; every
         other job made from the same film whose original could not be used follows it."""
+        if self.driver.busy:            # the search to run again cannot start: say so, change nothing
+            self.result_msg.show_message("Another file is being traced. Relink the original when the search has "
+                                         "finished, or cancel it first.", "info")
+            return
         manifest = manifest or self._needs_original()
         entry = self._entry(manifest) if manifest else None
         if entry is None:
@@ -869,29 +876,35 @@ class TracePage(QWidget):
         for f in self.files:
             f.request, f.run = None, None
             self._say(f)
-        self._picked = False
+        self._picked = self._stopping = False
         self.driver.edited()            # the search that ended last no longer stands for any file here
-        return self._next()
+        if self._next():
+            return True
+        self._show_state()              # no engine could be started for any of them: each says so
+        return False
 
     def _next(self) -> bool:
-        """Start the search of the first file that still waits. False when none does."""
-        f = next((f for f in self.files if f.run is None), None)
-        if f is None:
-            return False
-        f.request = SearchRequest(f.facts.path, self.jobs(), self.store.data_dir / "cache", self.first,
-                                  float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
-        self._running = f
-        self._say(f)
-        if not self._picked:            # the view follows the search until a file is picked
-            self._view(f)
-        self.log.clear()
-        try:
-            self.driver.start(EngineProcess(run_search, f.request))
-        except Exception:
-            self._running = None
+        """Start the search of the first file that still waits. False when none does, or none could
+        be started: an engine that cannot be started is that file's failure, and does not hold the
+        files after it."""
+        while (f := next((f for f in self.files if f.run is None), None)) is not None:
+            f.request = SearchRequest(f.facts.path, self.jobs(), self.store.data_dir / "cache", self.first,
+                                      float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
+            self._running = f
             self._say(f)
-            raise
-        return True
+            if not self._picked:        # the view follows the search until a file is picked
+                self._view(f)
+            self.log.clear()
+            try:
+                self.driver.start(EngineProcess(run_search, f.request))
+                return True
+            except Exception as e:      # noqa: BLE001
+                self._running = None
+                f.run = Run(Phase.FAILED, problem=engine.explain(e))
+                self._say(f)
+                if f is self.shown:
+                    self._show_ended(f.run)
+        return False
 
     def cancel(self) -> None:
         self.driver.cancel()
@@ -916,6 +929,8 @@ class TracePage(QWidget):
         return report.Report(o, self._entry(o.manifest) if o.manifest else None, self.shown.facts)
 
     def _on_run(self, run: Run, ev) -> None:
+        if run.phase is Phase.CANCELLING:           # Cancel, or Stop and Quit: asked of the driver itself
+            self._stopping = True
         if isinstance(ev, Logged):
             self.log.appendPlainText(ev.text)
         elif isinstance(ev, (Finished, Failed, CancelledEv)):
@@ -923,7 +938,10 @@ class TracePage(QWidget):
             if f is not None:
                 f.run = run
                 self._say(f)
-            if isinstance(ev, CancelledEv):         # nothing is started after a cancel
+            # Nothing is started after a stop was asked for, also when the search going on was past
+            # stopping and still finished with its answer.
+            if self._stopping or isinstance(ev, CancelledEv):
+                self._stopping = False
                 for g in self.files:
                     if g.run is None:
                         g.run = Run(Phase.CANCELLED)
@@ -1040,6 +1058,7 @@ class TracePage(QWidget):
         self.trace_btn.setEnabled(not busy)
         self.cancel_btn.setEnabled(queue.phase is Phase.RUNNING)
         self.pdf_btn.setEnabled(done)
+        self.card.relink_btn.setEnabled(not busy)
         for w in (self.drop, self.settings_body):
             w.setEnabled(not busy)
         if live:
@@ -1052,7 +1071,7 @@ class TracePage(QWidget):
                                                f"{queue.done:.0%}", duration_text(queue.seconds_left(time.monotonic())))
         elif queue.phase is Phase.CANCELLING:
             self.bar.show_progress(queue.done, "Cancelling…")
-        elif many and queue.phase in (Phase.DONE, Phase.FAILED) and all(f.run is not None for f in self.files):
+        elif many and all(f.run is not None for f in self.files):       # each was traced, failed or was not reached
             said, named = traced_words(self.files)
             self.bar.show_progress(1, said, "", "done" if named else "")
         elif done:       # green only when a person is named; a finished search that names nobody stays plain

@@ -100,6 +100,7 @@ class Shown:
     heat: QImage | None = None      # the mark in false colour, on the mark grid
     problem: str = ""
     given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
+    who: str | None = None          # the id of that recipient
 
 
 def fit(size: tuple[int, int], avail: tuple[int, int]) -> tuple[int, int]:
@@ -228,7 +229,8 @@ class PairLoader(QObject):
                 heat = heat_image(img["r"])
             if img.get("g") is not None:
                 given = heat_image(img["g"])
-        return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given)
+        return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given,
+                     who if given is not None else None)
 
 
 def heat_image(r: np.ndarray) -> QImage:
@@ -421,7 +423,8 @@ class PairViewer(QFrame):
         self.reveal_btn.setToolTip("Left: what the suspect holds beyond the original, the invisible mark amplified "
                                    "100 times so it can be seen (it includes compression noise). Right: the mark "
                                    "that was painted into the shown person's copy at this moment, made from the "
-                                   "job's key. Where the two pictures look alike, the suspect is that copy. (R)")
+                                   "job's key. At any one moment other copies can carry the same mark: the answer "
+                                   "rests on the statistics over the whole file, not on these pictures. (R)")
         self.reveal_btn.toggled.connect(self._reveal_toggled)
         b.addWidget(self.reveal_btn)
         lay.addWidget(bar)
@@ -564,7 +567,8 @@ class PairViewer(QFrame):
         self.left.heat = shown.heat if reveal else None
         self.left.caption = REVEAL_CAPTION if reveal else ""
         self.left.notice = shown.problem
-        self.right.heat = shown.given if reveal and self.who else None
+        # A picture asked for while another recipient was shown is not this one's: the one asked for since comes next.
+        self.right.heat = shown.given if reveal and self.who and shown.who == self.who[0] else None
         self.right.caption = given_caption(self.who[1]) if self.right.heat is not None else ""
         self.left.update()
         self.right.update()
