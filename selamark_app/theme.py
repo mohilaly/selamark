@@ -350,6 +350,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QScrollArea { border: none; background: $panel; }
 
 QTabWidget::pane { border: none; }
+QListWidget#SuspectList { background: $panel; border: 1px solid $line; border-radius: 4px; outline: none; }
 QListWidget#PrefsNav { background: $header; border: none; border-right: 1px solid $line; padding-top: 6px; }
 QListWidget#PrefsNav::item { min-height: 28px; padding: 0 14px; color: $dim; }
 QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; border-left: 2px solid $accent; }

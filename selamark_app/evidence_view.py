@@ -22,12 +22,12 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QMouseEve
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QToolTip, QVBoxLayout,
                                QWidget)
 
-from sela_mark.detect import Evidence, mark_residual
+from sela_mark.detect import Evidence, mark_given, mark_residual
 from sela_mark.video import grab_frame
 
 from . import theme
-from .evidence import (Column, Moment, Standing, TimeMap, block_segments, blocks, clips, detail_range, heat_rgba,
-                       running_total)
+from .evidence import (CodeData, Column, Moment, Standing, TimeMap, block_segments, blocks, clips, code_window,
+                       detail_range, heat_rgba, running_total)
 from .model import timecode
 from .theme import C
 from .viewer import Scrubber, to_qimage
@@ -36,16 +36,23 @@ from .widgets import ElidedLabel, label, tool_button
 MAX_FRAME = (1280, 720)
 CACHE = 64
 DIM = 150                   # how far the picture under the revealed mark is darkened (of 255)
-REVEAL_CAPTION = "HIDDEN MARK  ·  suspect minus original, amplified 100×  ·  includes compression noise"
+REVEAL_CAPTION = "FOUND IN THE SUSPECT  ·  suspect minus original, amplified 100×  ·  includes compression noise"
+
+
+def given_caption(name: str) -> str:
+    """Over the right-hand picture: the mark is drawn from the key, not read from a file."""
+    return f"PAINTED INTO THE COPY FOR {name}  ·  made from the job's key, amplified 100×"
 
 SCREEN = dict(base="#141416", lane="#18181b", grid="#2a2a30", text=C["text"], dim=C["dim"], faint=C["faint"],
               clip="#2f4b6c", clip_edge="#4f79a8", clip_text="#d5e3f3", agree=C["green"], against=C["red"],
               neutral="#3e3e45", unread="#26262b", hatch="#34343a", accent=C["accent"], info=C["blue"],
-              bar="#55555d", named=C["green"], select="#2a2620", track="#232327", head="#1e1e22")
+              bar="#55555d", named=C["green"], select="#2a2620", track="#232327", head="#1e1e22",
+              one="#f0963c", zero="#3c8cf0")
 PRINT = dict(base="#ffffff", lane="#f4f4f6", grid="#d6d6dc", text="#1d1d20", dim="#5f5f68", faint="#9a9aa3",
              clip="#d3e0ef", clip_edge="#7d9cc0", clip_text="#1f3a5a", agree="#2e8b57", against="#c0392b",
              neutral="#cfcfd5", unread="#ececef", hatch="#d8d8dd", accent="#d08a1e", info="#2f6fb8",
-             bar="#b9b9c1", named="#2e8b57", select="#fbf1e0", track="#ececf0", head="#ececf0")
+             bar="#b9b9c1", named="#2e8b57", select="#fbf1e0", track="#ececf0", head="#ececf0",
+             one="#d9822b", zero="#2f6fb8")
 
 
 def mix(a: str, b: str, t: float) -> QColor:
@@ -92,6 +99,9 @@ class Shown:
     backdrop: QImage | None = None  # the original, grey and dim, under the mark
     heat: QImage | None = None      # the mark in false colour, on the mark grid
     problem: str = ""
+    given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
+    who: str | None = None          # the id of that recipient
+    src: TraceSource | None = None  # the trace these were made for
 
 
 def fit(size: tuple[int, int], avail: tuple[int, int]) -> tuple[int, int]:
@@ -128,14 +138,16 @@ class PairLoader(QObject):
             self._src, self._want, self._ahead = src, None, []
             self._cache.clear()
 
-    def request(self, m: Moment, sizes: tuple[tuple[int, int], tuple[int, int]], reveal: bool) -> None:
+    def request(self, m: Moment, sizes: tuple[tuple[int, int], tuple[int, int]], reveal: bool,
+                who: str | None = None) -> None:
+        """`who`: the recipient whose copy's mark is drawn beside the suspect's, when revealed."""
         with self._cv:
-            self._want = (self._src, m, sizes, reveal)
+            self._want = (self._src, m, sizes, reveal, who)
             self._cv.notify()
 
-    def prepare(self, moments: list[Moment], sizes, reveal: bool) -> None:
+    def prepare(self, moments: list[Moment], sizes, reveal: bool, who: str | None = None) -> None:
         with self._cv:
-            self._ahead = [(self._src, m, sizes, reveal) for m in moments]
+            self._ahead = [(self._src, m, sizes, reveal, who) for m in moments]
             self._cv.notify()
 
     def stop(self) -> None:
@@ -155,11 +167,11 @@ class PairLoader(QObject):
                     job, self._want, answer = self._want, None, True
                 else:
                     job, answer = self._ahead.pop(0), False
-            src, m, sizes, reveal = job
+            src, m, sizes, reveal, who = job
             if src is None:
                 continue
             try:
-                shown = self.make(src, m, sizes, reveal)
+                shown = self.make(src, m, sizes, reveal, who)
             except (RuntimeError, CancelledError):    # stopped while this was decoding
                 return
             with self._cv:
@@ -188,34 +200,47 @@ class PairLoader(QObject):
                 self._cache.popitem(last=False)
         return val
 
-    def make(self, src: TraceSource, m: Moment, sizes, reveal: bool) -> Shown:
-        """The pair for one moment, now (from the cache where it can)."""
+    def make(self, src: TraceSource, m: Moment, sizes, reveal: bool, who: str | None = None) -> Shown:
+        """The pair for one moment, now (from the cache where it can). What is kept is kept under the
+        trace it was made for: two jobs can share a file and differ in their key or Pre-filter, and a
+        decode for the trace shown before can end after the next one opened."""
         s_size, o_size = sizes
         jobs = {}
         if m.suspect is not None:
-            jobs["s"] = self._pool.submit(self._cached, ("s", src.suspect, m.suspect, s_size),
+            jobs["s"] = self._pool.submit(self._cached, ("s", src, m.suspect, s_size),
                                           lambda: to_qimage(grab_frame(src.suspect, m.suspect / src.fps, s_size)))
         if m.original is not None:
-            jobs["o"] = self._pool.submit(self._cached, ("o", src.original, m.original, o_size),
+            jobs["o"] = self._pool.submit(self._cached, ("o", src, m.original, o_size),
                                           lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
                                                                        src.pre_filter)))
         if reveal and m.suspect is not None and m.original is not None:
-            jobs["r"] = self._pool.submit(self._cached, ("r", src.manifest, src.suspect, m.suspect, m.original),
+            jobs["r"] = self._pool.submit(self._cached, ("r", src, m.suspect, m.original),
                                           lambda: mark_residual(src.manifest, src.suspect, src.original,
                                                                 m.suspect, m.original))
+        if reveal and who and m.original is not None:
+            jobs["g"] = self._pool.submit(self._cached, ("g", src, m.original, who),
+                                          lambda: mark_given(src.manifest, src.original, m.original, who))
         got = {k: f.result() for k, f in jobs.items()}
-        problems = [str(v).splitlines()[0][:90] for v in got.values() if isinstance(v, Exception)]
+        problems = [str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"]
         img = {k: (None if isinstance(v, Exception) else v) for k, v in got.items()}
-        backdrop = heat = None
+        backdrop = heat = given = None
         if reveal and img.get("o") is not None:
             backdrop = img["o"].convertToFormat(QImage.Format.Format_Grayscale8)
             if "r" in jobs and img.get("r") is None and not problems:
                 problems.append("This frame could not be lined up with the original; try another moment.")
             elif img.get("r") is not None:
-                rgba = heat_rgba(img["r"])
-                h, w, _ = rgba.shape
-                heat = QImage(np.ascontiguousarray(rgba).data, w, h, 4 * w, QImage.Format.Format_RGBA8888).copy()
-        return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems))
+                heat = heat_image(img["r"])
+            if img.get("g") is not None:
+                given = heat_image(img["g"])
+        return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given,
+                     who if given is not None else None, src)
+
+
+def heat_image(r: np.ndarray) -> QImage:
+    """A signed difference on the mark's grid as a false-colour picture (see `heat_rgba`)."""
+    rgba = heat_rgba(r)
+    h, w, _ = rgba.shape
+    return QImage(np.ascontiguousarray(rgba).data, w, h, 4 * w, QImage.Format.Format_RGBA8888).copy()
 
 
 # ---------- the two panes ----------
@@ -324,6 +349,7 @@ class PairViewer(QFrame):
         self.map: TimeMap | None = None
         self.samples: list[Moment] = []
         self.moment = Moment(None, None)
+        self.who: tuple[str, str] | None = None     # (id, name) of the recipient whose copy's mark is drawn at the right
         self.loader = PairLoader()
         self.loader.ready.connect(self._on_ready)
         self.resize_timer = QTimer(self, singleShot=True, interval=120)
@@ -397,8 +423,11 @@ class PairViewer(QFrame):
         self.reveal_btn.setIconSize(QSize(15, 15))
         self.reveal_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.reveal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.reveal_btn.setToolTip("Show what the suspect holds beyond the original: the invisible mark, amplified "
-                                   "100 times so it can be seen. It includes compression noise. (R)")
+        self.reveal_btn.setToolTip("Left: what the suspect holds beyond the original, the invisible mark amplified "
+                                   "100 times so it can be seen (it includes compression noise). Right: the mark "
+                                   "that was painted into the shown person's copy at this moment, made from the "
+                                   "job's key. At any one moment other copies can carry the same mark: the answer "
+                                   "rests on the statistics over the whole file, not on these pictures. (R)")
         self.reveal_btn.toggled.connect(self._reveal_toggled)
         b.addWidget(self.reveal_btn)
         lay.addWidget(bar)
@@ -409,6 +438,7 @@ class PairViewer(QFrame):
         self.src = src
         self.loader.set_source(src)
         self.left.image = self.right.image = self.left.heat = self.right.heat = None
+        self.who = None
         if src is None or ev is None:
             self.map, self.samples = None, []
             self.moment = Moment(None, None)
@@ -427,6 +457,17 @@ class PairViewer(QFrame):
         start = self.samples[0] if self.samples else self.map.at_suspect(ev.suspect_frames // 3)
         self.show_moment(start)
         self.loader.prepare(self.samples, self._sizes(), self.reveal_btn.isChecked())
+
+    def show_copy_of(self, rid: str | None, name: str = "") -> None:
+        """Whose copy's mark Reveal draws at the right, beside what the suspect holds (None: nobody's,
+        the original stays as it is)."""
+        who = (rid, name) if rid else None
+        if who == self.who:
+            return
+        self.who = who
+        if self.src is not None and self.reveal_btn.isChecked():
+            self._load()
+            self.loader.prepare(self.samples, self._sizes(), True, rid)
 
     # ---------- moving ----------
 
@@ -502,32 +543,38 @@ class PairViewer(QFrame):
             self.left.image = self.left.heat = None
         if m.original is None:
             self.right.image = None
-            self.left.heat = None
+            self.left.heat = self.right.heat = None
         self.left.update()
         self.right.update()
-        self.loader.request(m, self._sizes(), self.reveal_btn.isChecked())
+        self.loader.request(m, self._sizes(), self.reveal_btn.isChecked(), self.who[0] if self.who else None)
 
     def _reveal_toggled(self, on: bool) -> None:
         if not on:
-            self.left.heat = None
+            self.left.heat = self.right.heat = None
             self.left.notice = ""
             self.left.update()
+            self.right.update()
         if self.src is not None:
             self._load()
-            self.loader.prepare(self.samples, self._sizes(), on)
+            self.loader.prepare(self.samples, self._sizes(), on, self.who[0] if self.who else None)
 
     def _on_ready(self, m: Moment, shown: Shown) -> None:
-        if m != self.moment:
+        # A pair made for another moment, or for the trace shown before this one (two files can sit at
+        # the same frame and share a recipient id), is not this one's: the one asked for since comes next.
+        if m != self.moment or shown.src is not self.src:
             return
         reveal = self.reveal_btn.isChecked()
         if m.suspect is not None:
             self.left.image = shown.suspect
         if m.original is not None:
             self.right.image = shown.original
-        self.left.backdrop = shown.backdrop
+        self.left.backdrop = self.right.backdrop = shown.backdrop
         self.left.heat = shown.heat if reveal else None
         self.left.caption = REVEAL_CAPTION if reveal else ""
         self.left.notice = shown.problem
+        # A picture asked for while another recipient was shown is not this one's: the one asked for since comes next.
+        self.right.heat = shown.given if reveal and self.who and shown.who == self.who[0] else None
+        self.right.caption = given_caption(self.who[1]) if self.right.heat is not None else ""
         self.left.update()
         self.right.update()
 
@@ -537,7 +584,7 @@ class PairViewer(QFrame):
         if self.src is None:
             return None
         sizes = (fit(self.src.suspect_size, (width, width)), fit(self.src.original_size, (width, width)))
-        return self.loader.make(self.src, self.moment, sizes, mark)
+        return self.loader.make(self.src, self.moment, sizes, mark, self.who[0] if mark and self.who else None)
 
     def shutdown(self) -> None:
         self.loader.stop()
@@ -844,11 +891,16 @@ class Legend(QWidget):
 
     ITEMS = (("agree", "agrees"), ("against", "goes against"), ("neutral", "says little"),
              ("unread", "not readable"), ("lane", "not in the suspect"))
+    WIDTH = 440
 
     def __init__(self):
         super().__init__()
         self.setFixedHeight(16)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(self.WIDTH)
+
+    def swatches(self) -> dict[str, QColor]:
+        return dict(agree=z_colour(LOUD_Z, SCREEN), against=z_colour(-LOUD_Z, SCREEN), neutral=QColor(SCREEN["neutral"]),
+                    unread=QColor(SCREEN["unread"]), lane=QColor(SCREEN["lane"]))
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -856,8 +908,7 @@ class Legend(QWidget):
         fm = p.fontMetrics()
         widths = [12 + 5 + fm.horizontalAdvance(t) + 14 for _, t in self.ITEMS]
         x = self.width() - sum(widths) + 14
-        swatch = dict(agree=z_colour(LOUD_Z, SCREEN), against=z_colour(-LOUD_Z, SCREEN), neutral=QColor(SCREEN["neutral"]),
-                      unread=QColor(SCREEN["unread"]), lane=QColor(SCREEN["lane"]))
+        swatch = self.swatches()
         for (key, text), w in zip(self.ITEMS, widths):
             box = QRectF(x, 3, 12, 10)
             p.fillRect(box, swatch[key])
@@ -869,6 +920,197 @@ class Legend(QWidget):
             p.setPen(QColor(C["faint"]))
             p.drawText(QRectF(x + 17, 0, w, 16), Qt.AlignmentFlag.AlignVCenter, text)
             x += w
+
+
+# ---------- the hidden code ----------
+
+CODE_ROW = 7                # px for each tile's row of bits
+CODE_CELL = 9               # a segment's column is at least this wide: a long film shows the stretch around the moment in view
+CODE_GAP = 5
+
+
+class CodeLayout:
+    """Where the code strip's lanes sit, and which segment each column stands for. It shows as
+    many segments as fit, with the one in view near the middle."""
+
+    def __init__(self, d: CodeData, rect: QRectF, at: int):
+        x0, w = rect.left() + HEAD_W, max(10.0, rect.width() - HEAD_W - 8)
+        cols = min(d.segments, max(1, int(w // CODE_CELL)))
+        self.cw = w / cols                  # the whole width, as the timeline under it has
+        self.first, self.stop = code_window(d.segments, min(max(0, at), d.segments - 1), cols)
+        self.x0, self.w = x0, self.cw * cols
+        lane = d.given.shape[1] * CODE_ROW
+        y = rect.top()
+        self.ruler = QRectF(x0, y, self.w, 16)
+        y += 18
+        self.given = QRectF(x0, y, self.w, lane)
+        y += lane + CODE_GAP
+        self.read = self.same = None
+        if d.read is not None:
+            self.read = QRectF(x0, y, self.w, lane)
+            y += lane + CODE_GAP
+            self.same = QRectF(x0, y, self.w, lane)
+            y += lane + CODE_GAP
+        self.bottom = y
+        self.rect = rect
+
+    @staticmethod
+    def height(d: CodeData) -> float:
+        return CodeLayout(d, QRectF(0, 0, 400, 10), 0).bottom
+
+    def x_of(self, seg: int) -> float:
+        return self.x0 + (seg - self.first) * self.cw
+
+    def seg_at(self, x: float) -> int | None:
+        k = int((x - self.x0) // self.cw)
+        return self.first + k if 0 <= k < self.stop - self.first else None
+
+    def cell(self, lane: QRectF, seg: int, tile: int) -> QRectF:
+        return QRectF(self.x_of(seg), lane.top() + tile * CODE_ROW, max(1.0, self.cw - 1), CODE_ROW - 1)
+
+
+def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None = None) -> None:
+    """The code strip: the bits the shown copy was given, the bits read from the suspect, and
+    whether each read bit is the one given. `at`: the segment in view."""
+    L = CodeLayout(d, rect, at if at is not None else 0)
+    tiles = d.given.shape[1]
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    long = d.segments * d.seg_frames / d.fps >= 3600
+    p.fillRect(QRectF(rect.left(), L.ruler.top(), rect.width(), L.ruler.height()), QColor(pal["lane"]))
+    step = next((s for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600) if s * L.cw >= 64), 600)
+    p.setFont(theme.mono_font(9))
+    for seg in range(L.first, L.stop):
+        if seg % step == 0:
+            x = L.x_of(seg)
+            p.setPen(QPen(QColor(pal["grid"]), 1))
+            p.drawLine(QPointF(x, L.ruler.bottom() - 6), QPointF(x, L.ruler.bottom()))
+            if x < L.ruler.right() - 40:
+                p.setPen(QColor(pal["faint"]))
+                p.drawText(QPointF(x + 3, L.ruler.bottom() - 5), short_clock(seg * d.seg_frames, d.fps, long))
+    p.setFont(theme.ui_font(9, QFont.Weight.DemiBold))
+    for lane, text in ((L.given, "CODE GIVEN"), (L.read, "CODE READ"), (L.same, "THE SAME?")):
+        if lane is None:
+            continue
+        p.fillRect(QRectF(rect.left(), lane.top(), HEAD_W - 6, lane.height() - 1), QColor(pal["head"]))
+        p.setPen(QColor(pal["dim"]))
+        p.drawText(QRectF(rect.left() + 8, lane.top(), HEAD_W - 16, lane.height() - 1),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.fillRect(QRectF(lane.left(), lane.top(), lane.width(), lane.height() - 1), QColor(pal["lane"]))
+    one, zero = pal["one"], pal["zero"]
+    for seg in range(L.first, L.stop):
+        for i in range(tiles):
+            g = d.given[seg, i]
+            p.fillRect(L.cell(L.given, seg, i), QColor(one if g > 0 else zero))
+            if L.read is None or not d.covered[seg]:
+                continue
+            y = float(d.read[seg, i])
+            if y == 0:
+                for lane in (L.read, L.same):
+                    p.fillRect(L.cell(lane, seg, i), QColor(pal["unread"]))
+                    p.fillRect(L.cell(lane, seg, i), QBrush(QColor(pal["hatch"]), Qt.BrushStyle.BDiagPattern))
+                continue
+            sure = 0.3 + 0.7 * min(1.0, abs(y))
+            p.fillRect(L.cell(L.read, seg, i), mix(pal["lane"], one if y > 0 else zero, sure))
+            p.fillRect(L.cell(L.same, seg, i), mix(pal["lane"], pal["agree"] if (y > 0) == (g > 0) else pal["against"],
+                                                   sure))
+    if at is not None and L.first <= at < L.stop:
+        last = L.same or L.given
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QPen(QColor(pal["accent"]), 1.5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(QRectF(L.x_of(at) - 1, L.given.top() - 2, L.cw + 1, last.bottom() - L.given.top() + 2))
+    p.restore()
+
+
+class CodeStrip(QWidget):
+    """The hidden code around the moment in view: what the shown copy was given, what was read
+    from the suspect, and whether they are the same, a column for each segment and a row for each
+    tile. Click a column to move the viewer there."""
+
+    seeked = Signal(int)                    # original frame
+
+    def __init__(self):
+        super().__init__()
+        self.data: CodeData | None = None
+        self.at: int | None = None
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(0)
+
+    def set_data(self, d: CodeData | None) -> None:
+        self.data = d
+        self.setFixedHeight(int(CodeLayout.height(d)) + 2 if d else 0)
+        self.update()
+
+    def set_playhead(self, frame: int | None) -> None:
+        d = self.data
+        self.at = min(d.segments - 1, frame // d.seg_frames) if d is not None and frame is not None else None
+        self.update()
+
+    def layout_(self) -> CodeLayout:
+        return CodeLayout(self.data, QRectF(self.rect()), self.at or 0)
+
+    def point_for(self, seg: int) -> QPoint:
+        L = self.layout_()
+        return QPointF(L.x_of(seg) + L.cw / 2, L.given.center().y()).toPoint()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(SCREEN["base"]))
+        if self.data is not None:
+            paint_code(p, QRectF(self.rect()), self.data, SCREEN, self.at)
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:
+        if self.data is None or e.button() != Qt.MouseButton.LeftButton:
+            return
+        seg = self.layout_().seg_at(e.position().x())
+        if seg is not None:
+            self.seeked.emit(seg * self.data.seg_frames + self.data.seg_frames // 2)
+
+    def mouseMoveEvent(self, e: QMouseEvent) -> None:
+        if self.data is None:
+            return
+        L = self.layout_()
+        seg = L.seg_at(e.position().x())
+        tile = int((e.position().y() - L.given.top()) % (L.given.height() + CODE_GAP) // CODE_ROW)
+        if seg is not None and e.position().y() >= L.given.top() and 0 <= tile < self.data.given.shape[1]:
+            QToolTip.showText(e.globalPosition().toPoint(), self.tip(seg, tile), self)
+
+    def tip(self, seg: int, tile: int) -> str:
+        """What one bit of the strip says."""
+        d = self.data
+        when = short_clock(seg * d.seg_frames, d.fps, d.segments * d.seg_frames / d.fps >= 3600)
+        g = 1 if d.given[seg, tile] > 0 else 0
+        out = f"{when}, part {tile + 1} of the picture: the copy made for {d.who} was given {g}"
+        if d.read is None:
+            return out
+        if not d.covered[seg]:
+            return out + "; this second is not in the suspect file"
+        y = float(d.read[seg, tile])
+        if y == 0:
+            return out + "; nothing could be read here"
+        r = 1 if y > 0 else 0
+        how = "clearly" if abs(y) >= 0.7 else "faintly" if abs(y) < 0.3 else "fairly clearly"
+        return out + f"; read {r}, {how}: {'the same' if r == g else 'not the same'}"
+
+
+class CodeLegend(Legend):
+    """The code strip's colours."""
+
+    BITS = (("one", "1"), ("zero", "0"))
+    ITEMS = BITS + (("agree", "read as given"), ("against", "read as the other"), ("unread", "not readable"))
+    WIDTH = 380
+
+    def set_read(self, read: bool) -> None:
+        """A file that was not read (an exact copy) has only the code it was given to show."""
+        self.ITEMS = type(self).ITEMS if read else self.BITS
+        self.update()
+
+    def swatches(self) -> dict[str, QColor]:
+        return dict(one=QColor(SCREEN["one"]), zero=QColor(SCREEN["zero"]), agree=QColor(SCREEN["agree"]),
+                    against=QColor(SCREEN["against"]), unread=QColor(SCREEN["unread"]))
 
 
 # ---------- recipients against the bar ----------
@@ -1019,9 +1261,11 @@ def picture(width: int, height: int, paint, scale: float = 2.0) -> QImage:
     return img
 
 
-def reveal_picture(shown: Shown, aspect: float, width: int = 800) -> QImage | None:
-    """The mark over the grey original, as the Reveal pane draws it."""
-    if shown.heat is None or shown.backdrop is None:
+def reveal_picture(shown: Shown, aspect: float, width: int = 800, given: bool = False) -> QImage | None:
+    """The mark over the grey original, as the Reveal pane draws it: the one found in the suspect,
+    or (`given`) the one painted into the shown recipient's copy."""
+    heat = shown.given if given else shown.heat
+    if heat is None or shown.backdrop is None:
         return None
     h = round(width / aspect)
     img = QImage(width, h, QImage.Format.Format_RGB32)
@@ -1030,6 +1274,6 @@ def reveal_picture(shown: Shown, aspect: float, width: int = 800) -> QImage | No
     r = QRectF(0, 0, width, h)
     p.drawImage(r, shown.backdrop)
     p.fillRect(r, QColor(0, 0, 0, DIM))
-    p.drawImage(r, shown.heat)
+    p.drawImage(r, heat)
     p.end()
     return img

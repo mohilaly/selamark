@@ -13,8 +13,9 @@ from pathlib import Path
 
 from sela_mark import __version__ as ENGINE_VERSION
 from sela_mark.detect import Result
+from sela_mark.detect import recipient_code as engine_recipient_code
 from sela_mark.embed import Manifest, Settings, output_names
-from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, FilterUnavailable, JobLocked,
+from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, EngineError, FilterUnavailable, JobLocked,
                               KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, SourceChanged,
                               TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable, WouldOverwrite, WrongDuration)
 from sela_mark.video import probe, source_chain
@@ -60,6 +61,15 @@ def manifest_picture(manifest: Path) -> tuple[tuple[int, int], str | None]:
     """The original's picture size as the copies were made, and the pre-filter applied to it."""
     m = Manifest.load(manifest)
     return (m.width, m.height), m.settings.get("pre_filter")
+
+
+def recipient_code(manifest: Path, recipient_id: str):
+    """The hidden code one recipient's copy carries (segments by tiles, +1 and -1), or None when
+    the job has no such recipient or its key file cannot be read."""
+    try:
+        return engine_recipient_code(manifest, recipient_id)
+    except (EngineError, OSError, ValueError):
+        return None
 
 
 # ---------- trace results ----------

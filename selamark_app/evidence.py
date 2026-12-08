@@ -201,6 +201,70 @@ def standings(o: TraceOutcome, recipients: tuple[str, ...]) -> list[Standing]:
                      odds_text(counted(o, r.log10_bound))) for r in o.rows]
 
 
+@dataclass(frozen=True, eq=False)
+class CodeData:
+    """One recipient's hidden code against what was read from the suspect: a column for each
+    segment of the film, a row for each tile of the picture."""
+    given: np.ndarray               # (segments, tiles) of +1 and -1: the sign each tile was painted with
+    read: np.ndarray | None         # (segments, tiles), -1 to 1, 0 where nothing was read; None: the file was not read
+    covered: np.ndarray             # per segment: is it in the suspect
+    seg_frames: int
+    fps: float
+    who: str
+
+    @property
+    def segments(self) -> int:
+        return len(self.given)
+
+
+def code_data(ev: Evidence, given: np.ndarray, who: str) -> CodeData:
+    """The code `given` to `who`'s copy (the engine's `recipient_code`) beside the bits the trace read."""
+    n = min(len(given), len(ev.covered))
+    # Nothing read (None) is an exact copy's alone: its words say "byte for byte".
+    read = None if ev.exact else (np.array(ev.soft, np.float32).reshape(-1, given.shape[1])[:n] if ev.soft
+                                  else np.zeros(given[:n].shape, np.float32))
+    return CodeData(given[:n], read, np.array(ev.covered[:n]) > 0, ev.seg_frames, float(Fraction(ev.fps)), who)
+
+
+def code_window(segments: int, at: int, columns: int) -> tuple[int, int]:
+    """The segments [first, stop) a strip of `columns` cells shows, with segment `at` near its middle."""
+    columns = max(1, min(columns, segments))
+    first = min(max(0, at - columns // 2), segments - columns)
+    return first, first + columns
+
+
+def code_counts(d: CodeData) -> tuple[int, int]:
+    """(bits read from the suspect, how many of them are as the copy was given)."""
+    if d.read is None:
+        return 0, 0
+    got = d.read != 0
+    return int(got.sum()), int((np.sign(d.read[got]) == d.given[got]).sum())
+
+
+def code_words(d: CodeData, others: list[float], named: bool = True) -> str:
+    """What the code strip shows, in a sentence. `others`: the share of the bits read that fits
+    each other recipient's code (two copies share many bits by design, so it is never near none).
+    `named`: the trace named this recipient; when it did not, the words say the bits do not either."""
+    every = d.seg_frames / d.fps
+    each = f"{d.given.shape[1]} bits every {every:g} s"
+    if d.read is None:
+        return (f"The file is byte for byte the copy made for {d.who}: this is the code that copy carries, {each}. "
+                "Nothing needed reading.")
+    read, same = code_counts(d)
+    if not read:
+        return f"The code of the copy made for {d.who}, {each}. No bit could be read from this file."
+    out = (f"{same:,} of the {read:,} bits read from this file are the ones the copy made for {d.who} carries "
+           f"({same / read:.0%}).")
+    if others:
+        lo, hi = min(others), max(others)
+        fit = f"{lo:.0%}" if round(lo * 100) == round(hi * 100) else f"{lo:.0%} to {hi:.0%}"
+        whose = "The other copy’s code fits" if len(others) == 1 else "The other copies’ codes fit"
+        out += f" {whose} {fit} of them: every copy shares some bits with every other."
+    if not named:
+        out += f" This does not name {d.who}: a person is named only past the bar below."
+    return out
+
+
 def heat_rgba(r: np.ndarray, full: float = FULL_SCALE) -> np.ndarray:
     """False colour for a signed difference: warm where the suspect is brighter, cool where it is
     darker, clear where it does not differ. (h, w) grey levels in, (h, w, 4) RGBA out."""

@@ -2,6 +2,24 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.13.0 (8 December 2026)
+
+Every hidden-mark choice on the page has been tested, Show Evidence shows the mark and the code themselves, and several files can be traced at once. Nothing changes how a copy is made: a copy made with the same key and settings is the same file, byte for byte.
+
+**Hidden mark: only what was tested**
+- **Lighter and Stronger are tested.** They said NOT TESTED. Each of the three strengths was put through the 19 cases of the attack bench (re-encodes, shrinking, crops, 50 s and 20 s clips, frame-rate and speed changes, a simulated phone recording, names blacked out, subtitles, a logo, two and three copies mixed together, and an unmarked film as the control), and every trace named the right people and nobody else. The page says TESTED for each, and the line under the choice says what its tests showed. The figures are in the README, under Bench results.
+- **Advanced offers two patterns, both tested.** It took any strength from 0.6 to 2.4 and any segment from 0.5 to 4 s, which nobody had tried. It now has **Pattern**: every 1 s (as before) or every 0.5 s, which puts twice as much of a copy's code in each minute and scored higher in every case that names someone, at each strength (a 20 s clip as Stronger: 9.5 against 7.0). Patterns of 2 s and 4 s, benched as Stronger, scored lower in every case that names someone (with 4 s a 20 s clip could not be named), so they are not offered. A job queued earlier with other numbers is still made as it was queued, and the page says what is known of it.
+- **Also tested, 19 of 19 each:** Lighter at the lowest Quality with each encoder (x264 and NVIDIA NVENC with both patterns, Apple VideoToolbox with the 1 s pattern); Standard with NVENC at the lowest Quality and with VideoToolbox at the Quality a job starts with; Lighter and Standard with the largest name on the picture, a header and a footer (VideoToolbox and the largest name with the 1 s pattern). Not benched: a Quality above the one a job starts with; every combination of these. TESTED on the page stands for the strength and the pattern, and its tip says so.
+- **A real phone recording was traced for the first time:** 35 seconds of a 2-minute scene, played on a screen and filmed with a phone, gave a match naming the job's one recipient. It is one recording of one short scene, with Standard; the bench's phone recording is still simulated, and the page and the answer card say which is which. A phone recording may still come back "mark not found".
+
+**Show Evidence shows the mark and the code**
+- **Reveal Hidden Mark shows the mark in both pictures.** Left, as before: what the suspect holds beyond the original, amplified 100 times. Right, new: the mark that was painted into the shown person's copy at that moment, made from the job's key. The pictures show what was compared; at any one moment other copies can carry the same mark, so the answer still rests on the statistics over the whole file.
+- **The hidden code** opens with it: the bits that copy was given, the bits read from the suspect, and whether each is the same, step by step along the film (a step is the pattern's length: 1 s or 0.5 s). The line under it says how many agree, and how much of what was read fits the other copies (two people's codes share many bits). An exact copy shows the code it carries. Click a column to see that moment.
+- **The PDF report** of a match has the mark painted into the named copy beside the one found, and the code given and read, when the person shown in Show Evidence is the one named. A caption no longer lands on the page after its picture.
+
+**Several files at once**
+- **Drop several videos on the Trace page**, or choose several in the browse window. They are traced one after another, and a list says of each file what was found and who it names. Click a file to see its own answer, evidence and PDF report, also while the others are still being traced. Trace searches for all of them again; Cancel stops, and the files not reached say Not traced.
+
 ## 0.12.2 (8 December 2026)
 
 Two fixes from a first day of real use. Nothing changes how copies are made or traced.

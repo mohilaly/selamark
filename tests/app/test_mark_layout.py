@@ -1,6 +1,8 @@
 """The Mark page as it is laid out, in the order of work: the film and the people who get a copy on
 the left, the preview between, the copy's settings down the right with nothing to scroll for, and
 controls that are slid and clicked rather than typed."""
+from dataclasses import replace
+
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox, QLabel, QPushButton
@@ -53,6 +55,12 @@ def test_everything_in_the_right_panel_is_in_sight_with_nothing_to_scroll(window
     QTest.qWait(20)
     assert m.card_x.isVisible() and m.card_fade.isVisible()
     assert m.inspector_body.sizeHint().height() <= room, "with every row it can have"
+    for i, (_, name, _) in enumerate(MARK_STRENGTHS):       # and whichever hidden mark is chosen: each has its own note
+        m.strength.buttons[i].click()
+        for seg in model.MARK_SEGMENTS:
+            m.seg.setValue(seg)
+            QTest.qWait(20)
+            assert m.inspector_body.sizeHint().height() <= room, f"{name}, a pattern every {seg:g} s"
     assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "and none of them cut off"
     assert not m.inspector_scroll.verticalScrollBar().isVisible()
 
@@ -114,22 +122,55 @@ def test_the_hidden_mark_is_a_named_choice_that_says_what_was_tested(window, fak
     assert m.strength.currentText() == "Standard" and m.mark_tag.text() == "TESTED"
     assert "simulated" in m.mark_note.text() and "mark not found" in m.mark_note.text()
     m.strength.buttons[2].click()
-    assert m.current_job().alpha == 1.8 and m.mark_tag.text() == "NOT TESTED" and "Not tested" in m.mark_note.text()
+    assert m.current_job().alpha == 1.8 and m.mark_tag.text() == "TESTED" and "most" in m.mark_note.text()
     m.strength.buttons[0].click()
-    assert m.current_job().alpha == 0.8 and m.mark_tag.text() == "NOT TESTED"
-    m.alpha.setValue(1.5)                            # an expert's own number, in Advanced
-    assert m.strength.currentIndex() == -1 and "1.5" in m.mark_note.text() and m.mark_tag.text() == "NOT TESTED"
+    assert m.current_job().alpha == 0.8 and m.mark_tag.text() == "TESTED" and "least" in m.mark_note.text()
     m.strength.buttons[1].click()
     assert m.current_job().alpha == 1.2 and m.mark_tag.text() == "TESTED"
-    m.seg.setValue(2.0)
-    assert m.mark_tag.text() == "NOT TESTED" and "2 s" in m.mark_note.text(), "only 1.2 with 1 s was tested"
-    assert "segment" in m.adv_note.text(), "what Advanced holds that is not as it comes"
+    m.seg.setValue(0.5)
+    assert m.mark_tag.text() == "TESTED" and "0.5 s" in m.mark_note.text() and m.current_job().seg_seconds == 0.5
+    assert "pattern" in m.adv_note.text(), "what Advanced holds that is not as it comes"
+
+
+def test_the_page_offers_only_what_the_bench_tested(window, fake_source, qtbot):
+    """Lighter and Stronger said NOT TESTED, and Advanced took any strength from 0.6 to 2.4 and any
+    segment from 0.5 to 4 s: the page offered what nobody had tried. Every choice it has now was put
+    through the attack bench and passed every case; a job from elsewhere with another number is
+    shown as it is, with what is known of it."""
+    w, m = shown(window)
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    assert not hasattr(m, "alpha"), "no strength of one's own: the three choices are the strengths"
+    assert [m.seg.itemData(i) for i in range(m.seg.count())] == list(model.MARK_SEGMENTS)
+    for i, (alpha, _, _) in enumerate(MARK_STRENGTHS):
+        m.strength.buttons[i].click()
+        for seg in model.MARK_SEGMENTS:
+            m.seg.setValue(seg)
+            job = m.current_job()
+            assert (job.alpha, job.seg_seconds) == (alpha, seg) and model.mark_tested(alpha, seg)
+            assert m.mark_tag.text() == "TESTED" and m.mark_tag.property("state") == "", (alpha, seg)
+            assert "Not tested" not in m.mark_note.text() and "mark not found" in m.mark_note.text()
+    offered = {(a, seg) for a, _, _ in MARK_STRENGTHS for seg in model.MARK_SEGMENTS}
+    assert offered <= set(model.MARK_BENCH) and all(model.MARK_BENCH[k] == "" for k in offered), "all passed"
+    odd = replace(m.current_job(), alpha=1.5, seg_seconds=3.0)       # a queued job from an older version
+    assert m.show_job(odd)
+    assert m.strength.currentIndex() == -1 and m.seg.currentText() == "Every 3 s (not offered)"
+    assert m.mark_tag.text() == "NOT TESTED" and "1.5" in m.mark_note.text() and "Not tested" in m.mark_note.text()
+    assert (m.current_job().alpha, m.current_job().seg_seconds) == (1.5, 3.0), "it is made as it was queued"
+    long = replace(m.current_job(), alpha=1.8, seg_seconds=4.0)      # benched, and one case did not pass: said
+    assert m.show_job(long)
+    assert m.mark_tag.text() == "FAILED A TEST" and m.mark_tag.property("state") == "off"
+    assert "20 s clip was too short" in m.mark_note.text() and "20 s clip" in m.mark_tag.toolTip()
+    assert not model.mark_tested(1.8, 4.0) and model.mark_tested(1.8, 2.0), "tested means every case passed"
+    m.strength.buttons[1].click()
+    m.seg.setValue(1.0)
+    assert m.seg.count() == len(model.MARK_SEGMENTS) and m.mark_tag.text() == "TESTED", "and the odd number is gone"
 
 
 def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fake_source, qtbot):
     w, m = shown(window)
     assert m.load_source(fake_source())
-    hidden = (m.keys, m.encoder, m.alpha, m.seg, m.pre_filter)
+    hidden = (m.keys, m.encoder, m.seg, m.pre_filter)
     assert not any(x.isVisible() for x in hidden)
     assert m.card_x.isHidden() and m.card_y.isHidden()
     m.more_btn.click()
@@ -146,7 +187,8 @@ def test_expert_settings_are_one_click_away_and_out_of_the_first_view(window, fa
     assert m.current_job().encoder == "nvenc" and m.current_job().keys_dir == m.keys.path()
     m.adv_btn.click()
     sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
-    assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.alpha, m.seg, m.pre_filter))
+    assert all(sheet.isAncestorOf(x) and x.isVisible() for x in (m.seg, m.pre_filter))
+    assert "same tests as Standard" in sheet.text.text()
     sheet.buttons["Done"].click()
     assert m.fine_btn.text() == "Exact position"
     m.fine_btn.click()
@@ -377,16 +419,20 @@ def test_a_name_still_in_the_box_is_part_of_the_job(window, fake_source, fake_re
 
 
 def test_the_strength_shows_nothing_that_reads_as_more_protection(window, fake_source):
-    """Three bars lit for Stronger read as "best protected", for a setting nobody has tested."""
+    """Three bars lit for Stronger read as "best protected". Each choice says what its tests showed
+    and no more: the phone recording was simulated, and a real one may not be traced."""
     w, m = shown(window)
     assert not hasattr(m, "mark_bars")
     said = " ".join(lb.text() for lb in m.sections[2].findChildren(QLabel))
     assert "nobody sees" not in said, "Stronger may be seen"
-    for i, tested in ((0, False), (1, True), (2, False)):
+    for i in range(3):
         m.strength.buttons[i].click()
-        assert "mark not found" in m.mark_note.text(), "what a trace may answer is said for every choice"
-        assert m.mark_tag.text() == ("TESTED" if tested else "NOT TESTED")
-        assert m.mark_tag.property("state") == ("" if tested else "off")
+        note = m.mark_note.text()
+        assert "mark not found" in note, "what a trace may answer is said for every choice"
+        assert "simulated" in note.lower(), "and that no phone ever filmed a screen in these tests"
+        assert m.mark_tag.text() == "TESTED" and m.mark_tag.property("state") == ""
+        assert m.mark_tag.toolTip(), "what the tag stands on"
+    assert "may show" in m.mark_note.text(), "Stronger: said plainly"
 
 
 def test_what_is_wrong_with_a_field_in_a_sheet_is_said_in_the_sheet(window, fake_source, monkeypatch, qtbot):
@@ -408,10 +454,9 @@ def test_what_is_wrong_with_a_field_in_a_sheet_is_said_in_the_sheet(window, fake
     m.pre_filter.setText("nosuchfilter=1")
     m.pre_filter.editingFinished.emit()
     assert sheet.isAncestorOf(m.filter_msg) and m.filter_msg.isVisible() and "nosuchfilter" in m.filter_msg.text.text()
-    m.seg.setFocus()
-    m.seg.lineEdit().setText("2.0")                 # typed, and Done pressed without leaving the box
+    m.seg.setValue(0.5)
     sheet.buttons["Done"].click()
-    assert m.seg.value() == 2.0 and "Advanced" in m.pre_filter_msg.text.text()
+    assert m.seg.value() == 0.5 and "Advanced" in m.pre_filter_msg.text.text()
 
 
 def test_more_settings_says_only_what_is_not_as_it_comes(window, fake_source):
@@ -503,3 +548,11 @@ def test_a_message_closed_in_a_sheet_gives_its_room_back(window, fake_source):
     QTest.qWait(20)
     assert sheet.card.height() == plain
 
+
+
+def test_the_tested_tip_says_what_was_tested_and_what_was_not():
+    """TESTED stands for the strength and the pattern. It must not read as if every Quality, encoder
+    and name size had been run with them."""
+    tip = model.TESTED_TIP
+    assert "this strength and pattern" in tip and "these settings" not in tip
+    assert "Not every Quality, encoder and name size" in tip and "README" in tip

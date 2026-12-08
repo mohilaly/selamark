@@ -507,6 +507,57 @@ def mark_residual(manifest_path: Path, suspect: Path, original: Path | None, sus
     return None if r is None else r[0]
 
 
+def _soft_bits(y: np.ndarray) -> np.ndarray:
+    """The soft bits to three decimals for the evidence. A bit read faintly keeps its sign (0.001 at
+    the least): 0 means only "not read", so the bits shown are the bits the scores were made from."""
+    s = np.round(y, 3)
+    return np.where((s == 0) & (y != 0), np.copysign(0.001, y), s)
+
+
+def recipient_code(manifest_path: Path, recipient_id: str) -> np.ndarray | None:
+    """The hidden code one recipient's copy carries: +1 or -1 for each segment and tile, as
+    (segments, tiles). It is the sign the segment's pattern was painted with in that tile, and
+    what a soft bit read from a file (`Evidence.soft`) is held against. None when the job has no
+    such recipient."""
+    m = Manifest.load(manifest_path)
+    if not any(r.id == recipient_id for r in m.recipients):
+        return None
+    n_tiles = int(m.settings.get("tiles_x", 1)) * int(m.settings.get("tiles_y", 1))
+    p = biases(m.key, m.n_bits, m.settings.get("tardos_cutoff", 0.05))
+    return np.where(codeword(m.key, recipient_id, p), 1, -1).astype(np.int8).reshape(-1, n_tiles)
+
+
+def mark_given(manifest_path: Path, original: Path | None, original_frame: int,
+               recipient_id: str) -> np.ndarray | None:
+    """The hidden mark one recipient's copy was given at one frame of the original: what `embed`
+    added to the picture there, on the mark's grid (gh, gw), in grey levels, band-passed as
+    `mark_residual` is so the two can be laid side by side. It is made from the key and the
+    original alone, so it says what the copy was given and nothing about any file. None when the
+    job has no such recipient or the frame cannot be read."""
+    code = recipient_code(manifest_path, recipient_id)
+    m = Manifest.load(manifest_path)
+    seg, pos = divmod(original_frame, m.seg_frames)
+    if code is None or not 0 <= seg < len(code):
+        return None
+    original = Path(original or m.source)
+    fps = Fraction(m.fps)
+    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
+    check_filters(chain)
+    reader = read_luma(original, chain, working_size(probe(original), WORK_W), start=float(original_frame / fps))
+    try:
+        o = next(reader, None)
+    finally:
+        reader.close()
+    if o is None:
+        return None
+    gw, gh = pt.grid_size(m.width, m.height)
+    tiles = pt.tile_windows(gw, gh, int(m.settings.get("tiles_x", 1)), int(m.settings.get("tiles_y", 1)))
+    gain = float(m.settings.get("alpha", 1.2)) * pt.ramp(pos, m.seg_frames, int(m.settings.get("ramp_frames", 3)))
+    field_ = (gain * pt.visibility_mask(pt.to_grid(o, gw, gh)) * pt.keep_mask(gw, gh, m.exclude)
+              * pt.segment_pattern(m.key, seg, gw, gh) * np.tensordot(code[seg].astype(np.float32), tiles, axes=1))
+    return pt.bandpass(field_)
+
+
 def still_offset(suspect: Path, s_chain: str, ssize, n_s: int, original: Path, chain: str, osize,
                  n_orig: int, key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray, sf: int, rf: int,
                  log, tick: Callable[[float], None]) -> int:
@@ -615,6 +666,8 @@ class Evidence:
     agreement: dict[str, list[float]]   # recipient id -> per segment share of their score (strongest rows)
     samples: list[list[int]]        # [suspect frame, original frame] of a few frames that carried the mark well
     exact: bool = False             # byte-for-byte an issued copy: nothing was read, the file itself is the proof
+    soft: list[list[float]] = field(default_factory=list)   # per segment, per tile: the bit as read, -1 to 1
+    #                                 (above 0 reads as +1 of `recipient_code`; 0: not read). Empty for an exact copy.
 
 
 @dataclass
@@ -895,7 +948,8 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
         (y * y).reshape(n_segs, n_tiles).sum(1).tolist(),
         {r["id"]: score_parts(y, codeword(key, r["id"], p), p).reshape(n_segs, n_tiles).sum(1).tolist()
          for r in res.rows[:TRACKS]},
-        [[j, mo] for _, j, mo in sorted(samples.values(), key=lambda t: t[1])])
+        [[j, mo] for _, j, mo in sorted(samples.values(), key=lambda t: t[1])],
+        soft=_soft_bits(y).reshape(n_segs, n_tiles).tolist())
     best = y > 0                    # the codeword that would fit this evidence perfectly
     if res.accused:
         res.verdict = "match"

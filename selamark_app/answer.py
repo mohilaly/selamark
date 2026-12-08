@@ -271,6 +271,13 @@ def _words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...]) -
                  "Make copies on the Mark page first, or add a job's manifest on the Jobs page.", False)
 
 
+def short_words(o: SearchOutcome) -> tuple[str, Tone]:
+    """The answer in a few words, for a list of files: what was found, and who is named."""
+    badge, tone = ANSWER_BADGE[o.answer]
+    who = ", ".join(o.trace.accused) if o.trace is not None and o.answer in (Answer.EXACT, Answer.MATCH) else ""
+    return (f"{badge.capitalize()} · {who}" if who else badge.capitalize()), tone
+
+
 def own_words(t: Tried) -> bool:
     """A job that could not be checked for a reason only its problem's own sentence gives (a filter
     this ffmpeg lacks, a damaged key file, a read that failed): not a key file or an original to
