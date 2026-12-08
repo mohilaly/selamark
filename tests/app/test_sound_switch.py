@@ -59,6 +59,7 @@ def test_details_say_what_came_of_the_sound():
     assert sound_detail(traced().trace) is None                     # the job's sound was not marked
     assert "no sound" in sound_detail(traced(sound="no sound").trace)
     assert "not found" in sound_detail(traced(sound="not found", sound_presence=0.4).trace)
+    assert "original film only" in sound_detail(traced(sound="needs original").trace)
     assert "picture alone" in sound_detail(traced(sound="not placed").trace)
 
 

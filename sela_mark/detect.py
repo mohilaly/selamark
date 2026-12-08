@@ -905,7 +905,9 @@ class Result:
     used_reference: bool = False    # read against the job's saved reference: its original film was not found
     # The sound, when the job marked it: "" it did not; else "used" (its bits are in the score),
     # "not found" (read, but its mark is not clearly there: nothing added), "no sound" (the file
-    # has none), "not placed" (the picture placed no stretch long enough to read its sound).
+    # has none), "not placed" (the picture placed no stretch long enough to read its sound),
+    # "needs original" (read against the saved reference, whose sound is not exact enough to stand
+    # in for the original's: the sound mark's place is counted from the original's first sample).
     sound: str = ""
     sound_bits: int = 0             # bits read from the sound and scored (0 unless "used")
     sound_bits_total: int = 0       # bits the sound holds over the stretches read
@@ -1240,7 +1242,14 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
             orig_iter.close()
 
     sound, sound_reading, sound_total = "", None, 0
-    if reads_sound:
+    if reads_sound and used_reference:
+        # The reference holds the film's sound, but begins it with the encoder's lead-in and is not
+        # sought to the sample (measured: 1024 samples early, seeks up to 37 samples off), and the
+        # sound's mark is laid on a grid counted from the original's first sample.
+        log("  The sound's mark is read against the original film only, not its saved reference: the picture alone "
+            "is read.")
+        sound = "needs original"
+    elif reads_sound:
         stretches = len(sound_stretches(mapping, speed, float(fps)))
         sound, sound_reading, sound_total = read_sound_mark(
             m, suspect, original, mapping, speed, log,

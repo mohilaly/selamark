@@ -691,7 +691,8 @@ class TraceOutcome:
     earlier: tuple[Mapping[str, object], ...] = ()      # earlier checks of the same file in the job's log
     earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
     used_reference: bool = False       # read against the job's saved reference: its original film was not found
-    sound: str = ""                    # the job's sound: "" not marked; "used", "not found", "no sound", "not placed"
+    sound: str = ""                    # the job's sound: "" not marked; "used", "not found", "no sound", "not placed",
+                                       # "needs original" (sela_mark.detect.Result.sound)
     sound_bits: int = 0                # bits read from the sound and scored
     sound_bits_total: int = 0          # bits the stretches of sound read hold
     sound_presence: float = 0.0        # how clearly the sound's mark is there

@@ -252,6 +252,31 @@ def test_a_re_encoded_copy_is_named_more_surely_with_its_sound(traced):
     assert top["log10_false_alarm_bound"] < {r["id"]: r for r in without.rows}["r002"]["log10_false_alarm_bound"] - 10
     assert top["sound_agreement"] > 0.95 and top["sound_score"] > 0
 
+def test_a_job_with_marked_sound_is_traced_against_its_saved_reference_by_its_picture(traced):
+    """With the original film moved away a trace reads the job's saved reference. The reference's
+    sound begins with the encoder's lead-in and is not sought to the sample, and the sound's mark is
+    counted from the original's first sample: read against it, the mark was not found (presence 1.6
+    where the original gives over 10). So the sound is left unread, and the trace says so; the
+    picture names the copy as before."""
+    import shutil
+
+    from sela_mark.detect import detect
+    tmp, src, man, copies = traced
+    lk = leak_av(copies[2], tmp / "ref.mp4", [])
+    said = []
+    with_original = detect(man, lk, log=quiet)
+    away = tmp / "away.mp4"
+    shutil.move(src, away)
+    try:
+        res = detect(man, lk, log=said.append)
+    finally:
+        shutil.move(away, src)
+    assert not with_original.used_reference and with_original.sound == "used"
+    assert res.used_reference and res.accused == ["Name Three"]
+    assert res.sound == "needs original" and res.sound_bits == 0 and res.sound_bits_total == 0
+    assert any("original film only" in s for s in said), said
+    assert all("sound_score" not in r for r in res.rows)
+
 
 def test_an_excerpt_of_20_seconds_is_named_with_its_sound(traced):
     from sela_mark.detect import detect
