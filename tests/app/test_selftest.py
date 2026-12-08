@@ -88,7 +88,8 @@ def test_the_self_test_passes_from_source(tmp_path):
                   "the window says its name in capitals and its version",
                   "a card set to come and go is on the copy when it shows and off when it does not",
                   "three files traced in turn: the list says who each names, and each opens its own answer",
-                  "reveal shows the mark painted into the named copy, and the hidden code given and read"):
+                  "reveal shows the mark painted into the named copy, and the hidden code given and read",
+                  "a file dropped into the watched folder is traced", "restart keeps the watched folder"):
         assert check in names
 
 

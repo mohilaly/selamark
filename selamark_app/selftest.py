@@ -445,6 +445,20 @@ def _journey(out: Path, record, report: dict) -> None:
            repr(listed))
     shot(w, "03c-trace-several")
 
+    # The watched folder: a file dropped into it is traced by itself, once it has stopped growing.
+    watched = media / "watched"
+    watched.mkdir(exist_ok=True)
+    t.watch_folder(watched)
+    landed = watched / "landed.mp4"
+    landed.write_bytes(leak.read_bytes())
+    ok = wait(lambda: any(f.watched and f.run is not None for f in t.files), 600)
+    f = next((f for f in t.files if f.watched), None)
+    o = f.run.outcome if f is not None and f.run is not None else None
+    record("a file dropped into the watched folder is traced",
+           ok and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
+           and f.facts.path == landed, said(o))
+    wait(lambda: not t.driver.busy, 600)
+
     moved = media / "moved" / clip.name
     moved.parent.mkdir(exist_ok=True)
     clip.rename(moved)
@@ -469,6 +483,8 @@ def _journey(out: Path, record, report: dict) -> None:
     w2.resize(1600, 1000)
     w2.show()
     record("restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest})
+    record("restart keeps the watched folder", w2.trace.watch.folder == watched, str(w2.trace.watch.folder))
+    w2.trace.stop_watching()
     record("restart keeps the settings", w2.prefs == changed and changed != store(state, out).default_prefs(),
            f"update check {'on' if w2.prefs.check_updates else 'off'}, copies in {w2.prefs.copies_dir}")
     m2 = w2.mark
