@@ -537,4 +537,50 @@ def _journey(out: Path, record, report: dict) -> None:
            jobs == {manifest, second.manifest} and w3.prefs == changed and left is None,
            f"jobs: {len(jobs)}; settings kept: {w3.prefs == changed}; " +
            (f"a sheet came up: {left.title.text()}" if left is not None else "no leftovers named"))
+    _sound_job(w3, media, ffmpeg, hide, record, wait)
     w3.shutdown()
+
+
+# Programme-like sound for the sound check: pink noise under a loudness that wanders (a sine has
+# nothing in the 0.5 to 4 kHz the mark lives in, and a steady level cannot be lined up).
+SOUND_SRC = ("anoisesrc=color=pink:sample_rate=48000:amplitude=0.3:duration={d},"
+             "volume='0.55+0.25*sin(2*PI*0.37*t)+0.15*sin(2*PI*1.13*t+1)+0.05*sin(2*PI*2.9*t)':eval=frame")
+
+
+def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
+    """A job made with the sound marked too: a copy of it, re-encoded with AAC sound, traces to
+    the right person, and the answer says the sound took part."""
+    from .answer import words
+    from .model import Answer, Phase
+    film = media / "with sound.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=24", "-f", "lavfi",
+                    "-i", SOUND_SRC.format(d=24), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-b:a", "192k", "-shortest", str(film)], check=True, **hide)
+    m = w.mark
+    w.show_page(0)
+    m.load_source(film)
+    m.table.selectAll()
+    m.remove_selected()
+    m.add_names(["Name Six", "Name Seven"])
+    m.job_name.setText("Sound_Job")
+    m.audio.setChecked(True)
+    m.render()
+    wait(lambda: not m.driver.busy, 600)
+    ok = m.driver.run.phase is Phase.DONE
+    record("a job with its sound marked too is rendered", ok, m.rows_msg.text.text())
+    if not ok:
+        return
+    leak = media / "sound leak.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(m.outcome.copies[1]), "-c:v", "libx264", "-b:v", "400k",
+                    "-c:a", "aac", "-b:a", "128k", str(leak)], check=True, **hide)
+    w.show_page(1)
+    t = w.trace
+    o = None
+    if t.load_suspect(leak) and t.driver.busy:
+        wait(lambda: not t.driver.busy, 600)
+        o = t.outcome if t.driver.run.phase is Phase.DONE else None
+    how = words(o, None).how if o is not None else ""
+    record("its copy, re-encoded with AAC sound, names the right person and says the sound took part",
+           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Seven",)
+           and o.trace.sound == "used" and "Read from the picture and the sound" in how,
+           repr(o and (o.answer, o.trace and o.trace.accused, o.trace and o.trace.sound)) + f"; {how}")
