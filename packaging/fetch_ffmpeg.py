@@ -260,8 +260,8 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "encoders": ("libx264", "aac"),
     "decoders": ("libdav1d", "h264", "hevc", "vp9", "prores", "png", "aac"),
     "filters": ("bwdif", "fps", "crop", "scale", "format", "overlay", "select", "testsrc2", "mandelbrot", "color",
-                "sine", "zscale", "drawtext", "subtitles", "ass", "delogo"),
-    "muxers": ("mp4", "rawvideo", "null"),
+                "sine", "zscale", "drawtext", "subtitles", "ass", "delogo", "setpts"),
+    "muxers": ("mp4", "rawvideo", "null", "matroska"),       # matroska: the saved reference
     "demuxers": ("mov", "matroska", "rawvideo", "lavfi", "image2"),
 }
 NEEDS_ON = {"windows": {"encoders": ("h264_nvenc",)}, "macos": {"encoders": ("h264_videotoolbox",)}}

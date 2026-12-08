@@ -42,7 +42,7 @@ from .video import (ENCODERS, StderrTail, check_filters, even_size, frame_count,
 MANIFEST_VERSION = 2
 MIN_MARK_RMS = 0.25         # grey levels: a second below this carries almost no hidden mark
 MIN_MARKABLE_SEGS = 8      # and at least this many seconds (or 25%, or all of a short clip) must carry it
-STAGES = {"prepare": 1, "encode": 92, "verify": 6, "publish": 1}   # rough share of the time each takes
+STAGES = {"prepare": 1, "encode": 92, "verify": 6, "publish": 1, "reference": 4}   # rough share of the time each takes
 LOW_SPACE = 256 << 20      # bytes: an encoder that stops with less than this free most likely ran out of room
 NO_SPACE = ("no space left", "not enough space", "enospc", "disk quota exceeded")
 
@@ -72,6 +72,7 @@ class Settings:
     card_show_s: float = 0.0        # 0: all the time. Else it shows for this long ...
     card_every_s: float = 0.0       # ... at the start of every stretch this long,
     card_fade_s: float = 0.5        # fading in and out over this long (0: it cuts)
+    save_reference: bool = True     # save a small encrypted reference of the film beside the key file
 
 
 CARD_SIZES, CARD_OPACITIES = (25, 400), (5, 100)       # percent
@@ -145,6 +146,10 @@ class Manifest:
     recipients: list[Recipient] = field(default_factory=list)
     scheme: str = SCHEME
     chain: str = ""                 # ffmpeg normalisation applied to the source (see video.py)
+    # The film's saved reference beside the key file (sela_mark/reference.py): its file name, SHA-256 and
+    # size as saved, the SHA-256 of what it holds, the chain to read it with, and its picture size. None:
+    # the job has none (made before it, or with it switched off); such a key file is written as before.
+    reference: dict | None = None
 
     def save(self, path: Path, exclusive: bool = False, claim: bytes = b"") -> None:
         """Write the key file. `exclusive`: never over a file already there (`publish`; `claim` is the
@@ -152,8 +157,11 @@ class Manifest:
         that name, so a file a stop leaves there is provably the run's, like a partial copy."""
         run = claim.decode("ascii") if re.fullmatch(rb"[0-9a-f]{8}", claim) else os.urandom(4).hex()
         tmp = path.with_name(f"{path.name}.{run}.tmp")
+        d = asdict(self)
+        if d["reference"] is None:
+            del d["reference"]                         # a job without one reads exactly as before
         with open(tmp, "x", encoding="utf-8") as f:       # only a file this run made carries its name
-            f.write(json.dumps(asdict(self), ensure_ascii=False, indent=2))
+            f.write(json.dumps(d, ensure_ascii=False, indent=2))
         try:
             if exclusive:
                 publish(tmp, path, claim)
@@ -218,6 +226,9 @@ class Manifest:
         if not (isinstance(self.settings, dict) and isinstance(self.chain, str) and isinstance(self.job, str)
                 and self.job and isinstance(self.scheme, str)):
             bad.append("job, settings or chain")
+        if self.reference is not None:
+            from .reference import check_field
+            bad += check_field(self.reference)
         if bad:
             raise DamagedKeyFile(f"{', '.join(bad)} can't be read.")
 
@@ -571,7 +582,8 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
     manifest_path = keys_dir / f"{job}.manifest.json"
     # One run per job at a time, in both folders: a second run with another keys folder
     # (or another output folder) stops here too.
-    meter = Meter(STAGES, progress, cancel)
+    meter = Meter(STAGES if s.save_reference else {k: v for k, v in STAGES.items() if k != "reference"},
+                  progress, cancel)
     token = run_id if run_id and re.fullmatch(r"[0-9a-f]{8}", run_id) else os.urandom(4).hex()
     held: list[Path] = []
     try:
@@ -587,11 +599,43 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
                 os.close(fd)
         manifest_path = _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter,
                                       token)
+        if s.save_reference:
+            _save_reference(source, manifest_path, meter, cancel)
     finally:
         for lock in held:
             lock.unlink(missing_ok=True)
     meter.finish()
     return manifest_path
+
+
+REFERENCE_NOT_SAVED = "The small reference of the film could not be saved"
+
+
+def _save_reference(source: Path, manifest_path: Path, meter: Meter, cancel: CancelToken | None) -> None:
+    """The job is made: its copies and key file are published. Now its reference is saved and named in
+    the key file. A failure here never undoes the job: it is reported (the "reference" stage's message,
+    starting REFERENCE_NOT_SAVED, says why) and the key file is left without one, as an older job's."""
+    from .progress import Cancelled
+    from .reference import file_name, write
+    meter.at("reference")
+    out = manifest_path.parent / file_name(manifest_path)
+    try:
+        m = Manifest.load(manifest_path)
+        info = probe(source)
+        tick = meter.counter("reference", max(info.duration, 1e-3))
+        m.reference = write(source, m.chain, info, out, m.key, tick, cancel)
+        try:
+            m.save(manifest_path)          # a new file put in place of the old in one step
+        except OSError as e:
+            out.unlink(missing_ok=True)
+            if (full := _disk_full(manifest_path.parent, str(e))) is not None:
+                raise full from e
+            raise
+    except Cancelled:
+        meter.note("reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key "
+                                "are made.")
+    except Exception as e:      # noqa: BLE001 - the job is made; only its reference is missing
+        meter.note("reference", f"{REFERENCE_NOT_SAVED}: {e}. The copies and the key are made.")
 
 
 def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter, token) -> Path:

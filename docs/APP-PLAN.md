@@ -21,6 +21,8 @@ How the app is put together, the engine surface it may call, and the shape of it
 ```python
 from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
 from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256
+from sela_mark.embed import REFERENCE_NOT_SAVED
+from sela_mark.reference import opened, sweep, status, make, Status
 from sela_mark.detect import detect, Result, Evidence, mark_residual, mark_given, recipient_code
 from sela_mark.detect import exact_result, activity_track, Memo
 from sela_mark.film import look, lined_up, enough, partial, same_picture, telling, looked_at, Lineup
@@ -36,9 +38,23 @@ embed(source, out_dir, names, job, s: Settings, keys_dir, visible=True, key=None
                                            # copies and is written in its locks: what a run left is told from
                                            # anyone else's
 detect(manifest_path, suspect, original=None, frames_per_segment=6, epsilon=1e-6, tests=1,
-       force=False, log=print, progress=None, cancel=None, memo=None) -> Result
+       force=False, log=print, progress=None, cancel=None, memo=None, reference=None) -> Result
                                            # memo: sha256(path, tick) and track(path, chain, tick) the caller
                                            # keeps; must give what embed.sha256 and activity_track give
+                                           # reference: an opened saved reference read in place of the original
+                                           # (no original hash check); with none, a job whose original is not
+                                           # found opens its own. Result.used_reference says it was read.
+# The saved reference (sela_mark/reference.py): a 640-wide H.264 copy of the film through the job's chain, its
+# first sound track copied, encrypted (AES-256-GCM, 1 MiB chunks, key from the job's key by HKDF) beside the key
+# file; Manifest.reference names it (None: the job has none). Settings.save_reference (True) makes it after the
+# copies; a failure there keeps the job and is said as a "reference" stage message starting REFERENCE_NOT_SAVED.
+opened(manifest_path) -> ContextManager[Path]   # the reference unencrypted, in a private temp folder removed on exit
+                                           # ReferenceDamaged if it is not this job's as saved; FileNotFoundError if gone
+sweep(root=None) -> list[Path]             # removes what a killed run left of an opened reference; call at start
+status(manifest_path) -> Status            # NONE, SAVED, MISSING or DAMAGED (size), at a glance, nothing decrypted
+make(manifest_path, original=None, progress=None, cancel=None, force=False) -> dict
+                                           # saves one for an older job from its original (checked by SHA-256);
+                                           # the key file is replaced whole, never written in place
 exact_result(m: Manifest, r: Recipient, epsilon, tests) -> Result     # an issued file, unchanged: no original needed
 activity_track(path, chain, tick, start=None, frames=None, threads=None) -> np.ndarray    # (2, n) per frame, the time-alignment signal; threads caps the decoder (same track)
 look(suspect, fps, duration, tick) -> Look     # the suspect's activity over up to 10 x 30 s stretches (whole under 5 min)
@@ -61,9 +77,9 @@ Manifest.load(path) -> Manifest            # a job's key file, every field check
 sha256(path, tick=None) -> str             # a file's SHA-256, as embed records it
 checks_log(manifest) -> Path; checks_of(manifest, suspect_sha256) -> list[dict]; checks_made(manifest) -> int
 looked_at(duration) -> float; partial(lineup) -> bool   # seconds `look` takes of a file; one steady run long enough to read the mark
-mark_residual(manifest_path, suspect, original, suspect_frame, original_frame) -> np.ndarray | None
+mark_residual(manifest_path, suspect, original, suspect_frame, original_frame, reference=None) -> np.ndarray | None
                                            # what detect reads at one moment: band-passed residual on the mark grid
-mark_given(manifest_path, original, original_frame, recipient_id) -> np.ndarray | None
+mark_given(manifest_path, original, original_frame, recipient_id, reference=None) -> np.ndarray | None
                                            # what embed painted into that recipient's copy at that frame, on the same grid
                                            # and band-passed the same way: made from the key and the original alone
 recipient_code(manifest_path, recipient_id) -> np.ndarray | None
@@ -82,7 +98,7 @@ Progress.batch: Batch(first, stop, done) | None   # embed's encode stage: recipi
 
 Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.
 
-Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
+Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`, `ReferenceDamaged`, `ReferenceFailed`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
 
 The import block above is every `sela_mark` name the app may use (the package's own `__version__` and `__file__` too). `tests/test_engine_api.py` reads it: an app module that imports or calls any other engine name, or a private one, fails the fast tests, and so does an error class missing from the list.
 

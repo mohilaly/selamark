@@ -132,3 +132,21 @@ class DamagedKeyFile(EngineError, ValueError):
     def __init__(self, what: str, path: Path | None = None):
         self.what, self.path = what, Path(path) if path is not None else None
         super().__init__(f"The key file is damaged: {what}")
+
+
+class ReferenceDamaged(EngineError, ValueError):
+    """A job's saved reference does not open as that job's: changed, cut short or reordered since it was
+    saved, not a reference at all, or another job's (its key does not open it). It is never read: a
+    trace treats the job as having no reference."""
+
+    def __init__(self, why: str, path: Path | None = None):
+        self.why, self.path = why, Path(path) if path is not None else None
+        super().__init__(f"the job's saved reference can't be used: {why}")
+
+
+class ReferenceFailed(EngineError, RuntimeError):
+    """ffmpeg could not make a job's saved reference; its own words say why."""
+
+    def __init__(self, said: str):
+        self.said = said
+        super().__init__(f"the small reference of the film could not be made: {said}")
