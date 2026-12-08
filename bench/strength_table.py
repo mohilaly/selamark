@@ -18,10 +18,13 @@ SHOWN = ("clean", "trim_20s", "camcord_sim")       # the re-encode, the 20 s exc
 
 
 def row(folder: Path) -> tuple[tuple, str] | None:
+    """The table's row for one setting's folder; None, and a line on stderr, for a folder that holds
+    no finished setting, so a row missing from the table is never missing silently."""
     try:
         r = json.loads((folder / "result.json").read_text(encoding="utf-8"))
         cases = {c["attack"]: c for c in json.loads((folder / "bench_report.json").read_text(encoding="utf-8"))}
-    except OSError:
+    except (OSError, ValueError) as e:
+        print(f"left out: {folder.name} ({type(e).__name__}: {e})", file=sys.stderr)
         return None
     a, seg, size = r["alpha"], r["seg_seconds"], r.get("card_size", 100)
     enc, crf = r.get("encoder", "x264"), r.get("crf", 17)

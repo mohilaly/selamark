@@ -28,7 +28,7 @@ from .evidence_view import (PRINT, CodeLayout, CodeLegend, CodeStrip, EvidenceTi
                             StandingsChart, StandingsLayout, TimelineData, TimelineLayout, TraceSource, paint_code,
                             paint_standings, paint_timeline, picture, reveal_picture)
 from .model import (BOUND_HEAD, PHONE_NOTE, PRESENCE_FOUND, SEARCH_STEPS, Answer, CancelledEv, ClipFacts, Failed, Finished,
-                    Library, LibraryEntry, Logged, Phase, Run, ScoreRow, SearchOutcome, SearchRequest,
+                    IllegalTransition, Library, LibraryEntry, Logged, Phase, Run, ScoreRow, SearchOutcome, SearchRequest,
                     TraceOutcome, Verdict, breaks_at_separators, clock_text, duration_text, odds_text, original_gap,
                     size_text)
 from .runner import EngineProcess, run_search
@@ -361,6 +361,7 @@ class AnswerCard(QFrame):
         while self.searched.count():
             item = self.searched.takeAt(0)
             if item.widget():
+                item.widget().hide()            # gone now: it is deleted only when the event loop next turns
                 item.widget().deleteLater()
         n = len(o.tried)
         self.searched.addWidget(label(f"{n} {'job' if n == 1 else 'jobs'} on this computer", "value"))
@@ -898,6 +899,10 @@ class TracePage(QWidget):
             try:
                 self.driver.start(EngineProcess(run_search, f.request))
                 return True
+            except IllegalTransition:   # a search is still going on: a fault of this page, not of the file
+                self._running = None
+                self._say(f)
+                raise
             except Exception as e:      # noqa: BLE001
                 self._running = None
                 f.run = Run(Phase.FAILED, problem=engine.explain(e))

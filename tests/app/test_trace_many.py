@@ -100,8 +100,11 @@ def test_several_files_are_traced_one_after_another_and_each_says_who(window, fa
                        ("shot C.mp4", "Not our film")]
     assert t.suspect.path == a, "the page stays on the file that was picked"
     assert t.bar.stage.text() == "3 files traced: 2 name someone"
+    from PySide6.QtWidgets import QLabel
+    before = [lb for lb in t.card.findChildren(QLabel) if "on this computer" in lb.text()]
     t.files_view.setCurrentRow(1)
     assert t.card.head.text() == "Name Two" and t.outcome is answers[b.name]
+    assert before and all(lb.isHidden() for lb in before), "the jobs listed for the file before are off the card at once"
     pdf = t.export_pdf(tmp_path / "b.pdf")
     assert pdf is not None and pdf.read_bytes()[:5] == b"%PDF-"
     t.files_view.setCurrentRow(2)
