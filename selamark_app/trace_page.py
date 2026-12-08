@@ -1072,7 +1072,9 @@ class TracePage(QWidget):
             if f is not None:
                 f.run = run
                 self._say(f)
-                if f.watched:
+                if f.watched and not isinstance(ev, CancelledEv):
+                    # Written down as traced only with an answer or a failure of its own. One stopped
+                    # (Cancel, or Stop and Quit) is traced when SELAMARK next starts.
                     self.watch.done(f.facts.path)
                 if f.watched and run.phase is Phase.DONE and run.outcome is not None and \
                         run.outcome.answer in (Answer.EXACT, Answer.MATCH):

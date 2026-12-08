@@ -168,6 +168,40 @@ def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next
     assert "waiting.mp4" not in asked
 
 
+def test_a_watched_file_whose_trace_was_stopped_is_traced_at_the_next_start(
+        window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    """Stop and Quit while a watched file is traced: it has no answer, so it is not written down as
+    traced, and the next start traces it."""
+    answers, held, asked = searches
+    folder = inbox(tmp_path)
+    w = window(make_store())
+    w.show_page(1)
+    t = w.trace
+    monkeypatch.setattr(t, "jobs", lambda: ("a job",))
+    fast(t)
+    t.watch_folder(folder)
+    answers["half.mp4"] = named("Name One")
+    held["half.mp4"] = threading.Event()
+    (folder / "half.mp4").write_bytes(b"a video")
+    qtbot.waitUntil(lambda: asked == ["half.mp4"], timeout=5_000)
+    t.driver.cancel()                       # as Stop and Quit asks
+    wait_idle(qtbot, t)
+    assert said(t) == [("half.mp4", "Not traced")]
+    qtbot.wait(600)
+    assert asked == ["half.mp4"], "not handed over a second time while the app is open"
+    t.watch.shutdown()
+
+    del asked[:], held["half.mp4"]
+    w2 = window(make_store())
+    t2 = w2.trace
+    monkeypatch.setattr(t2, "jobs", lambda: ("a job",))
+    fast(t2)
+    qtbot.waitUntil(lambda: "half.mp4" in asked, timeout=5_000)
+    wait_idle(qtbot, t2)
+    assert ("half.mp4", "Match · Name One") in said(t2)
+    t2.watch.shutdown()
+
+
 def test_trace_what_is_there_and_stop_watching(window, fake_source, searches, monkeypatch, qtbot, tmp_path):
     answers, held, asked = searches
     folder = inbox(tmp_path, "one.mp4", "two.mov")
