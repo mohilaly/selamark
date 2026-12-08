@@ -283,11 +283,14 @@ MARK_STRENGTHS = (
 )
 # (strength, pattern length, parts across) -> what did not pass, in words ("": every case named the
 # right people), from the 23 cases of 0.14's bench. The classic pattern names nobody from a clip of
-# 5 s or 2 s (it never could: the two cases are new), and says so. Beside what the page offers: the
-# two longer patterns as Stronger, from 0.13's 19 cases, for a job that still holds one.
+# 5 s or 2 s (it never could: the two cases are new), and says so. Beside what the page offers: 4
+# parts every 0.5 s, which 0.13 offered and a job made or queued with it still holds (a 2 s clip
+# named nobody), and the two longer patterns as Stronger, from 0.13's 19 cases.
 CLASSIC_SHORT = "Clips of 5 s and 2 s named nobody; the other 21 cases passed."
+HALF_SECOND_SHORT = "A 2 s clip named nobody; the other 22 cases passed."
 MARK_BENCH: dict[tuple[float, float, int], str] = {(a, 0.5, 8): "" for a, _, _ in MARK_STRENGTHS} | {
     (a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS} | {
+    (a, 0.5, 2): HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS} | {
     (1.8, 2.0, 2): "", (1.8, 4.0, 2): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
 TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to clips as short "
               "as 2 s, filmed in simulation and mixed together, 23 cases in all, and each trace named the right "

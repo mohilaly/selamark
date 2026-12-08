@@ -184,6 +184,8 @@ def test_the_page_says_of_each_choice_what_the_bench_showed(window, fake_source,
     half = replace(m.current_job(), alpha=1.2, seg_seconds=0.5, tiles=2)     # what 0.13.0 offered as "Every 0.5 s"
     assert m.show_job(half) and "not offered" in m.pattern.currentText()
     assert (m.current_job().seg_seconds, m.current_job().tiles) == (0.5, 2)
+    assert m.mark_tag.text() == "FAILED A TEST" and "2 s clip named nobody" in m.mark_note.text(), "benched: said"
+    assert all(model.mark_bench(a, 0.5, 2) == model.HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS)
 
 
 def test_a_new_job_has_the_fine_pattern_and_an_older_one_keeps_its_own(window, fake_source, qtbot):

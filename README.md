@@ -168,7 +168,41 @@ Mark presence (found above 5): 20 s excerpt 10.8, simulated phone recording 6.1,
 
 Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-minute clip (`bench/copy_speed.py`, PC with a Ryzen 9 9950X3D and an RTX 3090 Ti, median of 4 runs): NVENC 127 s, x264 128 s (239 s and 273 s before the speed-up of 3 Dec 2026). NVENC is at the encoder's own rate: fed unmarked frames, the NVENC encoders alone take 124 s. x264 shares the 32 hardware threads with the marking: alone it takes 94 to 98 s. Projected from these runs on a test-pattern clip, not measured on a film: 20 copies of a 2-hour 1080p film take 4.2 to 4.3 hours with either encoder. Detecting takes 60 to 110 s per 3:44 at 854x480; a whole 87-minute 2K feature, re-encoded, took 9 minutes on an Apple silicon Mac with 0.7.1 (45 with 0.7.0).
 
-## Bench results: every hidden-mark setting the app offers (8 Dec 2026)
+## Bench results of this version: both patterns, 23 cases (8 Dec 2026)
+
+`bench/strength_grid.py` makes four copies at one setting and runs 23 cases on them: the 19 above and four new ones (excerpts of 10 s, 5 s and 2 s, and 20 s of the simulated phone recording), with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients and the same key for every setting, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim. The phone recording is simulated, not filmed. The x264 and VideoToolbox rows were made and traced on an Apple silicon Mac, the NVENC rows on a PC with an RTX 3090 Ti. Eight of the x264 rows were also run on that PC or on a Linux machine: every case named the same people with the same verdict, with scores up to 13 % apart.
+
+| Hidden mark | Pattern | Encoder, Quality | Name size | Cases passed | VMAF (lowest frame) | PSNR dB | z, re-encode | z, 20 s excerpt | z, 5 s excerpt | z, 2 s excerpt | z, simulated phone recording (bound) | z, 20 s of it |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 100 % | 23 of 23 | 96.8 (92.7) | 48.4 | 85.4 | 19.0 | 11.7 | 8.1 | 34.0 (10^-256) | 9.5 |
+| Standard (1.2) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 100 % | 23 of 23 | 95.9 (91.3) | 47.3 | 92.5 | 21.5 | 13.2 | 9.2 | 47.3 (10^-506) | 12.8 |
+| Stronger (1.8) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 100 % | 23 of 23 | 94.2 (87.4) | 45.6 | 96.8 | 23.6 | 13.9 | 10.0 | 60.0 (10^-841) | 15.7 |
+| Lighter (0.8) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 96.7 (93.1) | 48.1 | 22.4 | 6.7 | not named (3.3) | not named (3.5) | 20.1 (10^-117) | 5.6 |
+| Standard (1.2) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 95.7 (91.4) | 46.7 | 22.9 | 6.9 | not named (3.3) | not named (3.5) | 21.8 (10^-151) | 6.1 |
+| Stronger (1.8) | Classic: 4 parts, 1 s | x264, CRF 17 | 100 % | 21 of 23 | 93.8 (87.4) | 44.8 | 23.3 | 6.9 | not named (3.3) | not named (3.4) | 22.5 (10^-177) | 6.4 |
+| Lighter (0.8) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 96.8 (92.9) | 48.4 | 31.1 | 9.2 | 5.0 | not named (3.1) | 27.3 (10^-217) | 6.9 |
+| Standard (1.2) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 96.0 (91.4) | 47.2 | 31.5 | 9.4 | 5.0 | not named (3.1) | 29.6 (10^-282) | 7.5 |
+| Stronger (1.8) | 4 parts, 0.5 s | x264, CRF 17 | 100 % | 22 of 23 | 94.4 (87.8) | 45.5 | 31.9 | 9.4 | 4.9 | not named (3.1) | 30.6 (10^-328) | 7.9 |
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 200 %, header and footer | 23 of 23 | 96.8 (92.7) | 48.4 | 83.3 | 18.7 | 11.2 | 8.3 | 31.9 (10^-226) | 8.7 |
+| Standard (1.2) | Fine: 64 parts, 0.5 s | x264, CRF 17 | 200 %, header and footer | 23 of 23 | 95.9 (91.3) | 47.3 | 89.9 | 21.3 | 12.9 | 8.9 | 44.7 (10^-452) | 11.4 |
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | NVENC, CRF 30 | 100 % | 23 of 23 | 93.2 (85.4) | 45.0 | 82.6 | 17.8 | 11.6 | 7.8 | 26.6 (10^-155) | 8.5 |
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | VideoToolbox, CRF 30 | 100 % | 23 of 23 | 90.2 (78.8) | 43.0 | 75.6 | 17.4 | 11.0 | 8.1 | 26.2 (10^-151) | 7.9 |
+| Lighter (0.8) | Fine: 64 parts, 0.5 s | x264, CRF 30 | 100 % | 23 of 23 | 88.6 (78.0) | 42.0 | 72.4 | 15.3 | 10.2 | 7.4 | 27.1 (10^-161) | 8.1 |
+| Standard (1.2) | Fine: 64 parts, 0.5 s | NVENC, CRF 30 | 100 % | 23 of 23 | 92.6 (84.7) | 44.5 | 91.0 | 21.0 | 13.2 | 9.0 | 39.6 (10^-350) | 11.4 |
+| Standard (1.2) | Fine: 64 parts, 0.5 s | VideoToolbox, CRF 17 | 100 % | 23 of 23 | 95.3 (89.5) | 46.4 | 92.5 | 21.2 | 13.0 | 9.3 | 46.0 (10^-477) | 12.8 |
+
+What it shows:
+
+- **The fine pattern passed all 23 cases with each of the three strengths**, at the Quality a job starts with: also the clips of 5 s and 2 s (z 13.2 and 9.2 as Standard). It passed them too at the lowest Quality (CRF 30) as Lighter with each encoder (x264, NVENC, VideoToolbox) and as Standard with NVENC, as Standard with VideoToolbox at CRF 17, and as Lighter and Standard with the visible name at 200 % with a header and a footer. Stronger was run with x264 at CRF 17 only. No Quality above the one a job starts with (CRF 17; the page goes up to CRF 10) was benched.
+- **The classic pattern cannot name anyone from a clip of 5 s or 2 s** (z 3.3 to 3.5: "not enough evidence", nobody named), with any strength; it passed the other 21 cases. Four parts every 0.5 s, which 0.13 offered, named the 5 s clip (z 5.0) and not the 2 s one. The Mark page says so beside either: FAILED A TEST, and which test.
+- **The fine pattern costs the picture nothing more:** as Standard, VMAF 95.9 with it and 95.7 with the classic pattern. Strength is what changes the picture (96.8 as Lighter, 94.2 as Stronger).
+- **The simulated phone recording reads far better than in 0.13's table below, with either pattern** (classic Standard 21.8, 11.8 there): that is this version's trace, which fits a brightness that varies over the frame, not the pattern. The fine pattern adds to it (47.3). Simulated: the one real recording traced so far is in the limits above.
+- **Nobody was wrongly named in any case of any setting, on any of the three machines**, and every unmarked control gave "mark not found".
+
+## Bench results of 0.13: 19 cases, with the patterns and strengths no longer offered (8 Dec 2026)
+
+Kept for what was not run again: a pattern every 2 s and every 4 s, and the strengths 0.6 and 2.4. Its "0.5 s" and "1 s" patterns both cut the picture into 4 parts; the 1 s one is what this version calls Classic. Its figures are from the 0.12.2 engine, so its scores are not comparable with the table above.
+
 
 `bench/strength_grid.py` makes four copies at one setting and runs the 19 cases above on them, with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients, and the same key for every setting, on the 0.12.2 engine, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim (the bench stores the exponent to one decimal, and that half step is given away too). The phone recording is simulated, not filmed.
 
