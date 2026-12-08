@@ -317,7 +317,7 @@ def test_sound_that_cannot_be_decoded_leaves_the_picture_its_answer(traced, monk
     said = []
 
     def broken(*a, **k):
-        raise UnreadableVideo("ffmpeg could not decode the sound: invalid data found")
+        raise UnreadableVideo(leak, "invalid data found in the sound")
     monkeypatch.setattr(dt, "read_sound_mark", broken)
     res = dt.detect(man, leak, log=said.append)
     assert res.accused == ["Name One"]
