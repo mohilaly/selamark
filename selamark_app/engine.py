@@ -34,7 +34,8 @@ def clip_facts(path: Path) -> ClipFacts:
 
 
 def settings_for(job: MarkJob) -> Settings:
-    return Settings(seg_seconds=job.seg_seconds, alpha=job.alpha, pre_filter=job.pre_filter or None,
+    return Settings(seg_seconds=job.seg_seconds, tiles_x=job.tiles, tiles_y=job.tiles, alpha=job.alpha,
+                    pre_filter=job.pre_filter or None,
                     header=job.header or None, footer=job.footer or None, encoder=job.encoder,
                     crf=job.crf, parallel=job.parallel, **job.card.settings())
 

@@ -25,12 +25,12 @@ from sela_mark.video import available_filters
 from . import engine, theme, thumbs
 from .driver import RunDriver
 from .model import (ADVANCED_WORDS, CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE,
-                    CARD_XY, ENCODER_LABEL, ENCODER_NAME, MARK_SEGMENTS, MARK_STRENGTHS, MARK_TESTED, SEGMENT_HINT,
+                    CARD_XY, ENCODER_LABEL, ENCODER_NAME, MARK_PATTERNS, MARK_STRENGTHS, MARK_TESTED, PATTERN_HINT,
                     STAGE_WORDS, TESTED_TIP, CancelledEv, CardLook,
                     ClipFacts, Failed, Finished, Kept, LibraryEntry, MarkJob, Phase, Preferences, ProblemKind,
                     Progressed, RecipientRow, RenderEstimate, RenderOutcome, RowStatus, Run, add_names, clock_text,
                     duration_text, estimate_render, folder_problem, job_problems, kept_words, mark_bench, mark_choice,
-                    mark_tested, mark_words, parse_names, remove, rename, rows_after, rows_for_progress,
+                    mark_tested, mark_words, parse_names, pattern_name, pattern_text, remove, rename, rows_after, rows_for_progress,
                     pre_filter_problem, quality_line, quality_words, size_text, span_text, suggest_job,
                     unproven_words)
 from .runner import EngineProcess, kept_after_stop, record_render, render_leftovers, run_render
@@ -475,8 +475,10 @@ class MarkPage(QWidget):
         self.mark_tag = label("", "tag")
         self.mark_note = label("", "hint", wrap=True)
         self._alpha = MARK_TESTED[0]                # the strength, in grey levels: a choice's, or a job's own
-        self.seg = eat_wheel(ChoiceBox([(v, f"Every {v:g} s") for v in MARK_SEGMENTS], "Every {:g} s (not offered)"))
-        self.seg.valueChanged.connect(self._mark_changed)
+        # The pattern: how often it changes and into how many parts the picture is cut, picked together.
+        self.pattern = eat_wheel(ChoiceBox([((seg, n), pattern_text(seg, n)) for seg, n, _ in MARK_PATTERNS],
+                                           lambda v: f"{pattern_text(*v)} (not offered)"))
+        self.pattern.valueChanged.connect(self._mark_changed)
         self.pre_filter = QLineEdit()
         self.pre_filter.setPlaceholderText("e.g. delogo=x=1:y=238:w=262:h=40")
         self.pre_filter.editingFinished.connect(self._pre_filter_changed)
@@ -485,7 +487,7 @@ class MarkPage(QWidget):
         self.filter_msg.close_btn.clicked.connect(self._refit_sheet)
         self._sheet: Sheet | None = None            # More settings or Advanced, while one is open
         self.adv_btn = button("Advanced…", "link", None, self._show_advanced)
-        self.adv_btn.setToolTip("How often the hidden pattern changes, and a filter to run on the film first")
+        self.adv_btn.setToolTip("The hidden mark's pattern, and a filter to run on the film first")
         self.adv_note = ElidedLabel("", "hint")         # what in Advanced is not as it comes
         mark = form([label("A hidden fingerprint, different in every copy: it is how the Trace page can tell "
                            "whose copy leaked.", "hint", wrap=True),
@@ -493,8 +495,8 @@ class MarkPage(QWidget):
                      row(self.mark_tag, (self.adv_note, 1), self.adv_btn, spacing=8),
                      self.mark_note, self.pre_filter_msg], **FORM)
         self.adv_form = form([
-            ("Pattern", self.seg),
-            ("", label(SEGMENT_HINT, "hint", wrap=True)),
+            ("Pattern", self.pattern),
+            ("", label(PATTERN_HINT, "hint", wrap=True)),
             ("Pre-filter", self.pre_filter), ("", self.filter_msg),
             ("", label("For experts: an ffmpeg filter run on the film before it is marked, such as one that "
                        "removes a logo.", "hint", wrap=True))], (0, 6, 0, 2))
@@ -631,7 +633,7 @@ class MarkPage(QWidget):
             self.crf.setValue(p.crf)
             self.parallel.setValue(p.parallel)
             self._alpha = MARK_TESTED[0]
-            self.seg.setValue(MARK_TESTED[1])
+            self.pattern.setValue(MARK_TESTED[1:])
             self._mark_changed()
             self._output_changed()
         self.set_encoders([p.encoder] if first else [self.encoder.itemData(i) for i in range(self.encoder.count())],
@@ -903,8 +905,8 @@ class MarkPage(QWidget):
     def _mark_changed(self) -> None:
         """The hidden mark's settings changed: light the choice they are, and say what they mean
         and whether that was tested."""
-        a, seg = round(self._alpha, 2), round(self.seg.value(), 2)
-        i, tested, bench = mark_choice(a), mark_tested(a, seg), mark_bench(a, seg)
+        a, (seg, tiles) = round(self._alpha, 2), self.pattern.value()
+        i, tested, bench = mark_choice(a), mark_tested(a, seg, tiles), mark_bench(a, seg, tiles)
         self.strength.blockSignals(True)
         self.strength.setCurrentIndex(i)
         self.strength.blockSignals(False)
@@ -912,8 +914,10 @@ class MarkPage(QWidget):
         self.mark_tag.setText("TESTED" if tested else "NOT TESTED" if bench is None else "FAILED A TEST")
         self.mark_tag.setToolTip(TESTED_TIP if tested else bench or "No test was run with these settings")
         set_prop(self.mark_tag, "state", "" if tested else "off")
-        self.mark_note.setText(mark_words(a, seg))
-        own = (([f"strength {a:g}"] if i < 0 else []) + ([f"pattern every {seg:g} s"] if seg != MARK_TESTED[1] else [])
+        self.mark_note.setText(mark_words(a, seg, tiles))
+        own = (([f"strength {a:g}"] if i < 0 else [])
+               + ([f"{pattern_name(seg, tiles) or pattern_text(seg, tiles)} pattern"]
+                  if (seg, tiles) != MARK_TESTED[1:] else [])
                + (["a pre-filter"] if self.pre_filter.text().strip() else []))
         self.adv_note.setText(f"changed: {', '.join(own)}" if own else "")
         self._edited()
@@ -1007,7 +1011,8 @@ class MarkPage(QWidget):
                        card=self._look,
                        encoder=self.encoder.currentData() or "x264", crf=self.crf.value(),
                        parallel=self.parallel.value(), alpha=round(self._alpha, 2),
-                       seg_seconds=round(self.seg.value(), 2), pre_filter=self.pre_filter.text().strip() or None,
+                       seg_seconds=self.pattern.value()[0], tiles=self.pattern.value()[1],
+                       pre_filter=self.pre_filter.text().strip() or None,
                        cache_dir=self.store.data_dir / "cache")
 
     def _take_typing(self) -> None:
@@ -1223,7 +1228,7 @@ class MarkPage(QWidget):
         self.crf.setValue(job.crf)
         self.parallel.setValue(job.parallel)
         self._alpha = job.alpha
-        self.seg.setValue(job.seg_seconds)
+        self.pattern.setValue((round(job.seg_seconds, 2), job.tiles))
         self._mark_changed()
         self.pre_filter.setText(job.pre_filter or "")
         self._pre_filter_changed()

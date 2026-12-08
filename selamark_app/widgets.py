@@ -730,38 +730,56 @@ class Sheet(QWidget):
 
 
 class ChoiceBox(QComboBox):
-    """A number picked from a few, each with its words: the ones a setting was tested with. A
-    number that is none of them (an older job's, a queued one's) is shown as it is, with `other`'s
-    words, so the page never shows one number and makes another; it goes when a listed one is
-    picked. `value()` and `setValue()` as a spin box has them."""
+    """A setting picked from a few, each with its words: the ones it was tested with. A value is a
+    number, or a few numbers that go together (a tuple). One that is none of the choices (an
+    older job's, a queued one's) is shown as it is, with `other`'s words, so the page never shows
+    one thing and makes another; it goes when a listed one is picked. `value()` and `setValue()`
+    as a spin box has them."""
 
-    valueChanged = Signal(float)
+    valueChanged = Signal(object)
 
-    def __init__(self, choices: list[tuple[float, str]], other: str = "{:g}"):
+    def __init__(self, choices: list[tuple[object, str]], other: Callable[[object], str] = "{:g}".format):
         super().__init__()
         self._n, self._other = len(choices), other
-        for v, text in choices:
-            self.addItem(text, float(v))
+        self._values = [v for v, _ in choices]      # kept here: Qt would hand a tuple back as a list
+        for _, text in choices:
+            self.addItem(text)
         self.currentIndexChanged.connect(self._picked)
 
-    def value(self) -> float:
-        return float(self.currentData())
+    def values(self) -> list:
+        """The values to pick from, and after them one that is none of those while it is shown."""
+        return list(self._values)
 
-    def setValue(self, v: float) -> None:
-        i = next((k for k in range(self.count()) if abs(self.itemData(k) - v) < 0.005), -1)
+    def value(self):
+        return self._values[self.currentIndex()]
+
+    @staticmethod
+    def _same(a, b) -> bool:
+        if isinstance(a, tuple) or isinstance(b, tuple):
+            return (isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b)
+                    and all(abs(x - y) < 0.005 for x, y in zip(a, b)))
+        return abs(a - b) < 0.005
+
+    def setValue(self, v) -> None:
+        i = next((k for k, own in enumerate(self._values) if self._same(own, v)), -1)
         if i < 0:                       # not one of the choices: shown as it is
             self.blockSignals(True)
-            while self.count() > self._n:
-                self.removeItem(self._n)
-            self.addItem(self._other.format(v), float(v))
+            self._drop_other()
+            self._values.append(v)
+            self.addItem(self._other(v))
             self.blockSignals(False)
             i = self._n
         self.setCurrentIndex(i)
 
-    def _picked(self, i: int) -> None:
-        if 0 <= i < self._n and self.count() > self._n:     # a listed one again: the odd number goes
-            self.blockSignals(True)
+    def _drop_other(self) -> None:
+        while self.count() > self._n:
             self.removeItem(self._n)
+        del self._values[self._n:]
+
+    def _picked(self, i: int) -> None:
+        if 0 <= i < self._n and self.count() > self._n:     # a listed one again: the odd one goes
+            self.blockSignals(True)
+            self._drop_other()
             self.blockSignals(False)
         if i >= 0:
             self.valueChanged.emit(self.value())

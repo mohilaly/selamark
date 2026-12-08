@@ -415,9 +415,14 @@ def _journey(out: Path, record, report: dict) -> None:
     record("reveal shows the hidden mark", wait(lambda: pair.left.heat is not None, 60), pair.left.notice)
     code = w.trace.code.data
     read, same = code_counts(code) if code is not None else (0, 0)
+    # The named copy's code fits what was read clearly better than anyone else's (two codes share
+    # more than half their bits by design; with the fine pattern each bit is read less surely than
+    # with four parts, and there are thirty-two times as many).
+    others = [r.bit_agreement for r in o.trace.rows if r.name != "Name Two" and not r.exact] if o else []
     record("reveal shows the mark painted into the named copy, and the hidden code given and read",
            wait(lambda: pair.right.heat is not None, 60) and w.trace.code_box.isVisible() and code is not None
-           and code.who == "Name Two" and read > 0 and same / read > 0.8, w.trace.code_words.text())
+           and code.who == "Name Two" and read > 0 and same / read > 0.7
+           and same / read > max(others, default=0.0) + 0.1, w.trace.code_words.text())
     shot(w, "03-trace-match")
     pdf = w.trace.export_pdf(out / "report-match.pdf")
     record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 7,
