@@ -80,7 +80,8 @@ Limits, stated plainly:
 - **A long file is sampled when selamark decides whether it is one of your films:** a file up to 5 minutes is compared whole, a longer one in 10 stretches of 30 seconds. A part of your film outside those stretches, or shorter than about 6 seconds inside a file of something else, may not be seen; the answer says so.
 - **It needs your original film** to read the mark, and the job's key file.
 - **Answers are careful, not generous.** selamark names someone only when the chance that a person who never had that copy would score as high is below 1 in a million (you can change this). "No mark found" and "too damaged to tell" never clear anyone.
-- **Scope:** screeners and demos for up to about 100 people per job. Not a broadcast or streaming system, no HDR or 10-bit output, no audio watermark, no DCPs.
+- **Scope:** screeners and demos for up to about 100 people per job. Not a broadcast or streaming system, no HDR or 10-bit output, no DCPs.
+- **The sound can carry a second hidden mark, tested on digital copies only.** With **Also mark the sound** (off as a job comes), the first sound track carries a mark of its own, and a trace adds the bits it reads there to the picture's, where the picture places the file. Its proof (`bench/audio_bench_results.md`, public-domain sound, 60 s per kind, 4 recipients): 20 seconds of the sound alone named the right person, and nobody else, in every digital case (AAC 128k and 64k, the opus codec at 32k, resampled to 44.1 kHz, mono 16 kHz AAC 32k, a 4 % speed or tempo change, excerpts), for music, speech, effects and a quiet passage; an unmarked sound and another job's sound named nobody; the mark sat at least 31 dB under the programme in every second. A recording of a speaker in a room is simulated (a measured room response, noise 10 dB under, AAC 64k): it passed for music and, narrowly, speech (15.7 % and 18.8 % of bits wrong, named from 30 s), and failed for effects and a quiet passage. No real speaker, room or phone, and no messaging app, has been tried. The marked sound is re-encoded once (AAC 256k, 512k for 5.1). A file that is only sound is not traced.
 - **The installers are not code-signed yet** (see Download and install).
 
 ## Learn more
@@ -110,7 +111,7 @@ Limits, stated plainly:
 | Proof | Mathematical bound on false accusation; open method | Vendor's certified process |
 | Phone recording of a screen | One real recording traced (35 s of a 2-minute scene); otherwise simulated: a match on the 3:44 bench excerpt; no mark found, nobody named, on 1- and 3-minute clips of an 87-minute feature | Proven in the field |
 
-Not covered: HDR/10-bit output (copies are 8-bit yuv420p), multi-track audio (first track only), audio watermarking, DCPs, detection without the original. Tested once each in the field (see the limits above): a real phone recording of a screen, and a copy sent as a WhatsApp video, which WhatsApp did not re-compress. Not yet tested: a messaging app's own re-compression; a blind viewing test of the hidden mark.
+Not covered: HDR/10-bit output (copies are 8-bit yuv420p), multi-track audio (first track only), a leak of the sound alone, DCPs, detection without the original. Tested once each in the field (see the limits above): a real phone recording of a screen, and a copy sent as a WhatsApp video, which WhatsApp did not re-compress. Not yet tested: a messaging app's own re-compression; a blind viewing test of the hidden mark.
 
 ## Bench results (22 Nov 2026)
 
