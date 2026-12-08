@@ -202,6 +202,12 @@ LICENCE_TEXTS = {
 }
 
 
+# The Python libraries packaged with the app, by their metadata folders' names (packaging/selamark.spec
+# copies each one's metadata, which holds its licence files).
+LIBRARIES = ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6", "cryptography", "cffi",
+             "pycparser")
+
+
 def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
     """A packaged app carries its own licence, every third-party notice (THIRD-PARTY-NOTICES.md, and
     the notices of the libraries compiled into ffmpeg), and the full GPL and LGPL texts, each exactly
@@ -219,7 +225,7 @@ def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
         if got != sha:
             missing.append(f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})")
     libs = sorted(p.name for p in base.glob("*.dist-info"))
-    for lib in ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6"):
+    for lib in LIBRARIES:
         if not any(n.lower().startswith(lib + "-") for n in libs):
             missing.append(f"{lib} licence (its .dist-info folder)")
     return ("licence notices in the app", not missing,
@@ -270,6 +276,7 @@ def _journey(out: Path, record, report: dict) -> None:
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication, QWidget
 
+    from sela_mark.embed import Manifest
     from sela_mark.video import available_encoders, ffmpeg_paths
 
     from . import theme
@@ -467,14 +474,30 @@ def _journey(out: Path, record, report: dict) -> None:
     moved = media / "moved" / clip.name
     moved.parent.mkdir(exist_ok=True)
     clip.rename(moved)
+    saved = [mf.parent / Manifest.load(mf).reference["file"] for mf in (manifest, second.manifest)
+             if Manifest.load(mf).reference is not None]
+    record("each job saved its encrypted reference beside its key", len(saved) == 2 and all(s.exists() for s in saved),
+           ", ".join(s.name for s in saved))
+    o = trace(leak)
+    record("moved original: traced against the job's saved reference, and the answer says so",
+           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",) and o.trace.used_reference
+           and "saved reference" in w.trace.card.how.text(), said(o))
+    w.trace.card.evidence_btn.setChecked(True)
+    record("the evidence shows the saved reference, labelled as such",
+           wait(lambda: pair.right.image is not None, 60) and "SAVED REFERENCE" in pair.right_title.text(),
+           pair.right_title.text())
+    w.trace.card.evidence_btn.setChecked(False)
+    aside = [s.rename(media / s.name) for s in saved]
     o = trace(leak)
     asked = o is not None and o.answer is Answer.NEEDS_ORIGINAL and w.trace.card.relink_btn.isVisible()
     w.trace.relink(moved)
     wait(lambda: not w.trace.driver.busy, 600)
     o = w.trace.outcome
-    record("moved original: asked for, relinked, traced",
-           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",),
-           f"asked: {asked}; {said(o)}")
+    record("moved original and no reference: asked for, relinked, traced",
+           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
+           and not o.trace.used_reference, f"asked: {asked}; {said(o)}")
+    for s, a in zip(saved, aside):
+        a.rename(s)
     clip = moved
     w.show_page(2)
     shot(w, "04-jobs")

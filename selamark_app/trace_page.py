@@ -5,6 +5,7 @@ waits behind Show Evidence. Several files dropped together are traced one after 
 says of each who it names, and the file picked there is the one the page shows."""
 from __future__ import annotations
 
+import contextlib
 import queue
 import shutil
 import threading
@@ -23,6 +24,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QWidget)
 
 from sela_mark.checks import checks_log
+from sela_mark.embed import Manifest
+from sela_mark.reference import opened
 
 from . import engine, fetch, report, theme
 from .answer import Words, and_text, copy_files, earlier_text, shared_text, short_words, tried_text, words
@@ -494,6 +497,7 @@ class TracePage(QWidget):
         self._stopping = False              # a stop was asked for: no file is started after the one going on
         self.first: Path | None = None      # a job to try first (Jobs page, Trace a File)
         self._evidence_for: SearchOutcome | None = None
+        self._reference: contextlib.ExitStack | None = None     # a saved reference opened for the pictures
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self.watch = FolderWatch(store, self)
@@ -1117,8 +1121,21 @@ class TracePage(QWidget):
         suspect = self.shown.facts
         original = entry.original_path if entry else engine.manifest_original(o.manifest)
         size, pre = engine.manifest_picture(o.manifest)
+        self._close_reference()
+        reference = t.used_reference and not ev.exact
+        if reference:       # the trace read the job's saved reference: its pictures are that, opened while shown
+            try:
+                self._reference = contextlib.ExitStack()
+                path = self._reference.enter_context(opened(o.manifest))
+                r = Manifest.load(o.manifest).reference
+                size, pre, original = (r["width"], r["height"]), None, path
+            except Exception as e:      # noqa: BLE001 - the pictures only: the answer stands
+                self._close_reference()
+                self.result_msg.show_message(f"The pictures can't be shown: {engine.explain(e).message}")
+                self._evidence_for = None
+                return False
         self.pair.set_trace(TraceSource(o.manifest, suspect.path, original, Fraction(ev.fps), suspect.fps,
-                                        (suspect.width, suspect.height), size, pre),
+                                        (suspect.width, suspect.height), size, pre, reference),
                             ev, t.speed, (suspect.path.name, original.name))
         first = t.rows[0].id if t.rows and t.rows[0].id in ev.agreement else None
         self.chart.set_rows(standings(t, entry.recipients if entry else ()), None if ev.exact else odds_bar(t),
@@ -1179,6 +1196,7 @@ class TracePage(QWidget):
             self.timeline.set_data(None)
             self.code.set_data(None)
             self._evidence_for = None
+            self._close_reference()
         if shown:
             self.table.setFixedHeight(28 + 26 * min(12, len(self.scores.rows)) + 2)
         self.trace_btn.setEnabled(not busy)
@@ -1399,6 +1417,12 @@ class TracePage(QWidget):
         else:
             self.suspect_msg.show_message(end[1])
 
+    def _close_reference(self) -> None:
+        """The saved reference opened for the pictures is removed once they no longer show it."""
+        if self._reference is not None:
+            stack, self._reference = self._reference, None
+            stack.close()
+
     def shutdown(self) -> None:
         if self._fetch is not None:
             self._fetch[0].set()
@@ -1406,6 +1430,7 @@ class TracePage(QWidget):
         if self._tray is not None:
             self._tray.hide()
         self.pair.shutdown()
+        self._close_reference()
 
     def save_layout(self) -> None:
         self.store.save_layout("trace/split2", self.split.saveState())

@@ -10,21 +10,41 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHeaderView, QLis
                                QTableView, QVBoxLayout, QWidget)
 
 from sela_mark.checks import checks_log
+from sela_mark.reference import Status, status
 
 from . import engine, thumbs
-from .model import Library, LibraryEntry
+from .driver import RunDriver
+from .model import CancelledEv, Failed, Finished, Library, LibraryEntry, Phase, Progressed
+from .runner import EngineProcess, run_make_reference
 from .store import Store
 from .theme import C
 from .widgets import EmptyState, FactsGrid, InlineMessage, Panel, Sheet, label, reveal, table_header, tool_button
 
 
+REFERENCE_WORDS = {Status.SAVED: "saved", Status.NONE: "none", Status.MISSING: "missing",
+                   Status.DAMAGED: "damaged"}
+
+
+def reference_status(e: LibraryEntry) -> Status | None:
+    """Whether a job has its film's saved reference beside its key file (None: its key file can't be read)."""
+    try:
+        return status(e.manifest)
+    except Exception:      # noqa: BLE001 - a key file that can't be read is the trace's to explain
+        return None
+
+
+def reference_text(s: Status | None) -> str:
+    return REFERENCE_WORDS.get(s, "unknown")
+
+
 class LibraryModel(QAbstractTableModel):
-    HEAD = ("Made", "Job", "Source", "Recipients", "Copies folder", "Keys folder", "Checks")
+    HEAD = ("Made", "Job", "Source", "Recipients", "Copies folder", "Keys folder", "Checks", "Reference")
 
     def __init__(self, pictures: thumbs.Thumbs):
         super().__init__()
         self.entries: tuple[LibraryEntry, ...] = ()
         self.checks: list[int] = []
+        self.references: list[Status | None] = []
         self.pictures = pictures
         pictures.ready.connect(self._picture_ready)
 
@@ -37,6 +57,7 @@ class LibraryModel(QAbstractTableModel):
         self.beginResetModel()
         self.entries = lib.entries
         self.checks = [e.checks_made() for e in lib.entries]
+        self.references = [reference_status(e) for e in lib.entries]
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()) -> int:
@@ -58,22 +79,31 @@ class LibraryModel(QAbstractTableModel):
         c = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
             return [e.created[:16].replace("T", "  "), e.job, e.source.name, str(len(e.recipients)),
-                    str(e.copies_dir) if e.copies_dir else "unknown", str(e.keys_dir), str(self.checks[index.row()])][c]
+                    str(e.copies_dir) if e.copies_dir else "unknown", str(e.keys_dir), str(self.checks[index.row()]),
+                    reference_text(self.references[index.row()])][c]
         if role == Qt.ItemDataRole.DecorationRole and c == 1:
             return thumbs.icon(self.pictures, e.original_path)
         if role == Qt.ItemDataRole.ToolTipRole and c == 1:
             return thumbs.tooltip(self.pictures, e.original_path, f"{e.job}\n{e.source.name}")
         if role == Qt.ItemDataRole.ToolTipRole and c in (2, 4, 5):
             return [None, None, str(e.source), None, str(e.copies_dir or ""), str(e.keys_dir)][c]
+        if role == Qt.ItemDataRole.ToolTipRole and c == 7:
+            return REFERENCE_TIP
         if role == Qt.ItemDataRole.ForegroundRole:
             if c == 1:
                 return QColor(C["text"])
             if c == 2 and not e.original_path.exists():
                 return QColor(C["red"])
+            if c == 7 and self.references[index.row()] in (Status.MISSING, Status.DAMAGED):
+                return QColor(C["red"])
             return QColor(C["dim"])
         if role == Qt.ItemDataRole.TextAlignmentRole and c in (3, 6):
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
+
+
+REFERENCE_TIP = ("A small encrypted copy of the film kept with the job's key, so a trace can run after the "
+                 "original film is moved. Keep the keys folder as private as the film.")
 
 
 def copy_files(e: LibraryEntry) -> list[str]:
@@ -131,7 +161,7 @@ class JobsPage(QWidget):
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         h = table_header(self.table)
-        for col, w in ((0, 140), (1, 250), (2, 200), (3, 96), (4, 240), (5, 240), (6, 70)):
+        for col, w in ((0, 140), (1, 250), (2, 200), (3, 96), (4, 240), (5, 240), (6, 70), (7, 90)):
             self.table.setColumnWidth(col, w)
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.selectionModel().selectionChanged.connect(self._selected)
@@ -159,14 +189,19 @@ class JobsPage(QWidget):
                                     "tool", self.open_keys)
         self.add_btn = tool_button("Add from Manifest", "add", "Add a job made elsewhere or by the command line",
                                    "tool", self.add_manifest)
+        self.make_ref_btn = tool_button("Make Reference", "add", "", "tool", self.make_reference)
+        self.ref_driver = RunDriver(self)
+        self.ref_driver.changed.connect(self._ref_changed)
+        self._ref_job: LibraryEntry | None = None
         self.remove_btn = tool_button("Remove from Library", "remove",
                                       "Forget this job here. Its copies and key are not deleted.", "tool",
                                       self.remove_selected)
-        self.panel = Panel("Jobs", body, [self.reveal_btn, self.trace_btn, self.keys_btn, self.add_btn,
-                                          self.remove_btn])
+        self.panel = Panel("Jobs", body, [self.reveal_btn, self.trace_btn, self.keys_btn, self.make_ref_btn,
+                                          self.add_btn, self.remove_btn])
 
         self.title = label("", name="DetailTitle", wrap=True)
-        self.details = FactsGrid(["Made", "Source", "Copies", "Keys"], label_w=60, paths=("Source", "Copies", "Keys"))
+        self.details = FactsGrid(["Made", "Source", "Copies", "Keys", "Reference"], label_w=60,
+                                 paths=("Source", "Copies", "Keys"))
         self.names = QListWidget()
         self.names.setAlternatingRowColors(True)
         self.names.setTextElideMode(Qt.TextElideMode.ElideMiddle)     # keep the end: r003_dbb132d6.mp4
@@ -225,6 +260,7 @@ class JobsPage(QWidget):
         self.history.clear()
         self.names_panel.setVisible(e is not None)
         self.history_panel.setVisible(e is not None)
+        self._say_reference(e)
         if e is None:
             self.title.setText("No job selected")
             self.details.set({})
@@ -232,7 +268,9 @@ class JobsPage(QWidget):
         self.title.setText(e.job)
         src = str(e.original_path) + ("" if e.original_path.exists() else "   (not found)")
         self.details.set({"Made": e.created[:16].replace("T", "  "), "Source": src,
-                          "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir)})
+                          "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir),
+                          "Reference": reference_text(reference_status(e))})
+        self.details.values["Reference"].setToolTip(REFERENCE_TIP)
         for i, (n, f) in enumerate(zip(e.recipients, copy_files(e)), 1):
             item = QListWidgetItem(f"{i:03d}   {n}   ·   {f}")
             item.setToolTip(f"Copy for {n}\n{f}")
@@ -244,6 +282,71 @@ class JobsPage(QWidget):
             item.setToolTip(text)
             self.history.addItem(item)
         self.history_panel.set_count(e.checks_made() or None)
+
+    # ---------- Make Reference: an older job's film, read once ----------
+
+    def _say_reference(self, e: LibraryEntry | None) -> None:
+        """Make Reference is offered for a job without a reference (or whose reference is gone) whose
+        original film is at hand; while one is made, the button cancels it."""
+        busy = self.ref_driver.busy
+        self.make_ref_btn.setText("Cancel Reference" if busy else "Make Reference")
+        if busy:
+            self.make_ref_btn.setEnabled(self.ref_driver.run.phase is Phase.RUNNING)
+            self.make_ref_btn.setToolTip(f"Stop making the reference of {self._ref_job.job}")
+            return
+        s = reference_status(e) if e is not None else None
+        here = e is not None and e.original_path.exists()
+        self.make_ref_btn.setEnabled(e is not None and s in (Status.NONE, Status.MISSING, Status.DAMAGED) and here)
+        self.make_ref_btn.setToolTip(
+            "" if e is None else
+            "This job already has its saved reference." if s is Status.SAVED else
+            "Its key file can't be read." if s is None else
+            f"Needs the original film, which is not at {e.original_path}. Relink it on the Trace page first."
+            if not here else
+            "Read the original film once and save a small encrypted reference of it with the job's key, so a "
+            "trace can run after the film is moved. The key file is updated safely.")
+
+    def make_reference(self) -> None:
+        if self.ref_driver.busy:
+            self.ref_driver.cancel()
+            return
+        e = self.selected()
+        if e is None or not self.make_ref_btn.isEnabled():
+            return
+        self._ref_job = e
+        try:
+            self.ref_driver.start(EngineProcess(run_make_reference, (e.manifest, e.original)))
+        except Exception as ex:      # noqa: BLE001
+            self.msg.show_message(f"Can't make the reference: {engine.explain(ex).message}")
+            self._ref_job = None
+
+    def _ref_changed(self, run, ev) -> None:
+        job = self._ref_job.job if self._ref_job else ""
+        if isinstance(ev, Progressed) or (run.phase is Phase.RUNNING and ev is None):
+            self.msg.show_message(f"Making the reference of {job}: reading its film once, {run.done:.0%}. "
+                                  "It can be cancelled.", "info")
+        elif isinstance(ev, Finished):
+            self.msg.show_message(f"The reference of {job} is saved beside its key: a trace can now run after its "
+                                  "original film is moved.", "info")
+        elif isinstance(ev, Failed):
+            self.msg.show_message(f"The reference of {job} could not be made: {ev.problem.message} Its key file was "
+                                  "not changed.")
+        elif isinstance(ev, CancelledEv):
+            self.msg.show_message(f"Making the reference of {job} was cancelled. Its key file was not changed.",
+                                  "info")
+        if not self.ref_driver.busy:
+            self._ref_job = None
+            self.model.set_library(self.library)
+            self._reselect()
+        else:
+            self._say_reference(self.selected())
+
+    def _reselect(self) -> None:
+        """The table was refilled: the same row stays selected, and its details are said again."""
+        if self.library.entries:
+            rows = self.table.selectionModel().selectedRows()
+            self.table.selectRow(rows[0].row() if rows else 0)
+        self._selected()
 
     def reveal_copies(self) -> None:
         e = self.selected()

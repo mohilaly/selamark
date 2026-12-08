@@ -69,6 +69,14 @@ class Meter:
             self._stage, self._first, self._sent, self._sent_at = stage, first, self._done, now
             self._progress(Progress(stage, self._done, message, batch))
 
+    def note(self, stage: str, message: str) -> None:
+        """Say `message` at where `stage` ends, even after a cancel: for what a stopped stage left."""
+        if self._progress is not None:
+            start, share = self._span[stage]
+            self._done = max(self._done, start + share)
+            self._stage, self._sent, self._sent_at = stage, self._done, time.monotonic()
+            self._progress(Progress(stage, self._done, message))
+
     def counter(self, stage: str, total: float, lo: float = 0.0, hi: float = 1.0,
                 batch: range | None = None) -> Callable[[float], None]:
         """A tick(n) that moves `stage` from `lo` to `hi` as the ticks add up to `total`; with

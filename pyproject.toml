@@ -3,6 +3,7 @@ name = "selamark"
 dynamic = ["version"]            # sela_mark/__init__.py: __version__
 requires-python = ">=3.13,<3.15"   # Windows builds use 3.14, macOS builds 3.13
 dependencies = [
+    "cryptography>=51.0.1",
     "numpy>=2.5.5",
     "opencv-python>=5.1.0.95",
     "pillow>=13.0.0",

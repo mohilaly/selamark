@@ -618,16 +618,39 @@ class _SegmentReader:
             self.pool.shutdown(wait=True, cancel_futures=True)
 
 
+def film_to_read(m: Manifest, original: Path | None, reference: Path | None) -> tuple[Path, str, bool]:
+    """The film a read of the original uses, the chain it is read through, and whether it is the job's
+    saved reference: `reference` when one was opened (`sela_mark.reference.opened`), read through its
+    own chain; else the original (given, or where the key file says)."""
+    if reference is not None:
+        if m.reference is None:
+            raise ValueError(f"job {m.job} has no saved reference")
+        return Path(reference), m.reference["chain"], True
+    original = Path(original or m.source)
+    return original, m.chain or source_chain(probe(original), m.settings.get("pre_filter")), False
+
+
+def _needs_reference(m: Manifest, original: Path | None, reference: Path | None) -> bool:
+    """Whether a read must open the job's saved reference: none was given, the original is not where it
+    was said to be, and the job has one."""
+    return reference is None and m.reference is not None and not Path(original or m.source).exists()
+
+
 def mark_residual(manifest_path: Path, suspect: Path, original: Path | None, suspect_frame: int,
-                  original_frame: int) -> np.ndarray | None:
+                  original_frame: int, reference: Path | None = None) -> np.ndarray | None:
     """What one suspect frame holds beyond the original frame it lines up with, read as detect
     reads it: the band-passed residual on the mark's grid (gh, gw), in grey levels, 0 over the
     name cards and wherever the original cannot explain the picture. Frames count on the
-    original's clock. None when the two frames cannot be lined up."""
+    original's clock. None when the two frames cannot be lined up. `reference`: an opened saved
+    reference to read in place of the original; with none, the job's own is opened when the original
+    is not found."""
     m = Manifest.load(manifest_path)
-    original = Path(original or m.source)
+    if _needs_reference(m, original, reference):
+        from .reference import opened
+        with opened(manifest_path) as ref:
+            return mark_residual(manifest_path, suspect, None, suspect_frame, original_frame, ref)
+    original, chain, _ = film_to_read(m, original, reference)
     fps = Fraction(m.fps)
-    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
     check_filters(chain)
     frames = []
     for path, ch, f in ((suspect, f"fps={fps.numerator}/{fps.denominator}", suspect_frame),
@@ -669,7 +692,7 @@ def recipient_code(manifest_path: Path, recipient_id: str) -> np.ndarray | None:
 
 
 def mark_given(manifest_path: Path, original: Path | None, original_frame: int,
-               recipient_id: str) -> np.ndarray | None:
+               recipient_id: str, reference: Path | None = None) -> np.ndarray | None:
     """The hidden mark one recipient's copy was given at one frame of the original: what `embed`
     added to the picture there, on the mark's grid (gh, gw), in grey levels, band-passed as
     `mark_residual` is so the two can be laid side by side. It is made from the key and the
@@ -680,9 +703,12 @@ def mark_given(manifest_path: Path, original: Path | None, original_frame: int,
     seg, pos = divmod(original_frame, m.seg_frames)
     if code is None or not 0 <= seg < len(code):
         return None
-    original = Path(original or m.source)
+    if _needs_reference(m, original, reference):
+        from .reference import opened
+        with opened(manifest_path) as ref:
+            return mark_given(manifest_path, None, original_frame, recipient_id, ref)
+    original, chain, _ = film_to_read(m, original, reference)
     fps = Fraction(m.fps)
-    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
     check_filters(chain)
     reader = read_luma(original, chain, working_size(probe(original), WORK_W), start=float(original_frame / fps))
     try:
@@ -854,6 +880,7 @@ class Result:
     rows: list[dict] = field(default_factory=list)
     accused: list[str] = field(default_factory=list)
     evidence: Evidence | None = None
+    used_reference: bool = False    # read against the job's saved reference: its original film was not found
 
 
 def exact_evidence(m: Manifest) -> Evidence:
@@ -878,12 +905,18 @@ def exact_result(m: Manifest, r: Recipient, epsilon: float = 1e-6, tests: int = 
 def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
            frames_per_segment: int = 6, epsilon: float = 1e-6, tests: int = 1,
            force: bool = False, log=print, progress: Reporter | None = None,
-           cancel: CancelToken | None = None, memo: Memo | None = None) -> Result:
+           cancel: CancelToken | None = None, memo: Memo | None = None, reference: Path | None = None) -> Result:
     """`epsilon` is the allowed chance of naming anyone whose copy was not used, for this one
     pre-registered test. `tests` is how many suspect files (or manifests) you will check in total
     under the same budget; epsilon is split between them. `progress` hears the stages (hash,
     align, read, score) and the share of the whole check done; setting `cancel` stops it with
-    `Cancelled`. `memo` supplies hashes and activity tracks it already holds."""
+    `Cancelled`. `memo` supplies hashes and activity tracks it already holds.
+
+    When the original is not found (not given and not where the key file says, or given and not
+    there) and the job saved a reference of its film, the reference is read instead, through its own
+    chain, and the result says so (`used_reference`). An opened reference can be passed as `reference`
+    (`sela_mark.reference.opened`); its authenticity was proven when it was opened, so the original's
+    hash check does not apply. With no reference, a missing original fails as before."""
     if not (0 < epsilon <= 1e-2):
         raise ValueError("epsilon must be in (0, 0.01]")
     if tests < 1:
@@ -892,23 +925,30 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     meter = Meter(STAGES, progress, cancel)
     meter.at("hash")
     m = Manifest.load(manifest_path)
-    original = Path(original or m.source)
+    if _needs_reference(m, original, reference):
+        from .reference import opened
+        log("The original film was not found; reading the job's saved reference instead.")
+        with opened(manifest_path) as ref:
+            return detect(manifest_path, suspect, None, frames_per_segment, epsilon, tests, force, log, progress,
+                          cancel, memo, ref)
+    original, chain, used_reference = film_to_read(m, original, reference)
     tick = meter.counter("hash", original.stat().st_size + Path(suspect).stat().st_size)
     o_hash = memo.sha256(original, tick)
-    if o_hash != m.source_sha256:
+    if not used_reference and o_hash != m.source_sha256:
         if not force:
             raise OriginalDiffers()
         log("WARNING: the original differs from the one used to make the copies.")
     fps = Fraction(m.fps)
     key = m.key
-    chain = m.chain or source_chain(probe(original), m.settings.get("pre_filter"))
     n_rec = len(m.recipients)
 
     h = memo.sha256(suspect, tick)
     same = [r for r in m.recipients if r.sha256 == h]
     if len(same) == 1:
         meter.finish()
-        return exact_result(m, same[0], epsilon, tests)
+        res = exact_result(m, same[0], epsilon, tests)
+        res.used_reference = used_reference
+        return res
     if same:                        # identical issued files (older jobs): the hash cannot tell them apart
         log(f"Note: the file is identical to {len(same)} issued copies; reading the hidden mark instead.")
 
@@ -1105,7 +1145,8 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     p = biases(key, m.n_bits, m.settings.get("tardos_cutoff", 0.05))
     # Accuse when P(any innocent among n_rec, over all `tests`) <= epsilon, compared in log10.
     bar = math.log10(epsilon) - math.log10(n_rec) - math.log10(tests)
-    res = Result("no match", int(used.size), m.n_bits, mapped, speed, epsilon, tests, presence)
+    res = Result("no match", int(used.size), m.n_bits, mapped, speed, epsilon, tests, presence,
+                 used_reference=used_reference)
     for r in m.recipients:
         x = codeword(key, r.id, p)
         sc = score(y, x, p)
