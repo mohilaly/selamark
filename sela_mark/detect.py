@@ -568,6 +568,18 @@ class _Job:
 # A pool worker reads for the one reader that started it: its job is set once, when it starts.
 _worker_job: _Job | None = None
 
+# What tells the maths library under numpy how many threads to use (OpenBLAS, MKL, Apple's Accelerate).
+MATHS_THREADS = ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+
+
+def _one_maths_thread_each() -> None:
+    """Workers started from here on do their sums on one thread each: a worker is one of up to
+    twelve, and left alone the maths library gives every one of them a thread for each core. It
+    reads this when it loads, so it is said in the environment the workers are born with; a number
+    someone set is kept. This process has its library loaded already and is not changed."""
+    for name in MATHS_THREADS:
+        os.environ.setdefault(name, "1")
+
 
 def _start_worker(key: bytes, gw: int, gh: int, keep: np.ndarray, tiles: np.ndarray, parent: int) -> None:
     global _worker_job
@@ -588,6 +600,7 @@ class _SegmentReader:
         self.job = _Job(key, gw, gh, keep, tiles)
         # A daemonic process may not start children (Python's rule): it reads here.
         if frames >= pool_min_frames() and n > 1 and not mp.current_process().daemon:
+            _one_maths_thread_each()
             self.pool = ProcessPoolExecutor(n, mp.get_context("spawn"), initializer=_start_worker,
                                             initargs=(key, gw, gh, keep, tiles, os.getpid()))
         self.depth = 3 * n
