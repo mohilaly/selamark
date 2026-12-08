@@ -126,3 +126,68 @@ def test_an_original_replaced_in_place_with_no_reference_needs_the_original(move
     finally:
         shutil.move(tmp_path / "ref", sealed)
     assert o.answer is Answer.NEEDS_ORIGINAL and o.trace is None
+
+
+def test_a_replaced_original_and_a_damaged_reference_are_both_said(moved_job, tmp_path, replaced):
+    """The card said the file "can't be read" (it was read, and is another file) and left out why
+    the saved reference did not stand in."""
+    d, src, m, leak = moved_job
+    sealed = m.parent / "jobR.reference"
+    good = sealed.read_bytes()
+    bad = bytearray(good)
+    bad[len(bad) // 3] ^= 0x04
+    sealed.write_bytes(bytes(bad))
+    try:
+        o = run(d, leak, m, tmp_path / "cache")
+    finally:
+        sealed.write_bytes(good)
+    assert o.answer is Answer.NEEDS_ORIGINAL and o.trace is None
+    p = o.tried[0].problem
+    assert p.kind is ProblemKind.WRONG_ORIGINAL, p
+    assert "not the file the copies were made from" in p.message, p.message
+    assert "saved reference can't be used" in p.message and "not read" in p.message, p.message
+
+
+def test_an_original_that_cannot_be_decoded_is_traced_against_the_reference(moved_job, tmp_path, monkeypatch):
+    """The original is the right file (its SHA-256 says so) and then cannot be read as film (a failing
+    drive, a decoder that stops). The film step wrote the job off as needing its original before the
+    reference could stand in."""
+    from pathlib import Path
+
+    from sela_mark.errors import UnreadableVideo
+    from selamark_app import search as se
+    d, src, m, leak = moved_job
+    real = se.activity_track
+
+    def track(path, *a, **k):
+        if Path(path) == src:
+            raise UnreadableVideo(path, "read error")
+        return real(path, *a, **k)
+    monkeypatch.setattr(se, "activity_track", track)
+    o = run(d, leak, m, tmp_path / "cache")
+    assert o.answer is Answer.MATCH and o.trace.accused == ("Name Two",), (o.answer, o.tried)
+    assert o.trace.used_reference and o.tried[0].reference
+
+
+def test_a_file_replaced_while_it_is_traced_gets_no_answer(moved_job, tmp_path, monkeypatch):
+    """A new upload lands over a watched file after its SHA-256 was taken: the mark read is the new
+    file's, and it was recorded against the first file's hash. Now no answer is given or recorded."""
+    from sela_mark.checks import checks_log
+    from sela_mark.errors import SuspectChanged
+    from selamark_app import search as se
+    d, src, m, leak = moved_job
+    upload = tmp_path / "upload.mp4"
+    shutil.copy(leak, upload)
+    real = se.detect
+
+    def detect(*a, **k):
+        res = real(*a, **k)
+        with open(upload, "ab") as f:
+            f.write(b"the next upload, written over it")
+        return res
+    monkeypatch.setattr(se, "detect", detect)
+    log = checks_log(m)
+    before = log.read_bytes() if log.exists() else b""
+    with pytest.raises(SuspectChanged):
+        run(d, upload, m, tmp_path / "cache")
+    assert (log.read_bytes() if log.exists() else b"") == before, "nothing is recorded against the first file's hash"

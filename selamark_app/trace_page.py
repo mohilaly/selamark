@@ -6,6 +6,7 @@ says of each who it names, and the file picked there is the one the page shows."
 from __future__ import annotations
 
 import contextlib
+import os
 import queue
 import shutil
 import threading
@@ -512,7 +513,7 @@ class TracePage(QWidget):
         self.fetch_timer = QTimer(self)
         self.fetch_timer.setInterval(100)
         self.fetch_timer.timeout.connect(self._fetch_poll)
-        shutil.rmtree(self.links_dir, ignore_errors=True)   # files fetched last time: their answers are gone too
+        self._clear_links()                 # files fetched last time: their answers are gone too
         self._build()
         self.set_library(library)
         self.watch.resume()
@@ -1125,6 +1126,12 @@ class TracePage(QWidget):
             self._put_away()
         self._show_state()
 
+    def left(self) -> None:
+        """Another page is shown: the evidence is off the screen, so it is hidden, and a saved
+        reference opened for its pictures is removed (`_put_away`). Show Evidence opens it again."""
+        if self.card.evidence_btn.isChecked():
+            self.card.evidence_btn.setChecked(False)
+
     def _put_away(self) -> None:
         """The answer's pictures are off the screen. If they were drawn from the job's saved reference,
         the film lies unencrypted in a private temporary folder for them: it is removed now, not when
@@ -1325,8 +1332,19 @@ class TracePage(QWidget):
 
     @property
     def links_dir(self) -> Path:
-        """Where links are fetched to: the app's own cache, emptied when the app starts."""
-        return self.store.data_dir / "cache" / "links"
+        """Where this window fetches links to: a folder of its own in the app's cache, named by its
+        process, removed when the app next starts."""
+        return self.store.data_dir / "cache" / "links" / str(os.getpid())
+
+    def _clear_links(self) -> None:
+        """Remove what earlier runs fetched. A folder whose process is still running is another
+        SELAMARK window's: its files are being traced or shown there, and stay."""
+        from .runner import pid_alive
+        root = self.links_dir.parent
+        for q in list(root.iterdir()) if root.is_dir() else []:
+            if q.name.isdigit() and int(q.name) != os.getpid() and pid_alive(int(q.name)):
+                continue
+            shutil.rmtree(q, ignore_errors=True) if q.is_dir() else q.unlink(missing_ok=True)
 
     def choose_watch_folder(self) -> None:
         got = QFileDialog.getExistingDirectory(self, "Choose a folder to watch", self.store.last_folder("watch"))

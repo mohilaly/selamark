@@ -182,6 +182,8 @@ class MainWindow(QMainWindow):
     def show_page(self, i: int) -> None:
         if i != MARK:
             self.mark.viewer.pause()
+        if i != TRACE and self.stack.currentIndex() == TRACE:
+            self.trace.left()
         self.stack.setCurrentIndex(i)
         self.page_bar.select(i)
         for a, pages in self._page_actions.items():

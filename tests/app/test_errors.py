@@ -15,7 +15,7 @@ NAMED = [errors.KeysInsideCopies(), errors.JobLocked("j", Path("k/j.lock")), err
          errors.TextDoesNotFit("Name One", (640, 360)), errors.OriginalDiffers(),
          errors.NotAVideo(Path("x.mp4"), "no video stream"), errors.TooShort(Path("s.mp4")), errors.WrongDuration(),
          errors.OtherScheme("selamark-v1", "selamark-v2"), errors.BadJobName(), errors.EncoderFailed(["exit 1"]),
-         errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")),
+         errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")), errors.SuspectChanged(Path("leak.mp4")),
          errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"]),
          errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
          errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),

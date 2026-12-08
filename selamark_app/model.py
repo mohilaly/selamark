@@ -302,7 +302,7 @@ REFERENCE_NOTE = ("An encrypted low-resolution copy of the film, kept with the k
 ADVANCED_WORDS = ("The fine pattern passed every test with each of the three strengths. Change it only if you "
                   "know why.")
 PATTERN_HINT = ("Fine cuts the picture into 64 parts and changes twice a second, so even a clip of a few seconds "
-                "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what every job had "
+                "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what a job started with "
                 "before SELAMARK 0.14: it cannot name anyone from a clip of a few seconds.")
 
 

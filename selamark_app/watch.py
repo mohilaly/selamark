@@ -137,7 +137,9 @@ class FolderWatch(QObject):
         now = time.monotonic()
         ready = []
         for p, st in found.items():
-            if self._same(p, st) or self.handed.get(p) == st:
+            if self._same(p, st) or p in self.handed:
+                # Known as it is, or a version of it is being traced: one that landed over it
+                # meanwhile is seen as new once that trace has ended, and traced then.
                 self.pending.pop(p, None)
                 continue
             seen = self.pending.get(p)
@@ -157,10 +159,14 @@ class FolderWatch(QObject):
         if not found:
             return 0, 0
         new = [p for p, st in found.items() if not (self._same(p, st) and self.known[str(p)][2])
-               and self.handed.get(p) != st]
+               and p not in self.handed]
         arriving = [p for p in new if p in self.pending or in_use(p)]
         ready = [p for p in new if p not in arriving]
         if ready:
+            # Asked for: no longer "there before". Forgotten on disk now, so one still waiting its
+            # turn when the app closes is new at the next start, and traced then.
+            if [self.known.pop(str(p), None) for p in ready] != [None] * len(ready):
+                self.store.save_watched(self.folder, self.known)
             self._hand_over(sorted(ready, key=lambda p: p.name.lower()), found)
         return len(ready), len(arriving)
 

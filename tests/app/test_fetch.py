@@ -139,7 +139,10 @@ def test_a_link_to_this_computer_is_refused_before_anything_is_asked_of_it(serve
     assert server.seen == [] and not list(tmp_path.iterdir())
     for host in ("127.0.0.1", "localhost", "10.1.2.3", "192.168.1.20", "169.254.1.1", "[::1]", "0.0.0.0"):
         assert not fetch.address_ok(host), host
-    assert fetch.address_ok("8.8.8.8")
+    assert fetch.address_ok("8.8.8.8") and fetch.address_ok("[2001:4860:4860::8888]")
+    for inside in ("64:ff9b::a00:1", "::127.0.0.1", "::ffff:10.0.0.1", "2002:c0a8:101::1", "64:ff9b::7f00:1"):
+        assert not fetch.address_ok(f"[{inside}]"), f"{inside} carries a local IPv4 address"
+    assert fetch.address_ok("[64:ff9b::808:808]"), "NAT64 of a public address is a public address"
 
 
 def test_a_redirect_to_this_computer_is_refused():

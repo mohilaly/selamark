@@ -17,7 +17,7 @@ from sela_mark.detect import recipient_code as engine_recipient_code
 from sela_mark.embed import Manifest, Settings, output_names
 from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, EngineError, FilterUnavailable, JobLocked,
                               KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, ReferenceDamaged,
-                              ReferenceFailed, ReferenceNotMade, SourceChanged, TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable,
+                              ReferenceFailed, ReferenceNotMade, SourceChanged, SuspectChanged, TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable,
                               WouldOverwrite, WrongDuration)
 from sela_mark.video import probe, source_chain
 
@@ -169,6 +169,9 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case EncoderFailed():
             return Problem(ProblemKind.GENERAL, "The video encoder stopped. Try the x264 encoder in Output, then "
                            "render again.", detail)
+        case SuspectChanged(path=path):
+            return Problem(ProblemKind.INPUT, f"{Path(path).name} was changed or replaced while it was traced, so "
+                           "no answer was recorded for it. Trace it again once it is whole.", detail, Path(path))
         case SourceChanged(path=path):
             return Problem(ProblemKind.INPUT, f"The source {path.name} changed while its copies were being made, so "
                            "none were kept. Leave the source as it is while rendering, then render again.", detail,

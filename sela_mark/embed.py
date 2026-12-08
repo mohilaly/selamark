@@ -742,9 +742,9 @@ def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter
     from .errors import ReferenceNotMade
     from .progress import Cancelled
     from .reference import FILM_CHANGED, file_name, making, write
-    meter.at("reference")
     out = manifest_path.parent / file_name(manifest_path)
     try:
+        meter.at("reference")       # Cancel is heard here too: the job is made, only its reference is not
         with making(manifest_path):
             m = Manifest.load(manifest_path)
             if identity(source) != film:

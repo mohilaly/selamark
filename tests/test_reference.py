@@ -535,7 +535,7 @@ def test_a_lock_left_by_a_window_that_is_gone_is_taken_over(tmp_path, monkeypatc
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
     lock = man.parent / "oldjob.reference.lock"
-    lock.write_text(str(gone.pid), encoding="ascii")
+    lock.write_text(str(gone.pid), encoding="ascii")       # what 0.14's first lock left; any leftover file
     encoder_that(monkeypatch, fake_encoder, lambda: None)
     ref.make(man)
     assert ref.status(man) is ref.Status.SAVED and not lock.exists()
@@ -578,3 +578,79 @@ def test_a_killed_make_reference_leaves_nothing_for_the_next_one(tmp_path):
     with ref.making(manifest):
         assert not left.exists()
     assert all(f.exists() for f in others) and manifest.exists()
+
+
+def test_a_reference_made_again_keeps_the_one_it_had_when_the_key_file_cannot_be_saved(tmp_path, monkeypatch,
+                                                                                       fake_encoder):
+    """Make Reference Again put the new file in the old one's place and then saved the key file: a
+    save that failed (a full disk, a file held open) left the key file naming a reference that was
+    gone, and the job said "damaged" where it had been whole."""
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    first = ref.make(man)
+    sealed = (man.parent / "oldjob.reference").read_bytes()
+
+    def full(self, path):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(Manifest, "save", full)
+    with pytest.raises(OSError):
+        ref.make(man)
+    monkeypatch.undo()
+    assert Manifest.load(man).reference == first and (man.parent / "oldjob.reference").read_bytes() == sealed
+    assert ref.status(man) is ref.Status.SAVED
+    assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
+
+
+def test_a_lock_file_nobody_holds_refuses_nobody(tmp_path):
+    """The lock is the system's, held while its maker lives. A lock file left behind, whatever
+    process number it holds (a killed maker's number can go to another program, which is alive), is
+    nobody's: the next maker takes it. A maker that lives refuses a second one, in this process too."""
+    import os
+    from sela_mark.errors import ReferenceNotMade
+    manifest = tmp_path / "j.manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    lock = tmp_path / (ref.file_name(manifest) + ".lock")
+    lock.write_text(str(os.getpid()), encoding="ascii")          # a live process: this one
+    with ref.making(manifest):
+        with pytest.raises(ReferenceNotMade):
+            with ref.making(manifest):
+                pass
+    assert not lock.exists()
+    with ref.making(manifest):          # and it is free again
+        pass
+
+
+def test_a_reference_set_aside_by_a_killed_maker_is_put_back(tmp_path, monkeypatch, fake_encoder):
+    """A maker killed between naming its new file and saving the key file left the key file naming
+    the reference it had set aside. The next Make Reference puts that one back before it starts, so
+    if it fails too, the job has the reference its key file names."""
+    from sela_mark.errors import ReferenceNotMade
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    first = ref.make(man)
+    out = man.parent / "oldjob.reference"
+    sealed = out.read_bytes()
+    out.replace(out.with_name(out.name + ".prev"))               # as the killed maker left it:
+    out.write_bytes(b"the new file, which no key file names")    # set aside, and its own in place
+    words = film.read_bytes()
+    encoder_that(monkeypatch, fake_encoder, lambda: film.write_bytes(words + b" and more"))
+    with pytest.raises(ReferenceNotMade):
+        ref.make(man, force=True)
+    assert Manifest.load(man).reference == first and out.read_bytes() == sealed
+    assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
+
+
+def test_cancel_as_the_reference_begins_says_the_job_is_made(tmp_path):
+    """Cancel, pressed as the copies are published, was heard by the reference's first progress report
+    outside its own handling: the run ended "cancelled" with its copies and key file already in place."""
+    import threading
+
+    from sela_mark import embed as em
+    from sela_mark.progress import Meter
+    stop, said = threading.Event(), []
+    stop.set()
+    meter = Meter({"reference": 1}, said.append, stop)
+    em._save_reference(tmp_path / "film.mov", (1, 2, 3), tmp_path / "j.manifest.json", meter, stop, "0a1b2c3d")
+    assert len(said) == 1 and said[0].stage == "reference"
+    assert said[0].message.startswith(em.REFERENCE_NOT_SAVED) and "The copies and the key are made" in said[0].message
+    assert list(tmp_path.iterdir()) == [], "and nothing was written"

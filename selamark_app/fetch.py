@@ -82,6 +82,15 @@ def page_host(host: str | None) -> bool:
 def _outside(address: str) -> bool:
     """Whether an address is out on the internet: not this computer, not the local network."""
     a = ipaddress.ip_address(address.split("%")[0])
+    if a.version == 6:
+        # An IPv4 address carried inside an IPv6 one (mapped, 6to4, NAT64's 64:ff9b::/96, the old
+        # "compatible" ::a.b.c.d) leads where that address leads: it is judged too.
+        n = int(a)
+        inner = a.ipv4_mapped or a.sixtofour
+        if inner is None and n >> 32 in (0, 0x64FF9B << 64):
+            inner = ipaddress.IPv4Address(n & 0xFFFFFFFF)
+        if inner is not None and not (inner.is_global and not inner.is_multicast):
+            return False
     return a.is_global and not a.is_multicast
 
 

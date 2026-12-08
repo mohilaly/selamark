@@ -310,45 +310,66 @@ FILM_CHANGED = "the film was changed or replaced while it was read"
 BUSY = "another SELAMARK window is making this job's reference now"
 
 
+def _lock_now(f) -> bool:
+    """Take the system's own lock on an open file without waiting; False when another holder has it.
+    The system lets go of it when its holder closes the file or dies, so no lock is ever left by a
+    process that is gone, and none is taken from one that lives."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK, getattr(errno, "EWOULDBLOCK", errno.EAGAIN)):
+            return False
+        # a drive that cannot lock at all (some network shares): as before there was a lock
+    return True
+
+
 @contextlib.contextmanager
 def making(manifest_path: Path) -> Iterator[None]:
     """One reference of a job is made at a time on this computer. A second maker (another window)
     is refused (`ReferenceNotMade`) before it writes anything: it would put its file over the
-    first one's, and whichever finished second would undo the other. The lock beside the key file
-    names its process; one left by a process that is gone is taken over. With the lock held, a
-    half-written reference a killed maker left (`<name>.<8 hex digits>.tmp`: only a maker writes one, and
-    it holds the lock while it does) is removed."""
+    first one's, and whichever finished second would undo the other. The lock is the system's, on
+    a file beside the key file: it ends with its holder, so a maker that was killed leaves none.
+    With the lock held, a half-written reference a killed maker left (`<name>.<8 hex digits>.tmp`:
+    only a maker writes one, and it holds the lock while it does) is removed."""
     from .errors import ReferenceNotMade
     lock = Path(manifest_path).parent / (file_name(manifest_path) + ".lock")
-    fd = None
-    for _ in range(2):
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                said, age = lock.read_text(encoding="ascii").strip(), time.time() - lock.stat().st_mtime
-            except OSError:
-                continue                            # gone meanwhile: try again
-            # A lock just made may not hold its process yet: it is its maker's for a few seconds.
-            if (said.isdigit() and _alive(int(said))) or (not said.isdigit() and age < 10):
-                raise ReferenceNotMade(BUSY) from None
-            lock.unlink(missing_ok=True)
-    if fd is None:
+    f = None
+    for _ in range(20):
+        f = open(lock, "a+b")
+        if not _lock_now(f):
+            f.close()
+            raise ReferenceNotMade(BUSY)
+        try:        # the file locked is the one at the name: not one a holder before removed as it left
+            if os.name == "nt" or os.fstat(f.fileno()).st_ino == os.stat(lock).st_ino:
+                break
+        except OSError:
+            pass
+        f.close()
+        f = None
+    if f is None:
         raise ReferenceNotMade(BUSY)
     try:
-        try:
-            os.write(fd, str(os.getpid()).encode("ascii"))
-        finally:
-            os.close(fd)
         left = re.compile(re.escape(file_name(manifest_path)) + "[.][0-9a-f]{8}[.]tmp")
         with contextlib.suppress(OSError):
-            for f in lock.parent.iterdir():
-                if left.fullmatch(f.name):
-                    f.unlink(missing_ok=True)
+            for q in lock.parent.iterdir():
+                if left.fullmatch(q.name):
+                    q.unlink(missing_ok=True)
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        if os.name == "nt":             # an open file cannot be removed there: closed first, and a
+            f.close()                   # holder that took it meanwhile keeps it (the removal fails)
+            with contextlib.suppress(OSError):
+                lock.unlink()
+        else:                           # removed while still held: who locks it next checks the name
+            with contextlib.suppress(OSError):
+                lock.unlink()
+            f.close()
 
 
 def make(manifest_path: Path, original: Path | None = None, progress=None, cancel: CancelToken | None = None,
@@ -378,17 +399,34 @@ def make(manifest_path: Path, original: Path | None = None, progress=None, cance
         info = probe(original)
         chain = m.chain or source_chain(info, m.settings.get("pre_filter"))
         out = manifest_path.parent / file_name(manifest_path)
+        # The reference the job has is set aside when the new one takes its name, and put back if the
+        # key file then cannot be saved: the key file and the file it names never part.
+        kept = out.with_name(out.name + ".prev")
+        if kept.exists():       # a maker was killed between naming its file and saving the key file
+            named = (m.reference or {}).get("size")
+            if named == kept.stat().st_size and not (out.exists() and out.stat().st_size == named):
+                os.replace(kept, out)             # the one set aside is the one the key file names
+            else:
+                kept.unlink()
 
         def still() -> None:
             if identity(original) != film:
                 raise ReferenceNotMade(FILM_CHANGED)
             if identity(manifest_path) != before:
                 raise RuntimeError("the key file changed while its reference was made; nothing was changed")
+            if out.exists():
+                os.replace(out, kept)
 
-        field = write(original, chain, info, out, m.key, meter.counter("reference", max(info.duration, 1e-3)),
-                      cancel, before_naming=still)
-        m.reference = field
-        m.save(manifest_path)                     # a new file, then replace: the old one is whole until then
+        try:
+            field = write(original, chain, info, out, m.key, meter.counter("reference", max(info.duration, 1e-3)),
+                          cancel, before_naming=still)
+            m.reference = field
+            m.save(manifest_path)                 # a new file, then replace: the old one is whole until then
+        except BaseException:
+            if kept.exists():
+                os.replace(kept, out)             # the key file still names the one it had
+            raise
+        kept.unlink(missing_ok=True)
         meter.finish()
         return field
 

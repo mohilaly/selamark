@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
@@ -250,6 +251,22 @@ def test_hiding_the_evidence_removes_the_unencrypted_reference_at_once(window):
     t._evidence_toggled(False)
     assert held.closed == 1 and t._reference is None and t._evidence_for is None
     assert t.pair.src is None, "and nothing on the page still points at it"
+
+
+def test_leaving_the_trace_page_removes_the_unencrypted_reference(window):
+    """With the evidence open, another page was shown: the pictures were off the screen and the film
+    stayed unencrypted in the temporary folder until something else cleared it."""
+    w = window()
+    w.show_page(1)
+    t = w.trace
+    held = Opened()
+    t.card.evidence_btn.setEnabled(True)
+    with QSignalBlocker(t.card.evidence_btn):
+        t.card.evidence_btn.setChecked(True)
+    t._reference, t._evidence_for = held, object()
+    w.show_page(2)
+    assert held.closed == 1 and t._reference is None and not t.card.evidence_btn.isChecked()
+
 
 
 def test_a_report_written_with_the_evidence_hidden_leaves_no_reference_open(window, tmp_path, monkeypatch):
