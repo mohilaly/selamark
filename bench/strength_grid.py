@@ -100,7 +100,8 @@ def main() -> int:
                  footer="Private copy for {name} · not to be shared" if a.lines else None)
     t0 = time.time()
     if a.reuse or a.collect:
-        manifest, q = made_elsewhere(run / "keys", a.source), made_elsewhere(run / "quality_keys", a.source)
+        manifest = made_elsewhere(run / "keys", a.source)
+        q = None if a.no_quality else made_elsewhere(run / "quality_keys", a.source)
     else:
         manifest = embed(a.source, run / "copies", NAMES, "grid", s, run / "keys", key=KEY)
         print(f"{tag}: copies made in {time.time() - t0:.0f} s", flush=True)

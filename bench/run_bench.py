@@ -61,12 +61,23 @@ ATTACKS = {
 }
 
 
+def _bold_font(size: int):
+    """A bold sans-serif of this machine: Arial Bold where it is installed, else DejaVu Sans Bold."""
+    from PIL import ImageFont
+    for name in ("arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    raise SystemExit("the overlay cases need Arial Bold or DejaVu Sans Bold installed")
+
+
 def _overlay_png(kind: str, w: int, h: int, out: Path) -> None:
     """Burned-in subtitles or a logo plus handle, drawn as a leaker or a re-uploader would."""
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    f = ImageFont.truetype(r"C:\Windows\Fonts\arialbd.ttf", max(12, h // 18))
+    f = _bold_font(max(12, h // 18))
     if kind == "subs":
         for i, line in enumerate(("I never said I would come back here,", "not after what they did to us.")):
             d.text((w / 2, h * (0.78 + 0.07 * i)), line, font=f, anchor="mm", fill=(255, 255, 255, 255),
