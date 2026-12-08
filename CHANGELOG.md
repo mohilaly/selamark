@@ -32,6 +32,11 @@ Each version's section is also the text of its GitHub Release (`tools/release_no
 - A job made before keeps working exactly as it did. The command line's `embed` gains `--no-reference`.
 - New in the app: the `cryptography` package (with OpenSSL inside it), listed with its licence in THIRD-PARTY-NOTICES.md.
 
+**Mark page: the sound can carry a second hidden mark**
+- **Also mark the sound**, in More settings, off as a job comes. A job made with it puts a second hidden mark, different in every copy, in the film's first sound track, and that track is re-encoded once as AAC (256 kbit/s, 512 for 5.1; mono, stereo and 5.1 tested, left, right and centre marked) instead of copied. The marked sound starts and ends where the film's did. With the switch off, or a film with no sound, every copy is made as before, byte for byte.
+- **A trace reads it** where the picture placed the file in the film, and adds its bits to the same score and the same bound as the picture's, only when the sound's own test finds the mark there; a file with no sound, other sound, or sound where the mark is not found adds nothing. The answer and the PDF report say when the sound took part ("Read from the picture and the sound: N of the sound's M bits"), Details shows its figures, and the Jobs page says of each job whether its sound was marked. A file that is only sound is not traced.
+- **What was tested:** digital copies of public-domain music, speech and effects (`bench/audio_bench_results.md`); a recording of a speaker in a room only in simulation, passed for music and, narrowly, speech. No real speaker, room or phone, and no messaging app, has been tried. Nobody has yet listened to a marked and an unmarked sound side by side, blind: that is why the switch starts off.
+
 ## 0.13.0 (8 December 2026)
 
 Every hidden-mark choice on the page has been tested, Show Evidence shows the mark and the code themselves, and several files can be traced at once. Nothing changes how a copy is made: a copy made with the same key and settings is the same file, byte for byte.

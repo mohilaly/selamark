@@ -442,6 +442,7 @@ class MarkJob:
     pre_filter: str | None = None
     tiles: int = MARK_TESTED[2]     # parts of the picture across, and as many down
     save_reference: bool = True        # save a small encrypted reference of the film with the key
+    audio: bool = False             # also mark the first sound track (More settings); off as a job comes
     cache_dir: Path | None = field(default=None, compare=False)    # where searches keep film tracks
     # This render's own mark on what it makes (its partial copies' names, its locks' content),
     # recorded before it starts: crash clean-up offers only files carrying it.
@@ -502,7 +503,8 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
                        alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
                        tiles=number(d.get("tiles", OLD_TILES), 1, 16, whole=True),
                        pre_filter=text(d["pre_filter"]), save_reference=flag(d.get("save_reference", True)),
-                       cache_dir=cache_dir)
+                       cache_dir=cache_dir,
+                       audio=flag(d.get("audio", False)))     # a job queued before the switch: off
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
@@ -689,8 +691,13 @@ class TraceOutcome:
     earlier: tuple[Mapping[str, object], ...] = ()      # earlier checks of the same file in the job's log
     earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
     used_reference: bool = False       # read against the job's saved reference: its original film was not found
+    sound: str = ""                    # the job's sound: "" not marked; "used", "not found", "no sound", "not placed"
+    sound_bits: int = 0                # bits read from the sound and scored
+    sound_bits_total: int = 0          # bits the stretches of sound read hold
+    sound_presence: float = 0.0        # how clearly the sound's mark is there
 
 PRESENCE_FOUND = 5.0                   # sela_mark.detect.PRESENT: mark counts as found above this
+SOUND_FOUND = 3.0                      # sela_mark.detect.SOUND_PRESENT: the sound's bits are scored above this
 PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
               "so a phone recording of a marked copy can come back “mark not found” or “too damaged to tell”: "
               "neither clears anyone.")

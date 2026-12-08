@@ -200,7 +200,7 @@ class JobsPage(QWidget):
                                           self.add_btn, self.remove_btn])
 
         self.title = label("", name="DetailTitle", wrap=True)
-        self.details = FactsGrid(["Made", "Source", "Copies", "Keys", "Reference"], label_w=60,
+        self.details = FactsGrid(["Made", "Source", "Copies", "Keys", "Reference", "Sound"], label_w=60,
                                  paths=("Source", "Copies", "Keys"))
         self.names = QListWidget()
         self.names.setAlternatingRowColors(True)
@@ -269,7 +269,8 @@ class JobsPage(QWidget):
         src = str(e.original_path) + ("" if e.original_path.exists() else "   (not found)")
         self.details.set({"Made": e.created[:16].replace("T", "  "), "Source": src,
                           "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir),
-                          "Reference": reference_text(reference_status(e))})
+                          "Reference": reference_text(reference_status(e)),
+                          "Sound": engine.sound_words(e.manifest)})
         self.details.values["Reference"].setToolTip(REFERENCE_TIP)
         for i, (n, f) in enumerate(zip(e.recipients, copy_files(e)), 1):
             item = QListWidgetItem(f"{i:03d}   {n}   ·   {f}")

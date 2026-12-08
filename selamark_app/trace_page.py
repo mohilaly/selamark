@@ -28,7 +28,8 @@ from sela_mark.embed import Manifest
 from sela_mark.reference import opened
 
 from . import engine, fetch, report, theme
-from .answer import Words, and_text, copy_files, earlier_text, shared_text, short_words, tried_text, words
+from .answer import (Words, and_text, copy_files, earlier_text, shared_text, short_words, sound_detail, tried_text,
+                     words)
 from .driver import RunDriver
 from .evidence import code_data, code_words, counted, coverage_words, naming_bar, odds_bar, standings
 from .evidence_view import (PRINT, CodeLayout, CodeLegend, CodeStrip, EvidenceTimeline, Legend, PairViewer,
@@ -193,7 +194,7 @@ class Meter(QWidget):
 
 
 
-DETAIL_ROWS = ("Mark presence", "Hidden bits read", "Lined up")     # shown with Details open
+DETAIL_ROWS = ("Mark presence", "Hidden bits read", "Lined up", "Sound")     # shown with Details open
 DETAIL_COLUMNS = (3, 4)                             # z, bits agree
 
 
@@ -407,7 +408,7 @@ class FactsBox(QFrame):
         g.setColumnStretch(1, 1)
         g.addWidget(label("FACTS", name="PanelTitle"), 0, 0, 1, 2)
         self.vals: dict[str, QLabel] = {}
-        for i, k in enumerate(("Error chance", "File", "Mark presence", "Hidden bits read", "Lined up",
+        for i, k in enumerate(("Error chance", "File", "Mark presence", "Hidden bits read", "Lined up", "Sound",
                                "Check recorded"), 1):
             kl = label(k, "key")
             g.addWidget(kl, i, 0, Qt.AlignmentFlag.AlignTop)
@@ -424,7 +425,7 @@ class FactsBox(QFrame):
                 g.addWidget(v, i, 1)
             self.vals[k] = v
             self.vals[k + ":key"] = kl
-        g.setRowStretch(7, 1)
+        g.setRowStretch(8, 1)
         self._rows: dict[str, str | None] = {}
         self.details = False
 
@@ -453,6 +454,7 @@ class FactsBox(QFrame):
             "Mark presence": None if exact else f"{o.presence:.1f}   (found above {PRESENCE_FOUND:.0f})",
             "Hidden bits read": None if exact else f"{o.usable_bits:,} of {o.total_bits:,}",
             "Lined up": None if exact else f"{o.mapped_frames:,} frames, at {o.speed:.3f}× speed",
+            "Sound": sound_detail(o),           # only for a job whose sound was marked
             "Check recorded": (f"No. {o.checks_recorded} in this job's log" if o.checks_recorded else
                                "Not recorded: see the message above the answer") +
                               (f". {earlier_text(o)}" if earlier_text(o) else ""),
