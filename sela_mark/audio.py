@@ -226,9 +226,9 @@ def _ncc(orig: np.ndarray, sus: np.ndarray) -> tuple[np.ndarray, int]:
     return v, int(lags[0])
 
 
-def coarse_align(suspect: np.ndarray, original: np.ndarray, rate: int,
-                 offset: float | None = None) -> tuple[float, float, float]:
-    """(speed, offset s, peak) from the loudness envelopes: suspect time t plays original time
+def coarse_candidates(suspect: np.ndarray, original: np.ndarray, rate: int,
+                      offset: float | None = None) -> list[tuple[float, float, float]]:
+    """Candidate (speed, offset s, peak), best first, from the loudness envelopes: suspect time t plays original time
     offset + speed * t. `offset`, when known (from the picture), limits the search to +-2 s."""
     eo, es = envelope(original, rate), envelope(suspect, rate)
 
@@ -248,10 +248,25 @@ def coarse_align(suspect: np.ndarray, original: np.ndarray, rate: int,
     s0 = max(tried, key=lambda s: tried[s][0])
     for s in np.round(np.arange(s0 - 0.002, s0 + 0.00201, 0.0002), 5):
         tried[float(s)] = best(float(s))
-    s1 = max(tried, key=lambda s: tried[s][0])
+    ranked = sorted(tried, key=lambda s: -tried[s][0])
+    s1 = ranked[0]
     if tried[1.0][0] >= 0.97 * tried[s1][0]:            # x1.0 unless another speed is clearly better
         s1 = 1.0
-    return s1, tried[s1][1], tried[s1][0]
+    picks = [s1]                                        # then the next best, each 3e-4 apart, and x1.0
+    for s in ranked:
+        if len(picks) >= 4:
+            break
+        if all(abs(s - t) >= 3e-4 for t in picks):
+            picks.append(s)
+    if 1.0 not in picks:
+        picks.append(1.0)
+    return [(s, tried[s][1], tried[s][0]) for s in picks]
+
+
+def coarse_align(suspect: np.ndarray, original: np.ndarray, rate: int,
+                 offset: float | None = None) -> tuple[float, float, float]:
+    """(speed, offset s, peak) of the best envelope lineup: see `coarse_candidates`."""
+    return coarse_candidates(suspect, original, rate, offset)[0]
 
 
 def _bandpass(x: np.ndarray, rate: int) -> np.ndarray:
@@ -294,20 +309,29 @@ def fine_lags(sus: np.ndarray, orig: np.ndarray, rate: int, offset: int,
 
 
 def _fit_line(q: np.ndarray, d: np.ndarray, w: np.ndarray, rate: int) -> tuple[float, float] | None:
-    """Robust straight line d = a + b q through the block lags (drops blocks over 1 ms off)."""
+    """Robust straight line d = a + b q through the block lags: Theil-Sen (the median of the
+    pairwise slopes, so echoes and chance peaks in up to a quarter of the blocks do not pull it),
+    then a weighted least-squares refit on the blocks within 0.25 ms of it."""
     ok = w > 4.0
     if ok.sum() < 2:
         return None
-    a, b = float(np.median(d[ok])), 0.0
-    for _ in range(3):
-        if ok.sum() < 2:
-            return None
-        if ok.sum() >= 3 and np.ptp(q[ok]) > 0:
-            b, a = np.polyfit(q[ok], d[ok], 1, w=np.sqrt(w[ok]))
-        else:
-            a, b = float(np.median(d[ok])), 0.0
-        ok = (w > 4.0) & (np.abs(d - (a + b * q)) < 0.001 * rate)
-    return float(a), float(b)
+    qo, do = q[ok], d[ok]
+    i, j = np.triu_indices(len(qo), 1)
+    dq = qo[j] - qo[i]
+    b = float(np.median((do[j] - do[i])[dq > 0] / dq[dq > 0])) if np.any(dq > 0) else 0.0
+    a = float(np.median(do - b * qo))
+    inl = ok & (np.abs(d - (a + b * q)) < 0.00025 * rate)
+    if inl.sum() >= 3 and np.ptp(q[inl]) > 0:
+        b, a = (float(v) for v in np.polyfit(q[inl], d[inl], 1, w=np.sqrt(w[inl])))
+    return a, b
+
+
+def _line_quality(q, d, w, line, rate) -> float:
+    """How well a lineup holds: the summed sharpness of the blocks within 0.25 ms of its line."""
+    if line is None:
+        return 0.0
+    a, b = line
+    return float(np.sum(w[(w > 4.0) & (np.abs(d - (a + b * q)) < 0.00025 * rate)]))
 
 
 def _stretch(x: np.ndarray, factor: float) -> np.ndarray:
@@ -426,15 +450,34 @@ def _apply(x: np.ndarray, h: np.ndarray) -> np.ndarray:
     return fftconvolve(x, h)[len(h) // 2:len(h) // 2 + len(x)]
 
 
-def _line_up_resampled(sus: np.ndarray, orig: np.ndarray, rate: int, speed: float,
-                       offset: float) -> Lineup | None:
-    s1 = _stretch(sus, speed)                           # now at the original's pace
-    off = int(round(offset * rate))
-    q, d, w = fine_lags(s1, orig, rate, off)
-    line = _fit_line(q, d, w, rate)
-    if line is None:
+def _line_up_resampled(sus: np.ndarray, orig: np.ndarray, rate: int,
+                       candidates: list[tuple[float, float, float]]) -> Lineup | None:
+    """Try each coarse (speed, offset); keep the one whose 1 s blocks line up best on a
+    straight line (x1.0 unless another is clearly better), refine its speed once more, and
+    put the suspect on the original's sample grid."""
+    found = []
+    for speed, offset, _ in candidates:
+        s1 = _stretch(sus, speed)                       # now at the original's pace
+        off = int(round(offset * rate))
+        q, d, w = fine_lags(s1, orig, rate, off)
+        line = _fit_line(q, d, w, rate)
+        if line is not None:
+            found.append((_line_quality(q, d, w, line, rate), speed, off, line))
+    if not found:
         return None
-    a, b = line                                         # s1[q] ~ orig[q + off + a + b q]
+    best = max(found, key=lambda t: t[0])
+    ones = [t for t in found if t[1] == 1.0 and t[0] >= 0.97 * best[0]]
+    if ones:
+        best = ones[0]
+    _, speed, off, (a, b) = best                        # stretched[q] ~ orig[q + off + a + b q]
+    if abs(b) > 2e-5:                                   # a speed between grid steps: measure again there
+        speed2 = speed * (1 + b)
+        s1 = _stretch(sus, speed2)
+        off2 = int(round(off + a))
+        q, d, w = fine_lags(s1, orig, rate, off2)
+        line = _fit_line(q, d, w, rate)
+        if line is not None and _line_quality(q, d, w, line, rate) >= 0.9 * best[0]:
+            speed, off, (a, b) = speed2, off2, line
     total = speed * (1 + b)
     s2 = _stretch(sus, total) if abs(total - 1) > 1e-7 else sus.copy()
     start = off + a                                     # original sample at s2[0]
@@ -497,7 +540,8 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
         g = math.gcd(int(rate), int(suspect_rate))
         sus = resample_poly(sus, rate // g, suspect_rate // g)
     nb = n_bits(len(orig), rate) if n_bits_ is None else n_bits_
-    speed, off, peak = coarse_align(sus, orig, rate, offset)
+    cands = coarse_candidates(sus, orig, rate, offset)
+    speed, off, peak = cands[0]
     carriers = _carrier_signals(original, rate, key)
     f, X0 = _stft(orig, rate)
     b = _band(f)
@@ -505,7 +549,7 @@ def read(suspect: np.ndarray, original: np.ndarray, rate: int, key: bytes, n_bit
     n, hop = _frame(rate)
 
     tries = []
-    lu = _line_up_resampled(sus, orig, rate, speed, off)
+    lu = _line_up_resampled(sus, orig, rate, cands)
     if lu is not None:
         tries.append(_evidence_resampled(lu, orig, carriers, rate, b, fb, nb))
     if abs(speed - 1) > 0.004 or lu is None:

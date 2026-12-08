@@ -148,6 +148,35 @@ def test_a_speed_change_is_found_and_read(marked, speed):
     assert r.presence > 10
 
 
+def test_the_block_lags_fit_a_line_despite_outliers():
+    rng = np.random.default_rng(3)
+    q = np.arange(30) * RATE * 1.0
+    d = -105 + 2e-5 * q + rng.normal(0, 0.3, 30)
+    d[[5, 13, 17, 21, 23]] = [-143, -2712, 300, -226, 1500]     # echoes and chance peaks
+    a, b = audio._fit_line(q, d, np.full(30, 8.0), RATE)
+    assert a == pytest.approx(-105, abs=1) and b == pytest.approx(2e-5, abs=3e-6)
+
+
+def test_a_noisy_room_excerpt_with_clock_drift_is_lined_up():
+    from scipy.signal import fftconvolve
+    x = programme(40.0, seed=5)
+    bits = code(KEY, "r001", audio.n_bits(len(x), RATE))
+    y = audio.mark(x, RATE, KEY, bits).mean(1)
+    rng = np.random.default_rng(4)
+    L = int(0.4 * RATE)
+    h = rng.standard_normal(L) * np.exp(-6.9 * np.arange(L) / L)
+    h[0] += 3
+    h[40] += 2                                                # a strong early reflection
+    wet = fftconvolve(y, h / np.abs(h).max())[:len(y)]
+    from scipy.signal import resample_poly
+    wet = resample_poly(wet, 100003, 100000)[:len(y)]           # the recorder's clock is 30 ppm off
+    wet = wet + rng.standard_normal(len(wet)) * wet.std() * 10 ** (-10 / 20)   # 10 dB under
+    r = audio.read(wet[int(10.37 * RATE):int(35.37 * RATE)], x, RATE, KEY)
+    assert abs(r.speed - 1) < 1e-4
+    assert r.offset == pytest.approx(10.37, abs=0.01)
+    assert agreement(r, bits) > 0.75
+
+
 def test_another_rate_is_read(marked):
     x, y, bits = marked
     from scipy.signal import resample_poly
