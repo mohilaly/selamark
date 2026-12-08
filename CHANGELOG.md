@@ -2,6 +2,12 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## Unreleased
+
+**Trace page: a watched folder and links**
+- **Watch a folder.** Choose a folder once with **Watch a Folder…** under the drop area. While SELAMARK is open, each new video that lands in it is traced by itself once it has stopped growing, and joins the list like a dropped file. What was in the folder before is traced only when you press **Trace What Is There**. Each video is traced once, also across a restart, and the folder is still watched when SELAMARK opens again. When a watched file names someone, the list says who and the system shows a notice with the file's name.
+- **Trace a link.** Paste a direct link to a video file (http or https) and press **Fetch**: SELAMARK downloads it into its own cache, with a progress bar and Cancel, traces it, and the answer says which link it came from. A page, and any link to a video site such as YouTube, is refused before anything is downloaded: download the video yourself where the site allows it, then drop the file. Files over 20 GB, or over what the disk's free space leaves room for, are not fetched. A link is never followed to this computer or the local network, and the request carries nothing about you or the job; the site does see this computer's address.
+
 ## 0.13.0 (8 December 2026)
 
 Every hidden-mark choice on the page has been tested, Show Evidence shows the mark and the code themselves, and several files can be traced at once. Nothing changes how a copy is made: a copy made with the same key and settings is the same file, byte for byte.
