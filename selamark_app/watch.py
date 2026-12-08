@@ -75,6 +75,7 @@ class FolderWatch(QObject):
         self.reachable = True
         self.known: dict[str, tuple[int, int, bool]] = {}
         self.handed: dict[Path, Stat] = {}                    # handed over, its trace not ended yet
+        self.set_aside: dict[Path, Stat] = {}                 # handed over and stopped before it had an answer
         self.pending: dict[Path, tuple[Stat, float]] = {}     # a new file: as last seen, and since when so
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _: self.scan())
@@ -105,6 +106,7 @@ class FolderWatch(QObject):
             self.watcher.removePaths(self.watcher.directories())
         self.pending.clear()
         self.handed.clear()
+        self.set_aside.clear()
 
     def _begin(self, folder: Path, before: bool) -> None:
         self.shutdown()
@@ -137,7 +139,7 @@ class FolderWatch(QObject):
         now = time.monotonic()
         ready = []
         for p, st in found.items():
-            if self._same(p, st) or p in self.handed:
+            if self._same(p, st) or p in self.handed or self.set_aside.get(p) == st:
                 # Known as it is, or a version of it is being traced: one that landed over it
                 # meanwhile is seen as new once that trace has ended, and traced then.
                 self.pending.pop(p, None)
@@ -174,12 +176,21 @@ class FolderWatch(QObject):
         for p in paths:
             self.handed[p] = found[p]
             self.pending.pop(p, None)
+            self.set_aside.pop(p, None)
         self.ready.emit(paths)
+
+    def release(self, path: Path) -> None:
+        """A file handed over was stopped before it had an answer (Cancel, or it never had its turn).
+        It is not written down as traced, so the next start traces it; while the app is open that
+        version is not handed over again by itself, and another version landing at its name is new."""
+        st = self.handed.pop(Path(path), None)
+        if st is not None:
+            self.set_aside[Path(path)] = st
 
     def done(self, path: Path) -> None:
         """The page has dealt with a file handed over: its trace ended (with an answer, a failure or
         a Cancel), or it could not be opened at all. Only now is it written down as traced."""
-        st = self.handed.pop(Path(path), None)
+        st = self.handed.pop(Path(path), None) or self.set_aside.pop(Path(path), None)
         if st is None or self.folder is None:
             return
         self.known.pop(str(path), None)                 # the newest last, as the store keeps the newest

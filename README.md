@@ -80,7 +80,7 @@ Measured on a real 87-minute 2K feature film on an Apple silicon Mac (the film i
 | Simulated phone recording, 10 seconds | Not enough evidence, nobody named | none | |
 | 3 minutes of the unmarked film, re-encoded | Mark not found, nobody named | | |
 
-A job made before 0.14 has the classic pattern, which carries 4 bits of a copy's code each second where the fine one carries 128. The same film marked that way (an earlier job, one recipient), the same kinds of file, traced with 0.13.0 and with this version:
+A job made before 0.14 has the classic pattern unless it was set to 0.13's pattern every 0.5 s (8 bits a second). The classic pattern carries 4 bits of a copy's code each second where the fine one carries 128. The same film marked that way (an earlier job, one recipient), the same kinds of file, traced with 0.13.0 and with this version:
 
 | The file found | 0.13.0 said | This version says |
 |---|---|---|
@@ -170,7 +170,7 @@ Speed: making copies is bound by the encoders. Ten 1080p 24 fps copies of a 2-mi
 
 ## Bench results of this version: both patterns, 23 cases (8 Dec 2026)
 
-`bench/strength_grid.py` makes four copies at one setting and runs 23 cases on them: the 19 above and four new ones (excerpts of 10 s, 5 s and 2 s, and 20 s of the simulated phone recording), with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients and the same key for every setting, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim. The phone recording is simulated, not filmed. The x264 and VideoToolbox rows were made and traced on an Apple silicon Mac, the NVENC rows on a PC with an RTX 3090 Ti. Eight of the x264 rows were also run on that PC or on a Linux machine: every case named the same people with the same verdict, with scores up to 13 % apart.
+`bench/strength_grid.py` makes four copies at one setting and runs 23 cases on them: the 19 above and four new ones (excerpts of 10 s, 5 s and 2 s, and 20 s of the simulated phone recording), with an unmarked encode as the control; `bench/strength_table.py` prints this table. The same 3:44 excerpt, 4 recipients and the same key for every setting, with a Pre-filter that removes the excerpt's own logo. The quality figures compare a copy with no visible name against the unmarked x264 CRF 17 encode, so the rows at the lowest Quality include what the encoder itself costs. z is the right recipient's score; the bound beside it is how often someone who never had the copy would score that high, as a power of ten rounded towards the weaker claim. The phone recording is simulated, not filmed. The x264 and VideoToolbox rows were made and traced on an Apple silicon Mac, the NVENC rows on a PC with an RTX 3090 Ti. Every x264 row was also run on that PC or on a Linux machine: every case named the same people with the same verdict, with scores up to 13 % apart.
 
 | Hidden mark | Pattern | Encoder, Quality | Name size | Cases passed | VMAF (lowest frame) | PSNR dB | z, re-encode | z, 20 s excerpt | z, 5 s excerpt | z, 2 s excerpt | z, simulated phone recording (bound) | z, 20 s of it |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

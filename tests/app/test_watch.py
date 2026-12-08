@@ -368,3 +368,36 @@ def test_a_second_version_that_lands_while_the_first_is_traced_is_traced_too(
     qtbot.wait(700)
     assert asked == ["up.mp4", "up.mp4"], "each version once"
     t.watch.shutdown()
+
+
+def test_after_cancel_another_upload_at_the_same_name_is_traced(window, fake_source, searches, monkeypatch, qtbot,
+                                                                tmp_path):
+    """A watched file whose trace was cancelled kept its name held for as long as the app was open:
+    another upload at that name was skipped, and Trace What Is There said everything was traced."""
+    answers, held, asked = searches
+    folder = inbox(tmp_path)
+    w, t = page(window, monkeypatch)
+    fast(t)
+    t.watch_folder(folder)
+    answers.update({"up.mp4": named("Name One"), "next.mp4": nothing()})
+    held["up.mp4"] = threading.Event()
+    (folder / "up.mp4").write_bytes(b"the first upload")
+    qtbot.waitUntil(lambda: asked == ["up.mp4"], timeout=5_000)
+    (folder / "next.mp4").write_bytes(b"waiting behind it")
+    qtbot.waitUntil(lambda: len(t.files) == 2, timeout=5_000)
+    t.cancel()
+    wait_idle(qtbot, t)
+    assert said(t) == [("up.mp4", "Not traced"), ("next.mp4", "Not traced")]
+    qtbot.wait(700)
+    assert asked == ["up.mp4"], "the same files are not handed over again by themselves"
+    held.pop("up.mp4").set()
+    del asked[:]
+    (folder / "up.mp4").write_bytes(b"another upload at the same name, longer")
+    qtbot.waitUntil(lambda: asked == ["up.mp4"], timeout=8_000)
+    wait_idle(qtbot, t)
+    qtbot.wait(700)
+    assert asked == ["up.mp4"], "the new upload is traced; the stopped one beside it still waits to be asked for"
+    assert t.watch.there() == (1, 0), "and Trace What Is There still knows it was not traced"
+    qtbot.waitUntil(lambda: asked == ["up.mp4", "next.mp4"], timeout=8_000)
+    wait_idle(qtbot, t)
+    t.watch.shutdown()

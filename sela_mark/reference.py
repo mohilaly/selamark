@@ -167,6 +167,7 @@ class Status(enum.Enum):
 def status(manifest_path: Path) -> Status:
     """Whether a job's reference is there, at a glance (no decryption: a trace proves it)."""
     from .embed import Manifest
+    recover(manifest_path)
     m = Manifest.load(manifest_path)
     if m.reference is None:
         return Status.NONE
@@ -372,6 +373,51 @@ def making(manifest_path: Path) -> Iterator[None]:
             f.close()
 
 
+def _is_named(path: Path, field: dict | None) -> bool:
+    """Whether `path` is the very file the key file names as the job's reference (its size, then its SHA-256)."""
+    try:
+        if field is None or path.stat().st_size != field["size"]:
+            return False
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            while b := f.read(1 << 20):
+                h.update(b)
+        return h.hexdigest() == field["sha256"]
+    except OSError:
+        return False
+
+
+def _put_back(manifest_path: Path, m) -> None:
+    """With the job's lock held: settle what a maker killed between naming its new file and saving the key
+    file left. The key file names one reference by its SHA-256 (two encryptions of one film are the same
+    size): if that is the one set aside (`<name>.prev`), it takes its name back; either way nothing is
+    left set aside."""
+    out = Path(manifest_path).parent / file_name(manifest_path)
+    kept = out.with_name(out.name + ".prev")
+    if not kept.exists():
+        return
+    if not _is_named(out, m.reference) and _is_named(kept, m.reference):
+        os.replace(kept, out)
+    else:
+        kept.unlink(missing_ok=True)
+
+
+def recover(manifest_path: Path) -> None:
+    """Before a job's reference is read or reported on: if a killed maker left one set aside, settle it
+    (`_put_back`). Costs one look in the folder when there is none; skipped while a maker is at work."""
+    from .embed import Manifest
+    from .errors import ReferenceNotMade
+    manifest_path = Path(manifest_path)
+    out = manifest_path.parent / file_name(manifest_path)
+    if not out.with_name(out.name + ".prev").exists():
+        return
+    try:
+        with making(manifest_path):
+            _put_back(manifest_path, Manifest.load(manifest_path))
+    except (ReferenceNotMade, OSError, ValueError):
+        pass
+
+
 def make(manifest_path: Path, original: Path | None = None, progress=None, cancel: CancelToken | None = None,
          force: bool = False) -> dict:
     """Save a reference for a job, from its original film (the file its copies were made from:
@@ -389,6 +435,7 @@ def make(manifest_path: Path, original: Path | None = None, progress=None, cance
     manifest_path = Path(manifest_path)
     with making(manifest_path):
         m = Manifest.load(manifest_path)
+        _put_back(manifest_path, m)     # before the film is looked at: this needs the key file only
         before = identity(manifest_path)
         original = Path(original or m.source)
         meter = Meter({"hash": 15, "reference": 85}, progress, cancel)
@@ -402,12 +449,6 @@ def make(manifest_path: Path, original: Path | None = None, progress=None, cance
         # The reference the job has is set aside when the new one takes its name, and put back if the
         # key file then cannot be saved: the key file and the file it names never part.
         kept = out.with_name(out.name + ".prev")
-        if kept.exists():       # a maker was killed between naming its file and saving the key file
-            named = (m.reference or {}).get("size")
-            if named == kept.stat().st_size and not (out.exists() and out.stat().st_size == named):
-                os.replace(kept, out)             # the one set aside is the one the key file names
-            else:
-                kept.unlink()
 
         def still() -> None:
             if identity(original) != film:
@@ -463,12 +504,37 @@ def _alive(pid: int) -> bool:
 def _remove(folder: Path) -> bool:
     """Remove an open reference's folder; a reader that has just been stopped may hold its file for a
     moment on Windows, so it is tried for up to two seconds. False if it could not be (`sweep` will)."""
+    for late in [f for f in _LEFT if f != folder]:      # one that could not be removed before: tried again
+        if _remove_now(late):
+            _LEFT.remove(late)
     for _ in range(20):
-        shutil.rmtree(folder, ignore_errors=True)
-        if not folder.exists():
+        if _remove_now(folder):
+            if folder in _LEFT:
+                _LEFT.remove(folder)
             return True
         time.sleep(0.1)
+    if folder not in _LEFT:
+        _LEFT.append(folder)
     return False
+
+
+_LEFT: list[Path] = []          # folders of an opened reference that could not be removed yet
+
+
+def _remove_now(folder: Path) -> bool:
+    """One try. The film goes first and the owner's mark last, and only once the film is gone: a
+    folder that still holds the film is still marked as its opener's, so `sweep` removes it when that
+    process has ended and never takes it for one being opened."""
+    try:
+        for f in folder.iterdir():
+            if f.name != OWNER:
+                shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink()
+        shutil.rmtree(folder, ignore_errors=True)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return not folder.exists()
 
 
 @contextlib.contextmanager
@@ -478,6 +544,7 @@ def opened(manifest_path: Path) -> Iterator[Path]:
     a cancel. `ReferenceDamaged` when it does not open as this job's reference (changed, cut short,
     another job's), FileNotFoundError when it is not there, ValueError when the job has none."""
     from .embed import Manifest
+    recover(manifest_path)
     m = Manifest.load(manifest_path)
     if m.reference is None:
         raise ValueError(f"job {m.job} has no saved reference")

@@ -191,3 +191,54 @@ def test_a_file_replaced_while_it_is_traced_gets_no_answer(moved_job, tmp_path, 
     with pytest.raises(SuspectChanged):
         run(d, upload, m, tmp_path / "cache")
     assert (log.read_bytes() if log.exists() else b"") == before, "nothing is recorded against the first file's hash"
+    import hashlib
+    h = hashlib.sha256(leak.read_bytes()).hexdigest()
+    kept = list((tmp_path / "cache" / se.TRACKS).glob(f"{h[:32]}_*.npy"))
+    assert kept == [], "and no activity track is kept under that hash: it may be the other file's"
+
+
+def test_a_file_replaced_by_one_that_is_not_our_film_gets_no_answer_either(moved_job, tmp_path, monkeypatch):
+    """The check sat only where a mark had been read: a file replaced before that by another film (or a
+    clip too short to read) got "not our film" under the first file's SHA-256."""
+    from sela_mark.errors import SuspectChanged
+    from selamark_app import search as se
+    d, src, m, leak = moved_job
+    upload = tmp_path / "upload.mp4"
+    shutil.copy(leak, upload)
+    real = se._films
+
+    def films(*a, **k):
+        out = real(*a, **k)
+        with open(upload, "ab") as f:
+            f.write(b"another file lands over it")
+        return {i: se.replace(t, film=se.Film.OTHER) for i, t in out.items()}     # as if it were another film
+    monkeypatch.setattr(se, "_films", films)
+    with pytest.raises(SuspectChanged):
+        run(d, upload, m, tmp_path / "cache")
+
+
+def test_an_undecodable_original_and_a_damaged_reference_are_both_said(moved_job, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from sela_mark.errors import UnreadableVideo
+    from selamark_app import search as se
+    d, src, m, leak = moved_job
+    real = se.activity_track
+
+    def track(path, *a, **k):
+        if Path(path) == src:
+            raise UnreadableVideo(path, "read error")
+        return real(path, *a, **k)
+    monkeypatch.setattr(se, "activity_track", track)
+    sealed = m.parent / "jobR.reference"
+    good = sealed.read_bytes()
+    bad = bytearray(good)
+    bad[len(bad) // 3] ^= 0x04
+    sealed.write_bytes(bytes(bad))
+    try:
+        o = run(d, leak, m, tmp_path / "cache")
+    finally:
+        sealed.write_bytes(good)
+    assert o.answer is Answer.NEEDS_ORIGINAL and o.trace is None
+    p = o.tried[0].problem
+    assert p.kind is ProblemKind.BAD_ORIGINAL and "saved reference can't be used" in p.message, p

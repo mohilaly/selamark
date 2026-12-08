@@ -269,6 +269,33 @@ def test_leaving_the_trace_page_removes_the_unencrypted_reference(window):
 
 
 
+def test_the_pictures_of_a_file_replaced_since_its_trace_are_not_shown(window, tmp_path):
+    """A watched file was traced to a match, then another copy was uploaded over it. Show Evidence and
+    the PDF report read their pictures from the file now at that path, beside the first file's
+    answer and SHA-256."""
+    from fractions import Fraction
+
+    from sela_mark.embed import identity
+    from selamark_app import trace_page
+    from selamark_app.model import Answer, ClipFacts, Phase, Run, SearchOutcome, TraceOutcome, Tried, Verdict
+    t = window().trace
+    leak = tmp_path / "leak.mp4"
+    leak.write_bytes(b"the file that was traced")
+    man = tmp_path / "jobR.manifest.json"
+    tr = TraceOutcome(Verdict.MATCH, ("Name Two",), (model.ScoreRow("r002", "Name Two", 9.0, 0.9, -12.0, True),), 9.0,
+                      800, 900, 400, 1.0, 1e-6, 1, {}, 1, evidence=object())
+    o = SearchOutcome(Answer.MATCH, (Tried(man, "jobR", verdict=Verdict.MATCH),), 1, 1e-6, man, tr,
+                      suspect_identity=identity(leak))
+    facts = ClipFacts(leak, 640, 360, Fraction(24), 10.0, 240, False, None, False, 1000, "fps=24/1")
+    t.shown = trace_page.Suspect(facts, run=Run(Phase.DONE, outcome=o))
+    assert t._same_file(o)
+    leak.write_bytes(b"another copy, uploaded over it, and longer")
+    assert not t._same_file(o) and not t._prepare_evidence()
+    assert "changed or replaced after it was traced" in t.result_msg.text.text() and t._evidence_for is None
+    leak.unlink()
+    assert not t._same_file(o), "a file that is gone is not the file either"
+
+
 def test_a_report_written_with_the_evidence_hidden_leaves_no_reference_open(window, tmp_path, monkeypatch):
     from fractions import Fraction
 

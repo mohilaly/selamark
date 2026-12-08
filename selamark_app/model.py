@@ -795,6 +795,7 @@ class SearchOutcome:
     source_file: bool = False          # the suspect is that job's untouched source file
     same_bytes: tuple[tuple[str, str, str], ...] = ()    # (job, person, file) of each issued copy with these bytes
     suspect_sha256: str = ""           # the suspect's own SHA-256, read in this search: every report names it
+    suspect_identity: tuple[int, int, int] | None = None   # the file as it was (size, time, file number) when read
     warnings: tuple[str, ...] = ()     # what went wrong beside the answer (a check that could not be recorded)
     duration_s: float = 0.0            # the suspect's length: how much of it the film step looked at
 

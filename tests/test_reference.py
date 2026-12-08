@@ -654,3 +654,52 @@ def test_cancel_as_the_reference_begins_says_the_job_is_made(tmp_path):
     assert len(said) == 1 and said[0].stage == "reference"
     assert said[0].message.startswith(em.REFERENCE_NOT_SAVED) and "The copies and the key are made" in said[0].message
     assert list(tmp_path.iterdir()) == [], "and nothing was written"
+
+
+def test_of_two_references_the_same_size_the_one_the_key_file_names_is_kept(tmp_path, monkeypatch, fake_encoder):
+    """Two encryptions of one film are the same size. A maker killed after naming its new file and
+    before saving the key file left the old one set aside; telling them apart by size threw the
+    old one, which the key file names, away. They are told apart by SHA-256, and any reader of the
+    job's reference settles it: no original film is needed."""
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    first = ref.make(man)
+    out = man.parent / "oldjob.reference"
+    named, key_file = out.read_bytes(), man.read_bytes()
+    second = ref.make(man)
+    assert second["size"] == first["size"] and second["sha256"] != first["sha256"]
+    man.write_bytes(key_file)                                   # the save that never happened
+    out.with_name(out.name + ".prev").write_bytes(named)        # and what was set aside
+    film.unlink()                                               # the original is gone since
+    assert ref.status(man) is ref.Status.SAVED
+    assert out.read_bytes() == named and Manifest.load(man).reference == first
+    assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
+    out.with_name(out.name + ".prev").write_bytes(b"a leftover the key file does not name")
+    ref.recover(man)
+    assert out.read_bytes() == named and not out.with_name(out.name + ".prev").exists()
+
+
+def test_an_opened_reference_that_cannot_be_removed_yet_stays_its_openers(tmp_path, monkeypatch):
+    """A reader still holding the film (Windows) kept it from being removed; the clean-up had already
+    removed the owner's mark, so the folder looked like one being opened and the next start left it."""
+    import os
+    monkeypatch.setattr(ref.time, "sleep", lambda s: None)
+    folder = tmp_path / (ref.PREFIX + "held")
+    folder.mkdir()
+    (folder / ref.OWNER).write_text(str(os.getpid()), encoding="ascii")
+    film = folder / "reference.mkv"
+    film.write_bytes(b"the film, unencrypted")
+    real = Path.unlink
+
+    def unlink(self, *a, **k):
+        if self == film and held:
+            raise PermissionError(13, "in use")
+        return real(self, *a, **k)
+    held = [True]
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert not ref._remove(folder)
+    assert (folder / ref.OWNER).exists(), "still marked as its opener's: the next start removes it"
+    held.clear()                                # the reader lets go
+    other = tmp_path / (ref.PREFIX + "next")
+    other.mkdir()
+    assert ref._remove(other) and not folder.exists(), "and the next clean-up takes it along"

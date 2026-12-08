@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QWidget)
 
 from sela_mark.checks import checks_log
-from sela_mark.embed import Manifest
+from sela_mark.embed import Manifest, identity
 from sela_mark.reference import opened
 
 from . import engine, fetch, report, theme
@@ -52,6 +52,8 @@ EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
 VIDEO_FILTER = f"Video files ({' '.join('*' + e for e in VIDEO_EXTS)});;All files (*)"
 SAID = Qt.ItemDataRole.UserRole + 1         # a file in the list: what is said of it
 SAID_TONE = Qt.ItemDataRole.UserRole + 2    # and the tone of that (a key of theme.TONE)
+CHANGED_SINCE = ("This file was changed or replaced after it was traced, so its pictures are not shown: they would "
+                 "be another file's. Trace it again.")
 
 
 @dataclass(eq=False)
@@ -1077,6 +1079,8 @@ class TracePage(QWidget):
                     # Written down as traced only with an answer or a failure of its own. One stopped
                     # (Cancel, or Stop and Quit) is traced when SELAMARK next starts.
                     self.watch.done(f.facts.path)
+                elif f.watched:
+                    self.watch.release(f.facts.path)
                 if f.watched and run.phase is Phase.DONE and run.outcome is not None and \
                         run.outcome.answer in (Answer.EXACT, Answer.MATCH):
                     self.notify("SELAMARK: a watched file names someone",
@@ -1089,6 +1093,8 @@ class TracePage(QWidget):
                     if g.run is None:
                         g.run = Run(Phase.CANCELLED)
                         self._say(g)
+                        if g.watched:
+                            self.watch.release(g.facts.path)
             if f is None or f is self.shown:
                 self._show_ended(run)
             if self._next():                        # its start shows the state and says the page is busy
@@ -1149,6 +1155,11 @@ class TracePage(QWidget):
         o = self.outcome
         if o is None or o.trace is None or o.trace.evidence is None:
             return False
+        if not self._same_file(o):
+            # The pictures would be read from another file than the one this answer is about.
+            self._put_away()
+            self.result_msg.show_message(CHANGED_SINCE)
+            return False
         if self._evidence_for is o:
             return True
         self._evidence_for = o
@@ -1181,6 +1192,16 @@ class TracePage(QWidget):
         self.legend.setVisible(not ev.exact)
         self._show_recipient(first)
         return True
+
+    def _same_file(self, o: SearchOutcome | None) -> bool:
+        """Whether the file on disk is still the one this answer was given of (a new upload can land
+        over a watched file after its trace)."""
+        if o is None or o.suspect_identity is None or self.shown is None:
+            return True
+        try:
+            return identity(self.shown.facts.path) == tuple(o.suspect_identity)
+        except OSError:
+            return False
 
     def _show_recipient(self, rid: str | None) -> None:
         """The timeline shows how each block of the film agrees with this recipient (the strongest at first)."""
@@ -1299,7 +1320,9 @@ class TracePage(QWidget):
             if not self.card.evidence_btn.isChecked():      # opened for the report's pictures only
                 self._put_away()
         self.store.save_last_folder("report", path)
-        self.result_msg.show_message(f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path)))
+        self.result_msg.show_message(
+            f"Report saved: {path}" + ("" if self._same_file(self.outcome) else ", without pictures. " + CHANGED_SINCE),
+            "info", action=("Show in Folder", lambda: reveal(path)))
         if interactive:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         return path
