@@ -29,6 +29,9 @@ ATTACKS = {
                      "22% crop, stretched back to full frame"),
     "trim_50s": (["r001"], None, ["-ss", "70", "-t", "50", "-crf", "26"], ["r001"], "a 50 s excerpt"),
     "trim_20s": (["r002"], None, ["-ss", "100", "-t", "20", "-crf", "26"], ["r002"], "a 20 s excerpt"),
+    "trim_10s": (["r001"], None, ["-ss", "100", "-t", "10", "-crf", "26"], ["r001"], "a 10 s excerpt"),
+    "trim_5s": (["r002"], None, ["-ss", "100", "-t", "5", "-crf", "26"], ["r002"], "a 5 s excerpt"),
+    "trim_2s": (["r003"], None, ["-ss", "100", "-t", "2", "-crf", "26"], ["r003"], "a 2 s excerpt"),
     "fps30": (["r003"], "fps=30", ["-crf", "26"], ["r003"], "converted to 30 fps"),
     "mirror_rotate": (["r004"], "hflip,rotate=2*PI/180:fillcolor=black,scale=720:-2", ["-crf", "26"], ["r004"],
                       "mirrored, rotated 2 degrees, rescaled"),
@@ -38,6 +41,8 @@ ATTACKS = {
                     "gblur=sigma=1.4,eq=gamma=1.25:contrast=0.85:brightness=0.04:saturation=0.8,"
                     "vignette=PI/4,noise=alls=7:allf=t,fps=30,scale=1280:720",
                     ["-b:v", "900k"], ["r001"], "simulated phone recording: keystone, blur, gamma, vignette, grain, 30 fps"),
+    "camcord_20s": (["r004"], None, ["-ss", "100", "-t", "20", "-b:v", "900k"], ["r004"],
+                    "20 s of the simulated phone recording"),
     "speed_1.1x": (["r002"], "setpts=PTS/1.1,fps=24", ["-crf", "26"], ["r002"], "played 10% faster"),
     "crop_fps": (["r003"], "crop=iw*0.85:ih*0.85:iw*0.05:ih*0.1,scale=640:-2,fps=25", ["-b:v", "500k"],
                  ["r003"], "15% crop, 640 px, 25 fps, 500 kbps together"),
@@ -75,6 +80,8 @@ def _overlay_png(kind: str, w: int, h: int, out: Path) -> None:
 
 def make_attack(name: str, m: Manifest, copies: Path, out: Path) -> None:
     ids, vf, extra, *_ = ATTACKS[name]
+    if name == "camcord_20s":
+        vf = ATTACKS["camcord_sim"][1]
     files = [str(copies / next(r.file for r in m.recipients if r.id == i)) for i in ids]
     cmd = ["ffmpeg", "-v", "error", "-y"]
     pre = [a for a in extra if a in ("-ss", "-t")]

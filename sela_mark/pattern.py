@@ -76,12 +76,14 @@ def tile_windows(gw: int, gh: int, tx: int, ty: int) -> np.ndarray:
     """Smooth partition of unity over a tx x ty layout: (tx*ty, gh, gw), summing to 1 everywhere.
 
     Each tile carries its own bit; the soft edges keep a sign change between tiles invisible.
+    An edge is as wide as it is between two tiles of a 2 x 2 layout, in proportion to the tile:
+    with more tiles a fixed width would be wider than the tile itself.
     """
     def axis(n: int, k: int) -> np.ndarray:
         u = (np.arange(n) + 0.5) / n
         edges = [np.ones(n)]
         for i in range(1, k):
-            edges.append(0.5 * (1 + np.tanh((u - i / k) / 0.06)))
+            edges.append(0.5 * (1 + np.tanh((u - i / k) / (0.12 / k))))
         edges.append(np.zeros(n))
         return np.stack([edges[i] - edges[i + 1] for i in range(k)])  # (k, n)
 

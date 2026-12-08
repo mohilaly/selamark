@@ -45,7 +45,12 @@ TRACK = (64, 36)
 SPEEDS = (1.0, 1.04, 1 / 1.04, 1.1, 1 / 1.1)
 MIN_INLIERS = 15
 N_DECOYS = 8
+PLACE_PEAKS = 6                     # moments a clip's motion fits alike that are looked at as pictures
+PLACE_CLEAR = 0.7                   # the picture settles a place only if no other fits this share as well
+PLACE_TRIES = 48                    # pictures compared at most, to place one suspect
+READ_AT_LEAST = 480                 # frames a trace reads, when the suspect has them: all of a short clip
 PRESENT = 5.0                       # presence t above which the mark counts as found
+FOUND_LOG10 = -3.0                  # ... or one recipient's score this unlikely by chance, over all recipients
 STILL_MARGIN = 2.0                  # a still excerpt is moved only if the real patterns beat every decoy set by this
 STAGES = {"hash": 4, "align": 30, "read": 64, "score": 2}   # rough share of the time each takes
 READ_COST = 30                      # a frame read for the mark costs about this many frames merely decoded
@@ -137,9 +142,23 @@ def _ncc(signal: np.ndarray, window: np.ndarray) -> np.ndarray:
     return out / len(signal)
 
 
+def _peaks(r: np.ndarray, guard: int, floor: float, limit: int) -> list[int]:
+    """The best offsets of one window, each at least `guard` from the others and no worse than
+    `floor`, best first, `limit` at most."""
+    r, out = r.copy(), []
+    while len(out) < limit:
+        j = int(np.argmax(r))
+        if r[j] < floor:
+            break
+        out.append(j)
+        r[max(0, j - guard):j + guard + 1] = -np.inf
+    return out
+
+
 def time_map(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
              tick: Callable[[float], None], strict: bool = False,
-             ambiguous: list | None = None) -> tuple[np.ndarray, float]:
+             ambiguous: list | None = None,
+             confirm: Callable[[int, int], float] | None = None) -> tuple[np.ndarray, float]:
     """Original frame index for every suspect frame (-1 where unknown), and a match quality.
 
     Long windows (20 s) find the offset reliably; short ones (6 s) follow cuts in a re-edit.
@@ -147,7 +166,10 @@ def time_map(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
     that leaves no other offset to beat (as wide as the original, give or take 2 s) does not count
     either. `tick` hears the share of the windows done. `ambiguous`, if given, hears (start, end)
     of each window that fits well enough but at more than one moment (an original that repeats);
-    the mapping is the same either way.
+    the mapping is the same either way. `confirm`, if given, settles such a window by its picture:
+    asked (suspect frame, original frame) for the window's middle at each moment it fits, it says
+    how well the two pictures fit (0: not at all). The window counts where the picture fits, if
+    it fits one moment clearly better than every other. Nothing here looks at a codeword.
     """
     n_s, n_o = susp_track.shape[1], orig_track.shape[1]
     votes: list[tuple[int, int, int, float]] = []    # (start, end, offset, ncc)
@@ -172,8 +194,15 @@ def time_map(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
             second = float(rest.max()) if rest.size else -1.0
             if r[j] >= min_ncc and r[j] - second >= 0.08:
                 votes.append((k, k + win, j - k, float(r[j])))
-            elif r[j] >= min_ncc and ambiguous is not None:
-                ambiguous.append((k, k + win))
+            elif r[j] >= min_ncc:
+                if ambiguous is not None:
+                    ambiguous.append((k, k + win))
+                if confirm is not None:
+                    mid = k + win // 2
+                    fits = sorted(((confirm(mid, c + win // 2), c) for c in
+                                   _peaks(r, guard, r[j] - 0.08, PLACE_PEAKS)), reverse=True)
+                    if fits and fits[0][0] > 0 and all(f < PLACE_CLEAR * fits[0][0] for f, _ in fits[1:]):
+                        votes.append((k, k + win, fits[0][1] - k, float(r[fits[0][1]])))
     mapping = np.full(n_s, -1, dtype=np.int64)
     best = np.full(n_s, -np.inf)
     for a, b, off, q in votes:
@@ -188,11 +217,14 @@ def time_map(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
 
 def align(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
           tick: Callable[[float], None] = lambda f: None, strict: bool = False,
-          ambiguous: list | None = None) -> tuple[np.ndarray, float]:
+          ambiguous: list | None = None,
+          confirm: Callable[[int, int], float] | None = None) -> tuple[np.ndarray, float]:
     """Best mapping over a few playback speeds. Returns (orig index per suspect frame, speed).
     `tick` hears the share of the work done; `strict` and `ambiguous` (at any speed) as in time_map.
     The speeds are tried side by side (each is a time map of its own, on SciPy's FFT) and weighed
-    in their order, so the answer is the one trying them in turn gives."""
+    in their order, so the answer is the one trying them in turn gives. `confirm` as in time_map,
+    asked by the suspect's own frame number; with it the speeds are tried one after another, the
+    file's own speed first, so the pictures it may compare go to the likeliest speed."""
     o = _normalise(orig_track)
     lock = threading.Lock()
 
@@ -202,11 +234,16 @@ def align(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
 
     def one(sp: float):
         twice = [] if ambiguous is not None else None
-        mp_, q = time_map(o, _normalise(_resample(susp_track, sp)), fps, heard, strict, twice)
+        last = susp_track.shape[1] - 1
+        seen = None if confirm is None else (lambda i, oj: confirm(min(last, int(round(i / sp))), oj))
+        mp_, q = time_map(o, _normalise(_resample(susp_track, sp)), fps, heard, strict, twice, seen)
         return mp_, q / sp, twice          # quality per suspect frame, comparable across speeds
 
-    with ThreadPoolExecutor(len(SPEEDS), thread_name_prefix="selamark-align") as pool:
-        tried = list(pool.map(one, SPEEDS))
+    if confirm is not None:
+        tried = [one(sp) for sp in SPEEDS]
+    else:
+        with ThreadPoolExecutor(len(SPEEDS), thread_name_prefix="selamark-align") as pool:
+            tried = list(pool.map(one, SPEEDS))
     best = (None, 0.0, 1.0)
     for sp, (mp_, q, twice) in zip(SPEEDS, tried):
         if ambiguous is not None:
@@ -217,6 +254,38 @@ def align(orig_track: np.ndarray, susp_track: np.ndarray, fps: float,
     n = susp_track.shape[1]
     i = np.minimum(np.rint(np.arange(n) * sp).astype(np.int64), len(mp) - 1)
     return mp[i], sp
+
+
+def picture_fit(suspect: Path, s_chain: str, ssize: tuple[int, int], original: Path, chain: str,
+                osize: tuple[int, int], fps: float, tries: int = PLACE_TRIES) -> Callable[[int, int], float]:
+    """`confirm` for `align`: how well suspect frame j fits original frame k as a picture (the
+    inliers of `register`, 0 when it does not register), for `tries` pairs at most. It reads two
+    frames and no key, so asking it cannot bias a verdict."""
+    frames: dict[int, np.ndarray | None] = {}
+    feats: dict[int, tuple | None] = {}
+    seen: dict[tuple[int, int], float] = {}
+
+    def one(path: Path, ch: str, size: tuple[int, int], n: int) -> np.ndarray | None:
+        reader = read_luma(path, ch, size, start=n / fps if n else None)
+        try:
+            return next(reader, None)
+        finally:
+            reader.close()
+
+    def confirm(j: int, k: int) -> float:
+        if (j, k) not in seen:
+            if len(seen) >= tries:
+                return 0.0
+            if j not in frames:
+                frames[j] = one(suspect, s_chain, ssize, j)
+            if k not in feats:
+                o = one(original, chain, osize, k)
+                feats[k] = None if o is None else _features(o)
+            H, n_in = (None, 0) if frames[j] is None or feats[k] is None else register(frames[j], feats[k])
+            seen[(j, k)] = float(n_in) if H is not None else 0.0
+        return seen[(j, k)]
+
+    return confirm
 
 
 # ---------- 2. space ----------
@@ -646,6 +715,36 @@ def still_offset(suspect: Path, s_chain: str, ssize, n_s: int, original: Path, c
     return int(arg[0])
 
 
+def frames_to_read(by_seg: dict[int, list[int]], mapping, frames_per_segment: int) -> dict[int, int]:
+    """Suspect frame -> original frame, for the frames the mark is read from: `frames_per_segment`
+    spread over each segment's lined-up frames, and more where that would leave fewer than
+    READ_AT_LEAST in all (a clip of a few seconds has every frame read)."""
+    if not by_seg:
+        return {}
+    per = max(frames_per_segment, math.ceil(READ_AT_LEAST / len(by_seg)))
+    want: dict[int, int] = {}
+    for js in by_seg.values():
+        pick = np.linspace(0, len(js) - 1, min(per, len(js))).round().astype(int)
+        for i in np.unique(pick):
+            want[js[i]] = int(mapping[js[i]])
+    return want
+
+
+def unnamed_verdict(could_name: bool, presence: float, best_log10: float, n_rec: int) -> str:
+    """What a trace that names nobody says. `could_name`: enough was read that a perfect fit
+    would have named someone. `presence`: the test that looks at no codeword. `best_log10`: the
+    bound of the recipient who fits best. A score a thousand times past chance (over all the
+    recipients) shows the job's mark as surely as the presence test does: such a file is too
+    damaged to name anyone, not unmarked. Either way nobody is named and nobody is cleared."""
+    if not could_name:
+        return "not enough evidence"
+    if presence >= PRESENT:
+        return "no match"
+    if best_log10 <= FOUND_LOG10 - math.log10(max(1, n_rec)):
+        return "not enough evidence"
+    return "mark not found"
+
+
 # ---------- 4. identity ----------
 
 @dataclass
@@ -755,7 +854,19 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     if maps is not None and film_key in maps:
         mapping, speed = maps[film_key]
     else:
-        mapping, speed = align(otrack, strack, float(fps), meter.counter("align", 1.0, 0.7, 1.0))
+        twice: list = []
+        mapping, speed = align(otrack, strack, float(fps), meter.counter("align", 1.0, 0.7, 1.0), ambiguous=twice)
+        if twice and (speed != 1.0 or (mapping >= 0).sum() < 0.5 * len(mapping)):
+            # The motion fits the film at more than one moment (a short clip with a cut or two in
+            # it, a film that repeats), and what it settled alone is little or at another speed:
+            # ask the pictures. Chosen without looking at any codeword.
+            fit = picture_fit(suspect, s_chain, ssize, original, chain, working_size(probe(original), WORK_W),
+                              float(fps))
+            by_picture, sp = align(otrack, strack, float(fps), confirm=fit)
+            if (by_picture >= 0).sum() > (mapping >= 0).sum() or (sp == 1.0 != speed and (by_picture >= 0).any()):
+                mapping, speed = by_picture, sp
+                log(f"  The motion fits the film at more than one moment; placed by its picture "
+                    f"({int((mapping >= 0).sum())} frames).")
         if maps is not None:
             maps[film_key] = (mapping, speed)
     if (mapping >= 0).sum() == 0 and strack.shape[1] <= otrack.shape[1] + float(fps):
@@ -782,7 +893,6 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     tiles = pt.tile_windows(gw, gh, int(m.settings.get("tiles_x", 1)), int(m.settings.get("tiles_y", 1)))
     n_tiles = len(tiles)
     n_segs = m.n_bits // n_tiles
-    want: dict[int, int] = {}
     by_seg: dict[int, list[int]] = {}
     for j, mo in enumerate(mapping):
         if mo < 0:
@@ -790,10 +900,7 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
         seg, pos = divmod(int(mo), sf)
         if rf <= pos < sf - rf and seg < n_segs:
             by_seg.setdefault(seg, []).append(j)
-    for seg, js in by_seg.items():
-        pick = np.linspace(0, len(js) - 1, min(frames_per_segment, len(js))).round().astype(int)
-        for i in np.unique(pick):
-            want[js[i]] = int(mapping[js[i]])
+    want = frames_to_read(by_seg, mapping, frames_per_segment)
 
     osize = working_size(probe(original), WORK_W)
     stats: dict[int, SegStats] = {}
@@ -953,9 +1060,8 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     best = y > 0                    # the codeword that would fit this evidence perfectly
     if res.accused:
         res.verdict = "match"
-    elif log10_false_alarm_bound(score(y, best, p), y, p) > bar:
-        res.verdict = "not enough evidence"
-    elif presence < PRESENT:
-        res.verdict = "mark not found"
+    else:
+        res.verdict = unnamed_verdict(log10_false_alarm_bound(score(y, best, p), y, p) <= bar, presence,
+                                      min((r["log10_false_alarm_bound"] for r in res.rows), default=0.0), n_rec)
     meter.finish()
     return res
