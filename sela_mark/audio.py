@@ -159,7 +159,12 @@ def _box(a: np.ndarray, size: int, axis: int) -> np.ndarray:
     pad[axis] = (h, h)
     p = np.pad(a, pad)
     n = a.shape[axis]
-    return sum(np.take(p, range(i, i + n), axis=axis) for i in range(size)) / size
+    cut = [slice(None)] * a.ndim
+    out = np.zeros(a.shape)
+    for i in range(size):
+        cut[axis] = slice(i, i + n)
+        out += p[tuple(cut)]
+    return out / size
 
 
 def _shape(X: np.ndarray) -> np.ndarray:
@@ -167,6 +172,13 @@ def _shape(X: np.ndarray) -> np.ndarray:
     3 frames only where that is smaller (no mark before an onset, none in silence)."""
     bands = _box(np.abs(X), 5, 0)
     return np.minimum(_box(bands, 3, 1), bands)
+
+
+def _band_shape(X: np.ndarray, band: slice) -> np.ndarray:
+    """`_shape(X)[band]`, worked out on the band and its two neighbours either side only (the
+    smoothing reaches no further), with frames 0 and -1 of X used only as neighbours."""
+    lo, hi = band.start - 2, band.stop + 2
+    return _shape(X[lo:hi])[2:-2, 1:-1]
 
 
 def _marked_channels(n_channels: int) -> list[int]:
@@ -264,7 +276,7 @@ class Marker:
 
     def push(self, x: np.ndarray) -> list[Stretch]:
         x = np.asarray(x, np.float64).reshape(-1, self.channels)
-        self.buf = np.concatenate([self.buf, x])
+        self.buf = np.concatenate([self.buf, x]) if len(self.buf) else x
         out = []
         while self.buf0 + len(self.buf) >= self.done + self.chunk + self.reach:
             out.append(self._stretch(self.done, self.done + self.chunk, None))
@@ -290,7 +302,7 @@ class Marker:
             X = _frames_at(self.buf[:, ch], self.buf0, rate, ka - 1, kb + 1)
             f = np.fft.rfftfreq(_frame(rate)[0], 1 / rate)
             band = _band(f)
-            P = 10 ** (LEVEL_DB / 20) * _shape(X)[band, 1:-1] * carrier_chips(
+            P = 10 ** (LEVEL_DB / 20) * _band_shape(X, band) * carrier_chips(
                 self.key, "mark", band.stop - band.start, kb - ka, ka)
             for parity, out in ((0, A), (1, B)):
                 full = np.zeros((X.shape[0], kb - ka), np.complex128)
@@ -627,7 +639,7 @@ def _carrier_signals(original: np.ndarray, rate: int, key: bytes, start: int = 0
     band = _band(np.fft.rfftfreq(_frame(rate)[0], 1 / rate))
     for ch in _marked_channels(two.shape[1]):
         X = _frames_at(two[:, ch], start, rate, ka - 1, kb + 1)
-        S = 10 ** (LEVEL_DB / 20) * _shape(X)[band, 1:-1]
+        S = 10 ** (LEVEL_DB / 20) * _band_shape(X, band)
         for i, w in enumerate(whichs):
             full = np.zeros((X.shape[0], kb - ka), np.complex128)
             full[band] = S * carrier_chips(key, w, band.stop - band.start, kb - ka, ka)

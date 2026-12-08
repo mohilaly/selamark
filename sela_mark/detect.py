@@ -34,12 +34,13 @@ from typing import Callable, Protocol
 import cv2
 import numpy as np
 
+from . import audio
 from . import pattern as pt
-from .embed import Manifest, Recipient, sha256
+from .embed import SOUND_VERSION, Manifest, Recipient, sha256
 from .errors import OriginalDiffers, TooShort
 from .keys import biases, codeword, log10_false_alarm_bound, score, score_parts
 from .progress import CancelToken, Meter, Reporter
-from .video import check_filters, probe, read_luma, source_chain, working_size
+from .video import SOUND_RATE, check_filters, probe, probe_sound, read_luma, read_sound, source_chain, working_size
 
 WORK_W = 640
 TRACK = (64, 36)
@@ -57,6 +58,12 @@ STAGES = {"hash": 4, "align": 30, "read": 64, "score": 2}   # rough share of the
 READ_COST = 30                      # a frame read for the mark costs about this many frames merely decoded
 TRACKS = 8                          # recipients, strongest first, whose agreement per second is kept
 SAMPLES = 6                         # frames kept as examples of the mark, one per sixth of the suspect
+SOUND_PIECE_S = 30.0                # the suspect's sound is read this much at a time
+SOUND_MARGIN_S = 3.0                # with the original's sound this much either side of where the picture puts it
+SOUND_MIN_S = 3.0                   # a stretch of the suspect shorter than this is not read for its sound
+SOUND_MAX_S = 600.0                 # at most this much of the suspect's sound is read, spread over it
+SOUND_PRESENT = 3.0                 # the sound's bits are scored only if its presence test (no codeword) passes this
+SOUND_SHARE = 0.2                   # of the read stage, the share the sound takes when it is read
 
 
 # ---------- 1. time ----------
@@ -853,6 +860,13 @@ class Result:
     rows: list[dict] = field(default_factory=list)
     accused: list[str] = field(default_factory=list)
     evidence: Evidence | None = None
+    # The sound, when the job marked it: "" it did not; else "used" (its bits are in the score),
+    # "not found" (read, but its mark is not clearly there: nothing added), "no sound" (the file
+    # has none), "not placed" (the picture placed no stretch long enough to read its sound).
+    sound: str = ""
+    sound_bits: int = 0             # bits read from the sound and scored (0 unless "used")
+    sound_bits_total: int = 0       # bits the sound holds over the stretches read
+    sound_presence: float = 0.0     # how clearly the job's sound mark is there (t, about 0 if not)
 
 
 def exact_evidence(m: Manifest) -> Evidence:
@@ -872,6 +886,91 @@ def exact_result(m: Manifest, r: Recipient, epsilon: float = 1e-6, tests: int = 
                  evidence=exact_evidence(m))
     res.rows.append(dict(id=r.id, name=r.name, exact=True))
     return res
+
+
+def sound_stretches(mapping: np.ndarray, speed: float, fps: float, piece_s: float = SOUND_PIECE_S,
+                    min_s: float = SOUND_MIN_S, max_s: float = SOUND_MAX_S) -> list[tuple[int, int, int]]:
+    """The stretches of the suspect whose sound is read: (first suspect frame, frame past the
+    last, the original frame at the first). Each is one unbroken run of the time map (no cut in
+    it), at most `piece_s` long and at least `min_s`; at most `max_s` in all, spread evenly over
+    the suspect. Chosen from the time map alone: no codeword."""
+    runs, j, n = [], 0, len(mapping)
+    while j < n:
+        if mapping[j] < 0:
+            j += 1
+            continue
+        j0, mo0 = j, int(mapping[j])
+        while j < n and mapping[j] >= 0 and abs(mapping[j] - (mo0 + (j - j0) * speed)) <= 2:
+            j += 1
+        runs.append((j0, j, mo0))
+    step, least = max(1, round(piece_s * fps)), round(min_s * fps)
+    pieces = []
+    for j0, j1, mo0 in runs:
+        for a in range(j0, j1, step):
+            b = min(j1, a + step)
+            if b - a >= least:
+                pieces.append((a, b, int(round(mo0 + (a - j0) * speed))))
+    most = max(1, int(max_s // piece_s))
+    if len(pieces) > most:
+        pieces = [pieces[i] for i in np.unique(np.linspace(0, len(pieces) - 1, most).round().astype(int))]
+    return pieces
+
+
+def _sound_pieces(suspect: Path, original: Path, stretches, speed: float, fps: float):
+    """For `audio.read_pieces`: each stretch's sound, and the original's sound where the picture
+    puts it, SOUND_MARGIN_S either side; only those stretches are decoded."""
+    s_sound, o_sound = probe_sound(suspect), probe_sound(original)
+    s_delay, o_delay = probe(suspect).av_delay, probe(original).av_delay
+    rate, hop = SOUND_RATE, audio.hop(SOUND_RATE)
+    for j0, j1, mo0 in stretches:
+        a = round((s_delay + j0 / fps) * rate)
+        b = round((s_delay + j1 / fps) * rate)
+        if b - a < rate:
+            continue
+        sus = read_sound(suspect, s_sound, a, b - a)
+        at = (o_delay + mo0 / fps) * rate                 # the original's sample at the stretch's start
+        o0 = max(0, int((at - SOUND_MARGIN_S * rate) // hop * hop))
+        o1 = int(at + (b - a) * max(speed, 1.0) + SOUND_MARGIN_S * rate)
+        orig = read_sound(original, o_sound, o0, o1 - o0)
+        yield sus, orig, o0, (at - o0) / rate
+
+
+def read_sound_mark(m: Manifest, suspect: Path, original: Path, mapping: np.ndarray, speed: float, log,
+                    tick: Callable[[float], None]) -> tuple[str, audio.AudioReading | None, int]:
+    """Read the job's sound mark from the suspect where the picture placed it. Returns (what came
+    of it, as Result.sound; the reading or None; the bits the stretches read hold)."""
+    a = m.sound
+    if a["version"] != SOUND_VERSION or a["rate"] != SOUND_RATE or a["frame"] != audio.FRAME_48K \
+            or a["bits_per_second"] != audio.BITS_PER_SECOND:
+        log("  The job's sound was marked by another version of SELAMARK; its sound is not read.")
+        return "not found", None, 0
+    if probe_sound(suspect) is None:
+        log("  The file has no sound.")
+        return "no sound", None, 0
+    if probe_sound(original) is None:
+        log("  The original has no sound to read the copy's sound against.")
+        return "not found", None, 0
+    fps = float(Fraction(m.fps))
+    stretches = sound_stretches(mapping, speed, fps)
+    if not stretches:
+        log("  No stretch of the file is placed long enough to read its sound.")
+        return "not placed", None, 0
+    seconds = sum(j1 - j0 for j0, j1, _ in stretches) / fps
+    log(f"Reading the sound from {len(stretches)} stretches ({seconds:.0f} s)...")
+    r = audio.read_pieces(_sound_pieces(suspect, original, stretches, speed, fps), SOUND_RATE, m.key, a["bits"],
+                          tick=lambda: tick(1))
+    covered = int(r.info.get("covered", 0))
+    if r.presence < SOUND_PRESENT:
+        log(f"  The sound's mark is not clearly there (presence t {r.presence:.1f}): nothing added.")
+        return "not found", r, covered
+    log(f"  {int(r.used.sum())} of the sound's {covered} bits read (presence t {r.presence:.1f}).")
+    return "used", r, covered
+
+
+def all_bits(key: bytes, rid: str, p: np.ndarray, p_sound: np.ndarray | None) -> np.ndarray:
+    """A recipient's codeword over the positions scored: the picture's, then the sound's."""
+    x = codeword(key, rid, p)
+    return x if p_sound is None else np.concatenate([x, audio.codeword(key, rid, p_sound)])
 
 
 def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
@@ -997,7 +1096,8 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     last = None                     # (H, suspect frame, original frame) of the last registration
     done = 0
     samples: dict[int, tuple[float, int, int]] = {}     # sixth of the suspect -> (strength, frame, original frame)
-    tick = meter.counter("read", len(mapping) + READ_COST * len(want))
+    reads_sound = m.sound is not None
+    tick = meter.counter("read", len(mapping) + READ_COST * len(want), 0, 1 - SOUND_SHARE if reads_sound else 1)
     # A frame's registration depends on the two pictures only: another job of the same film, read in
     # the same search, takes it from here instead of registering again.
     known = getattr(memo, "registrations", None)
@@ -1083,6 +1183,13 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
         if orig_iter is not None:
             orig_iter.close()
 
+    sound, sound_reading, sound_total = "", None, 0
+    if reads_sound:
+        stretches = len(sound_stretches(mapping, speed, float(fps)))
+        sound, sound_reading, sound_total = read_sound_mark(
+            m, suspect, original, mapping, speed, log,
+            meter.counter("read", max(1, stretches), 1 - SOUND_SHARE, 1))
+
     meter.at("score")
     zall = np.zeros((1 + N_DECOYS, m.n_bits), np.float64)
     for seg, st in stats.items():
@@ -1102,19 +1209,36 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
     y = np.tanh(z / kappa)          # fixed before any codeword is looked at
 
     p = biases(key, m.n_bits, m.settings.get("tardos_cutoff", 0.05))
+    # The sound's bits are further positions of the same code, with their own keyed biases and
+    # codewords and their own soft-bit scale, fixed (like the picture's) before any codeword is
+    # looked at; they are added only when the sound's presence test passed. So a non-holder's
+    # codeword is as independent of them as of the picture's, and the bound below still holds.
+    p_sound = y_sound = None
+    if sound == "used":
+        y_sound = audio.soft(sound_reading.z)
+        p_sound = audio.biases(key, len(y_sound))
+    y_all = y if y_sound is None else np.concatenate([y, y_sound])
+    p_all = p if p_sound is None else np.concatenate([p, p_sound])
     # Accuse when P(any innocent among n_rec, over all `tests`) <= epsilon, compared in log10.
     bar = math.log10(epsilon) - math.log10(n_rec) - math.log10(tests)
-    res = Result("no match", int(used.size), m.n_bits, mapped, speed, epsilon, tests, presence)
+    res = Result("no match", int(used.size), m.n_bits, mapped, speed, epsilon, tests, presence, sound=sound,
+                 sound_bits=int(np.sum(y_sound != 0)) if y_sound is not None else 0, sound_bits_total=sound_total,
+                 sound_presence=float(sound_reading.presence) if sound_reading is not None else 0.0)
     for r in m.recipients:
-        x = codeword(key, r.id, p)
-        sc = score(y, x, p)
-        lb = log10_false_alarm_bound(sc, y, p)
+        x = all_bits(key, r.id, p, p_sound)
+        sc = score(y_all, x, p_all)
+        lb = log10_false_alarm_bound(sc, y_all, p_all)
         agree = float(np.mean((y[used] > 0) == x[used])) if used.size else 0.0
-        zsc = sc / (np.sqrt(np.sum(y * y)) + 1e-12)
+        zsc = sc / (np.sqrt(np.sum(y_all * y_all)) + 1e-12)
         lb, zsc = float(lb), float(zsc)
         guilty = bool(lb <= bar)
-        res.rows.append(dict(id=r.id, name=r.name, score=sc, z=zsc, bit_agreement=agree,
-                             log10_false_alarm_bound=lb, accused=guilty))
+        row = dict(id=r.id, name=r.name, score=sc, z=zsc, bit_agreement=agree,
+                   log10_false_alarm_bound=lb, accused=guilty)
+        if y_sound is not None:
+            xs, read = x[len(y):], y_sound != 0
+            row["sound_score"] = score(y_sound, xs, p_sound)
+            row["sound_agreement"] = float(np.mean((y_sound[read] > 0) == xs[read])) if read.any() else 0.0
+        res.rows.append(row)
         if guilty:
             res.accused.append(r.name)
     res.rows.sort(key=lambda d: -d["score"])
@@ -1128,11 +1252,12 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
          for r in res.rows[:TRACKS]},
         [[j, mo] for _, j, mo in sorted(samples.values(), key=lambda t: t[1])],
         soft=_soft_bits(y).reshape(n_segs, n_tiles).tolist())
-    best = y > 0                    # the codeword that would fit this evidence perfectly
+    best = y_all > 0                # the codeword that would fit this evidence perfectly
     if res.accused:
         res.verdict = "match"
     else:
-        res.verdict = unnamed_verdict(log10_false_alarm_bound(score(y, best, p), y, p) <= bar, presence,
+        res.verdict = unnamed_verdict(log10_false_alarm_bound(score(y_all, best, p_all), y_all, p_all) <= bar,
+                                      max(presence, res.sound_presence if sound == "used" else 0.0),
                                       min((r["log10_false_alarm_bound"] for r in res.rows), default=0.0), n_rec)
     meter.finish()
     return res

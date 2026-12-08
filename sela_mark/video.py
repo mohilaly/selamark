@@ -352,9 +352,12 @@ def grab_frame(path: str | Path, t_seconds: float, size: tuple[int, int],
 
 
 def open_encoder(out: Path, size: tuple[int, int], info: Info, audio_from: Path | None,
-                 overlay_png: Path | None, encoder: str = "x264", crf: int = 17) -> subprocess.Popen:
+                 overlay_png: Path | None, encoder: str = "x264", crf: int = 17,
+                 sound: Path | None = None) -> subprocess.Popen:
     """Start an ffmpeg encoder that takes raw yuv420p frames on stdin. Its stderr is a pipe the
-    caller must drain while it writes (`StderrTail`)."""
+    caller must drain while it writes (`StderrTail`). `sound`, if given, is this copy's own sound
+    track, already encoded (a marked sound): it takes the place of `audio_from`'s first track, as it
+    is, starting where that track starts."""
     w, h = size
     fps = info.fps
     cmd = [ffmpeg_paths()[0], "-v", "error", "-y"]
@@ -369,14 +372,21 @@ def open_encoder(out: Path, size: tuple[int, int], info: Info, audio_from: Path 
         cmd += ["-i", str(overlay_png)]
         vmap, fc = "[v]", "[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]"
         n += 1
-    if audio_from:
+    if sound:
+        # Its first sample is the source track's first sample: placed as that one is (below).
+        if info.av_delay < 0:
+            cmd += ["-itsoffset", f"{-info.av_delay:.6f}"]
+        cmd += ["-i", str(sound)]
+    elif audio_from:
         # The audio keeps the source's own timestamps (ffmpeg shifts each input so it starts
         # at its earliest stream), so sound that starts after the picture is already late.
         cmd += ["-i", str(audio_from)]
     if fc:
         cmd += ["-filter_complex", fc]
     cmd += ["-map", vmap]
-    if audio_from:
+    if sound:
+        cmd += ["-map", f"{n}:a:0", "-c:a", "copy"]
+    elif audio_from:
         cmd += ["-map", f"{n}:a:0?"]
         cmd += ["-c:a", "copy"] if info.audio_codec in MP4_AUDIO else ["-c:a", "aac", "-b:a", "256k"]
         # No -shortest: it would drop the last video frames whenever the audio ends first.
@@ -390,3 +400,115 @@ def open_encoder(out: Path, size: tuple[int, int], info: Info, audio_from: Path 
         cmd += ["-aspect", f"{dar.numerator}:{dar.denominator}"]
     cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", str(out)]
     return _popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1 << 22)
+
+
+# ---------- sound ----------
+
+SOUND_RATE = 48000                  # a marked sound is worked on and encoded at this rate
+LAYOUTS = {1: "mono", 2: "stereo", 3: "3.0", 4: "4.0", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
+
+
+@dataclass
+class Sound:
+    """A file's first sound track."""
+    channels: int
+    layout: str          # ffmpeg's name for its channel layout ("stereo", "5.1(side)"), or ""
+    rate: int
+    codec: str
+    start: float         # where its first sample is, in seconds from the file's start
+    duration: float
+    tracks: int          # how many sound tracks the file has
+
+
+def probe_sound(path: str | Path) -> Sound | None:
+    """The first sound track of a file, or None when it has none."""
+    run = _run([ffmpeg_paths()[1], "-v", "error", "-show_streams", "-show_format", "-select_streams", "a",
+                "-of", "json", str(path)], capture_output=True, text=True)
+    if run.returncode:
+        raise NotAVideo(Path(path), f"ffprobe cannot read it: {run.stderr.strip()[-300:]}")
+    d = json.loads(run.stdout)
+    streams = [s for s in d.get("streams", []) if s.get("codec_type") == "audio"]
+    if not streams:
+        return None
+    a = streams[0]
+    try:
+        channels = int(a.get("channels") or 0)
+        rate = int(a.get("sample_rate") or 0)
+    except ValueError:
+        channels = rate = 0
+    if channels <= 0 or rate <= 0:
+        return None
+    file_start = _seconds(d.get("format", {}).get("start_time"))
+    start = float(a["start_time"]) - file_start if a.get("start_time") not in (None, "N/A") else 0.0
+    duration = _seconds(a.get("duration")) or _seconds(d.get("format", {}).get("duration"))
+    return Sound(channels, a.get("channel_layout") or "", rate, a.get("codec_name") or "", max(0.0, start),
+                 duration, len(streams))
+
+
+def sound_reader(path: str | Path, sound: Sound, rate: int = SOUND_RATE,
+                 block: int = SOUND_RATE) -> Iterator[np.ndarray]:
+    """The first sound track decoded from its first sample, at `rate`, its own channels kept:
+    (n, channels) float32 blocks of `block` samples (the last may be shorter). Raises if ffmpeg
+    fails, so a truncated decode never passes for a whole track."""
+    cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn",
+           "-f", "f32le", "-ar", str(rate), "-"]
+    proc = _popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1 << 20)
+    err = StderrTail(proc.stderr)
+    size = 4 * sound.channels
+    finished = False
+    try:
+        while True:
+            buf = proc.stdout.read(block * size)
+            if buf:
+                n = len(buf) // size
+                yield np.frombuffer(buf[:n * size], "<f4").reshape(n, sound.channels)
+            if len(buf) < block * size:
+                finished = True
+                break
+    finally:
+        rc = None
+        if finished:
+            try:
+                rc = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+        if rc is None:
+            proc.kill()
+            rc = proc.wait()
+        proc.stdout.close()
+    if finished and rc != 0:
+        raise UnreadableVideo(Path(path), err.text()[-400:])
+
+
+SEEK_LEAD = 0.25                    # s decoded and dropped before a sought stretch: the decoder settles
+
+
+def read_sound(path: str | Path, sound: Sound, first: int, count: int, rate: int = SOUND_RATE) -> np.ndarray:
+    """Samples `first` to `first + count - 1` of the first sound track at `rate` (counted from its
+    first sample, as `sound_reader` counts them), (n, channels) float32; fewer past its end. Only
+    that stretch is decoded: the file is sought to just before it."""
+    first, count = max(0, int(first)), max(0, int(count))
+    cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin"]
+    at = sound.start + first / rate
+    drop = first
+    if first / rate > 2 * SEEK_LEAD:
+        cmd += ["-ss", f"{at - SEEK_LEAD:.6f}"]
+        drop = round(SEEK_LEAD * rate)
+    cmd += ["-i", str(path), "-map", "0:a:0", "-vn", "-t", f"{(drop + count) / rate + 0.1:.6f}",
+            "-f", "f32le", "-ar", str(rate), "-"]
+    run = _run(cmd, capture_output=True)
+    if run.returncode:
+        raise UnreadableVideo(Path(path), run.stderr.decode(errors="replace").strip()[-400:])
+    n = len(run.stdout) // (4 * sound.channels)
+    x = np.frombuffer(run.stdout[:n * 4 * sound.channels], "<f4").reshape(n, sound.channels)
+    return x[drop:drop + count]
+
+
+def open_sound_encoder(out: Path, channels: int, layout: str, bitrate: str,
+                       rate: int = SOUND_RATE) -> subprocess.Popen:
+    """Start an ffmpeg AAC encoder that takes (n, channels) float32 samples at `rate` on stdin and
+    writes an MP4 sound track. Its stderr is a pipe the caller must drain (`StderrTail`)."""
+    cmd = [ffmpeg_paths()[0], "-v", "error", "-y", "-f", "f32le", "-ar", str(rate),
+           "-ch_layout", layout or LAYOUTS.get(channels, f"{channels}c"), "-i", "-",
+           "-c:a", "aac", "-b:a", bitrate, "-f", "mp4", str(out)]
+    return _popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=1 << 20)
