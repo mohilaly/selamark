@@ -1,8 +1,10 @@
 """The Trace page's watched folder: while the app is open, a video that lands in the folder is
 handed to the page once it has stopped growing (its size and modified time unchanged for a few
-seconds, and on Windows no other program holding it open). Each file is handed over once: what was
-handed over is kept in the app's data with its size and modified time, so a restart does not hand
-it over again, and a file changed since is new. What was in the folder when watching began is not
+seconds, and on Windows no other program holding it open). Each file is handed over once, and written
+down as dealt with only when the page says its trace has ended (`done`): what was dealt with is kept
+in the app's data with its size and modified time, so a restart does not hand it over again, and a
+file changed since is new. A file handed over but still waiting its turn when the app closes is not
+written down, and is handed over again at the next start. What was in the folder when watching began is not
 handed over unless asked (`there`). QFileSystemWatcher says when the folder changes; a timer looks
 as well, for what the watcher misses (network folders)."""
 from __future__ import annotations
@@ -72,6 +74,7 @@ class FolderWatch(QObject):
         self.folder: Path | None = None
         self.reachable = True
         self.known: dict[str, tuple[int, int, bool]] = {}
+        self.handed: dict[Path, Stat] = {}                    # handed over, its trace not ended yet
         self.pending: dict[Path, tuple[Stat, float]] = {}     # a new file: as last seen, and since when so
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _: self.scan())
@@ -101,6 +104,7 @@ class FolderWatch(QObject):
         if self.watcher.directories():
             self.watcher.removePaths(self.watcher.directories())
         self.pending.clear()
+        self.handed.clear()
 
     def _begin(self, folder: Path, before: bool) -> None:
         self.shutdown()
@@ -133,7 +137,7 @@ class FolderWatch(QObject):
         now = time.monotonic()
         ready = []
         for p, st in found.items():
-            if self._same(p, st):
+            if self._same(p, st) or self.handed.get(p) == st:
                 self.pending.pop(p, None)
                 continue
             seen = self.pending.get(p)
@@ -152,7 +156,8 @@ class FolderWatch(QObject):
         found = videos(self.folder) if self.folder is not None else None
         if not found:
             return 0, 0
-        new = [p for p, st in found.items() if not (self._same(p, st) and self.known[str(p)][2])]
+        new = [p for p, st in found.items() if not (self._same(p, st) and self.known[str(p)][2])
+               and self.handed.get(p) != st]
         arriving = [p for p in new if p in self.pending or in_use(p)]
         ready = [p for p in new if p not in arriving]
         if ready:
@@ -161,8 +166,16 @@ class FolderWatch(QObject):
 
     def _hand_over(self, paths: list[Path], found: dict[Path, Stat]) -> None:
         for p in paths:
-            self.known.pop(str(p), None)                # the newest last, as the store keeps the newest
-            self.known[str(p)] = (*found[p], True)
+            self.handed[p] = found[p]
             self.pending.pop(p, None)
-        self.store.save_watched(self.folder, self.known)
         self.ready.emit(paths)
+
+    def done(self, path: Path) -> None:
+        """The page has dealt with a file handed over: its trace ended (with an answer, a failure or
+        a Cancel), or it could not be opened at all. Only now is it written down as traced."""
+        st = self.handed.pop(Path(path), None)
+        if st is None or self.folder is None:
+            return
+        self.known.pop(str(path), None)                 # the newest last, as the store keeps the newest
+        self.known[str(path)] = (*st, True)
+        self.store.save_watched(self.folder, self.known)

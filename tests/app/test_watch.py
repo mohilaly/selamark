@@ -122,6 +122,52 @@ def test_a_restart_keeps_the_folder_and_does_not_trace_a_file_again(window, make
     assert asked == ["first.mp4", "second.mp4"], "nothing traced before is traced again; nothing there before"
 
 
+def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next_start(
+        window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    """A file was written down as traced the moment it was handed to the page. One waiting behind
+    another trace when the app closed was then skipped for good: at the next start, and by Trace
+    What Is There."""
+    answers, held, asked = searches
+    folder = inbox(tmp_path)
+    w = window(make_store())
+    w.show_page(1)
+    t = w.trace
+    monkeypatch.setattr(t, "jobs", lambda: ("a job",))
+    fast(t)
+    t.watch_folder(folder)
+    answers.update({"long.mp4": nothing(), "waiting.mp4": named("Name One"), "broken.mp4": nothing()})
+    held["long.mp4"] = threading.Event()
+    (folder / "long.mp4").write_bytes(b"a long film")
+    qtbot.waitUntil(lambda: asked == ["long.mp4"], timeout=5_000)
+    (folder / "waiting.mp4").write_bytes(b"a video")
+    qtbot.waitUntil(lambda: len(t.files) == 2, timeout=5_000)
+    assert said(t) == [("long.mp4", "Tracing…"), ("waiting.mp4", "Waiting")]
+    assert t.watch.there() == (0, 0), "what is waiting its turn is not handed over a second time"
+    t.watch.shutdown()                      # the app is closed with one traced half-way and one waiting
+    held["long.mp4"].set()
+    wait_idle(qtbot, t)
+
+    del asked[:]
+    w2 = window(make_store())
+    t2 = w2.trace
+    monkeypatch.setattr(t2, "jobs", lambda: ("a job",))
+    fast(t2)
+    qtbot.waitUntil(lambda: "waiting.mp4" in asked, timeout=5_000)
+    wait_idle(qtbot, t2)
+    assert ("waiting.mp4", "Match · Name One") in said(t2)
+    qtbot.wait(600)
+    assert asked.count("waiting.mp4") == 1
+    t2.watch.shutdown()
+
+    del asked[:]
+    w3 = window(make_store())               # once its trace has ended it is not traced again
+    t3 = w3.trace
+    monkeypatch.setattr(t3, "jobs", lambda: ("a job",))
+    fast(t3)
+    qtbot.wait(900)
+    assert "waiting.mp4" not in asked
+
+
 def test_trace_what_is_there_and_stop_watching(window, fake_source, searches, monkeypatch, qtbot, tmp_path):
     answers, held, asked = searches
     folder = inbox(tmp_path, "one.mp4", "two.mov")

@@ -410,7 +410,7 @@ def test_a_full_drive_while_saving_the_reference_keeps_the_job_and_says_why(tmp_
     import sela_mark.embed as em
     from sela_mark.errors import DiskFull
 
-    def full(source, chain, info, out, key, tick=None, cancel=None, run_id=None):
+    def full(source, chain, info, out, key, tick=None, cancel=None, run_id=None, before_naming=None):
         raise DiskFull(out.parent, 3_000_000)
     monkeypatch.setattr(ref, "write", full)
     path, heard = made_job(tmp_path, monkeypatch)
@@ -423,7 +423,7 @@ def test_a_full_drive_while_saving_the_reference_keeps_the_job_and_says_why(tmp_
 
 
 def test_a_reference_saved_with_the_job_is_named_in_its_key_file(tmp_path, monkeypatch):
-    def fake(source, chain, info, out, key, tick=None, cancel=None, run_id=None):
+    def fake(source, chain, info, out, key, tick=None, cancel=None, run_id=None, before_naming=None):
         out.write_bytes(b"sealed")
         return {**GOOD, "file": out.name}
     monkeypatch.setattr(ref, "write", fake)
@@ -440,3 +440,126 @@ def test_the_switch_off_makes_no_reference(tmp_path, monkeypatch):
     assert Manifest.load(path).reference is None
     assert "reference" not in {p.stage for p in heard}
     assert "reference" not in json.loads(path.read_text(encoding="utf-8")), "written as a job without one always was"
+
+
+# ---------- the reference is of the film that was checked, and one is made at a time ----------
+
+
+def old_job(tmp_path, film_bytes: bytes = b"the film the copies were made from"):
+    """A job made before the reference, its film at hand: (the film, its key file)."""
+    import hashlib
+    film = tmp_path / "film.mov"
+    film.write_bytes(film_bytes)
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    man = keys / "oldjob.manifest.json"
+    Manifest(**{**OLD_KEY_FILE, "source": str(film), "source_sha256": hashlib.sha256(film_bytes).hexdigest()}).save(man)
+    return film, man
+
+
+def encoder_that(monkeypatch, fake_encoder, does):
+    """The stand-in encoder, with `does()` run as each encode starts (while the film is being read)."""
+    from sela_mark import video
+    use, _ = fake_encoder
+    info = use(2)
+    started = video._popen
+
+    def popen(cmd, **kw):
+        does()
+        return started(cmd, **kw)
+    monkeypatch.setattr(video, "_popen", popen)
+    monkeypatch.setattr(video, "probe", lambda p: info)
+
+
+def test_make_names_the_reference_of_the_film_that_was_checked(tmp_path, monkeypatch, fake_encoder):
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    field = ref.make(man)
+    assert Manifest.load(man).reference == field and ref.status(man) is ref.Status.SAVED
+    assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
+
+
+def test_a_film_replaced_while_its_reference_is_made_is_not_saved_as_the_jobs(tmp_path, monkeypatch, fake_encoder):
+    """The film was checked by its SHA-256, then opened again to be encoded: a file put at its path
+    in between was sealed as this job's reference, and would later stand in for its original."""
+    from sela_mark.errors import ReferenceNotMade
+    film, man = old_job(tmp_path)
+    before = man.read_bytes()
+    encoder_that(monkeypatch, fake_encoder, lambda: film.write_bytes(b"another film, put there by an editor"))
+    with pytest.raises(ReferenceNotMade) as e:
+        ref.make(man)
+    assert "changed or replaced" in str(e.value)
+    assert man.read_bytes() == before and [q.name for q in man.parent.iterdir()] == ["oldjob.manifest.json"]
+
+
+def test_a_reference_made_again_keeps_the_one_it_had_when_the_film_changes(tmp_path, monkeypatch, fake_encoder):
+    from sela_mark.errors import ReferenceNotMade
+    film, man = old_job(tmp_path)
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    first = ref.make(man)
+    sealed = (man.parent / "oldjob.reference").read_bytes()
+    words = film.read_bytes()
+    encoder_that(monkeypatch, fake_encoder, lambda: film.write_bytes(words + b" and more"))
+    film.write_bytes(words)
+    with pytest.raises(ReferenceNotMade):
+        ref.make(man, force=True)
+    assert Manifest.load(man).reference == first and (man.parent / "oldjob.reference").read_bytes() == sealed
+
+
+def test_a_second_window_making_the_same_reference_is_refused_and_undoes_nothing(tmp_path, monkeypatch, fake_encoder):
+    """Two windows made one job's reference at once: the second put its file over the first one's,
+    saw the key file had changed, and deleted the file the key file now named."""
+    from sela_mark.errors import ReferenceNotMade
+    film, man = old_job(tmp_path)
+    refused = []
+
+    def second_window():
+        if not refused:
+            refused.append(None)
+            with pytest.raises(ReferenceNotMade) as e:
+                ref.make(man)
+            refused.append(str(e.value))
+    encoder_that(monkeypatch, fake_encoder, second_window)
+    field = ref.make(man)
+    assert len(refused) == 2 and "another SELAMARK window" in refused[1]
+    import hashlib
+    sealed = man.parent / "oldjob.reference"
+    assert Manifest.load(man).reference == field and hashlib.sha256(sealed.read_bytes()).hexdigest() == field["sha256"]
+    assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
+
+
+def test_a_lock_left_by_a_window_that_is_gone_is_taken_over(tmp_path, monkeypatch, fake_encoder):
+    import subprocess
+    import sys
+    film, man = old_job(tmp_path)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    lock = man.parent / "oldjob.reference.lock"
+    lock.write_text(str(gone.pid), encoding="ascii")
+    encoder_that(monkeypatch, fake_encoder, lambda: None)
+    ref.make(man)
+    assert ref.status(man) is ref.Status.SAVED and not lock.exists()
+
+
+def test_a_film_replaced_after_its_copies_were_made_gets_no_reference(tmp_path, monkeypatch, fake_encoder):
+    """embed checks the film before it publishes the copies, then reads the film's path again for the
+    reference. A file put there in between is another film: the job is made, with no reference."""
+    import sela_mark.embed as em
+    use, started = fake_encoder
+    use(2)
+
+    def made(source, out_dir, names, job, s, files, manifest_path, *rest):
+        Manifest(**{**OLD_KEY_FILE, "job": job}).save(manifest_path)
+        source.write_bytes(b"another film, put there once the copies were made")
+        return manifest_path
+    monkeypatch.setattr(em, "_embed_locked", made)
+    monkeypatch.setattr(em, "probe", lambda q: pytest.fail("the other film is not even opened"))
+    src = tmp_path / "film.mov"
+    src.write_bytes(b"stands in for a film")
+    heard = []
+    path = em.embed(src, tmp_path / "copies", ["Name One"], "job", em.Settings(), tmp_path / "keys", key=KEY,
+                    progress=heard.append)
+    said = [q.message for q in heard if q.stage == "reference" and q.message]
+    assert Manifest.load(path).reference is None and started == []
+    assert len(said) == 1 and said[0].startswith(em.REFERENCE_NOT_SAVED) and "changed or replaced" in said[0]
+    assert sorted(q.name for q in (tmp_path / "keys").iterdir()) == ["job.manifest.json"]

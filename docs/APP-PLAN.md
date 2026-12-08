@@ -110,7 +110,7 @@ Result.sound_presence: float               # how clearly the job's sound mark is
 
 Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.
 
-Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`, `ReferenceDamaged`, `ReferenceFailed`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
+Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`, `ReferenceDamaged`, `ReferenceFailed`, `ReferenceNotMade`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
 
 The import block above is every `sela_mark` name the app may use (the package's own `__version__` and `__file__` too). `tests/test_engine_api.py` reads it: an app module that imports or calls any other engine name, or a private one, fails the fast tests, and so does an error class missing from the list.
 

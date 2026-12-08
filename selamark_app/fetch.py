@@ -2,12 +2,18 @@
 
 Only http and https, with a generic User-Agent and nothing about the user or the job (no cookies,
 no login, no referrer). A page is refused before its body is read: any HTML, and the known video
-sites, whose terms forbid downloading. A redirect is followed, but never to this computer or the
-local network (`refuse_local`; a test serving from 127.0.0.1 turns it off), nor to a video site. A
+sites, whose terms forbid downloading. Nothing is fetched from this computer or the local network
+(`refuse_local`; a test serving from 127.0.0.1 turns it off): not the link itself, and not where a
+redirect leads. The rule is kept where the connection is made: a name is looked up once, every
+address it has must be out on the internet, and the connection goes to one of those addresses, so a
+name cannot answer one way when checked and another when used. For the same reason a fetch goes
+straight to the site, through no proxy. A redirect to a video site is refused too. A
 file larger than the cap (the free space less a margin, at most 20 GB) stops with a sentence, and
 a fetch that fails or is cancelled leaves no partial file."""
 from __future__ import annotations
 
+import functools
+import http.client
 import ipaddress
 import re
 import shutil
@@ -30,7 +36,7 @@ PAGE_HOSTS = ("youtube.com", "youtu.be", "facebook.com", "fb.watch", "instagram.
 PAGE_WORDS = ("This is a page, not a video file. SELAMARK does not download from video sites. Download the video "
               "yourself where the site allows it, then drop the file here.")
 LINK_WORDS = "Paste a direct link to a video file, starting with http:// or https://, with no name or password in it."
-LOCAL_WORDS = ("The link sent SELAMARK on to this computer or the local network, which it does not follow. Download "
+LOCAL_WORDS = ("The link leads to this computer or the local network, where SELAMARK fetches nothing from. Download "
                "the file yourself, then drop it here.")
 NO_FILE_WORDS = "This link does not give a video file. Paste a link that ends at the file itself."
 
@@ -73,18 +79,89 @@ def page_host(host: str | None) -> bool:
     return any(host == h or host.endswith("." + h) for h in PAGE_HOSTS)
 
 
+def _outside(address: str) -> bool:
+    """Whether an address is out on the internet: not this computer, not the local network."""
+    a = ipaddress.ip_address(address.split("%")[0])
+    return a.is_global and not a.is_multicast
+
+
 def address_ok(host: str) -> bool:
     """Whether every address the name has is out on the internet: not this computer, not the
     local network. A name that cannot be looked up is left to the request (which then fails)."""
     host = host.strip("[]")
     try:
-        found = {ipaddress.ip_address(host)}
+        found = {str(ipaddress.ip_address(host))}
     except ValueError:
         try:
-            found = {ipaddress.ip_address(a[4][0].split("%")[0]) for a in socket.getaddrinfo(host, None)}
+            found = {a[4][0] for a in socket.getaddrinfo(host, None)}
         except (OSError, UnicodeError, ValueError):
             return True
-    return all(a.is_global and not a.is_multicast for a in found)
+    return all(_outside(a) for a in found)
+
+
+def connect(host: str, port: int, timeout, refuse_local: bool) -> socket.socket:
+    """A connection to `host`, made to an address that was checked: the name is looked up once
+    here, and with `refuse_local` every address it has must be out on the internet (FetchError
+    otherwise), before any of them is connected to."""
+    try:
+        found = socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as e:
+        raise OSError(f"the name {host} could not be looked up") from e
+    if refuse_local and not all(_outside(a[4][0]) for a in found):
+        raise FetchError(LOCAL_WORDS)
+    last: OSError | None = None
+    for family, kind, proto, _, address in found:
+        s = socket.socket(family, kind, proto)
+        try:
+            if isinstance(timeout, (int, float)):
+                s.settimeout(timeout)
+            s.connect(address)
+            return s
+        except OSError as e:
+            s.close()
+            last = e
+    raise last or OSError(f"the name {host} has no address")
+
+
+class _Plain(http.client.HTTPConnection):
+    def __init__(self, host, *, refuse_local: bool, **kw):
+        super().__init__(host, **kw)
+        self.refuse_local = refuse_local
+
+    def connect(self) -> None:
+        self.sock = connect(self.host, self.port, self.timeout, self.refuse_local)
+
+
+class _Secure(http.client.HTTPSConnection):
+    def __init__(self, host, *, refuse_local: bool, tls: ssl.SSLContext, **kw):
+        super().__init__(host, context=tls, **kw)
+        self.refuse_local, self.tls = refuse_local, tls
+
+    def connect(self) -> None:
+        sock = connect(self.host, self.port, self.timeout, self.refuse_local)
+        try:
+            self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+        except BaseException:
+            sock.close()
+            raise
+
+
+class _Http(urllib.request.HTTPHandler):
+    def __init__(self, refuse_local: bool):
+        super().__init__()
+        self.refuse_local = refuse_local
+
+    def http_open(self, req):
+        return self.do_open(functools.partial(_Plain, refuse_local=self.refuse_local), req)
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def __init__(self, refuse_local: bool, tls: ssl.SSLContext):
+        super().__init__(context=tls)
+        self.refuse_local, self.tls = refuse_local, tls
+
+    def https_open(self, req):
+        return self.do_open(functools.partial(_Secure, refuse_local=self.refuse_local, tls=self.tls), req)
 
 
 def checked_link(url: str) -> urllib.parse.SplitResult:
@@ -155,7 +232,8 @@ def fetch(url: str, folder: Path, *, cancel: threading.Event | None = None,
     by_disk = False
     if cap is None:
         cap, by_disk = size_cap(folder)
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_tls()), _Redirects(refuse_local))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Http(refuse_local),
+                                         _Https(refuse_local, _tls()), _Redirects(refuse_local))
     request = urllib.request.Request(url.strip(), headers={"User-Agent": user_agent(), "Accept": "*/*"})
     part: Path | None = None
     try:

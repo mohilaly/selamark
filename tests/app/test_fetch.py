@@ -129,15 +129,80 @@ def test_a_redirect_to_a_video_site_or_a_file_that_is_html_is_refused(server, tm
     assert str(e.value) == fetch.PAGE_WORDS and not list(tmp_path.iterdir())
 
 
-def test_a_redirect_to_this_computer_is_refused(server, tmp_path):
-    """The rule itself, on: a link redirected to 127.0.0.1 (or the local network) is not followed."""
-    with pytest.raises(fetch.FetchError) as e:
-        fetch.fetch(f"{server.url}/go", tmp_path)
-    assert "this computer or the local network" in str(e.value)
-    assert [p for p, _ in server.seen] == ["/go"] and not list(tmp_path.iterdir())
+def test_a_link_to_this_computer_is_refused_before_anything_is_asked_of_it(server, tmp_path):
+    """The rule itself, on. It was kept for redirects only: a link straight to 127.0.0.1 (or a
+    machine on the local network) was fetched. Nothing is asked of such an address now."""
+    for link in (f"{server.url}/film.mp4", f"{server.url}/go", f"http://localhost:{server.server_port}/film.mp4"):
+        with pytest.raises(fetch.FetchError) as e:
+            fetch.fetch(link, tmp_path)
+        assert "this computer or the local network" in str(e.value), link
+    assert server.seen == [] and not list(tmp_path.iterdir())
     for host in ("127.0.0.1", "localhost", "10.1.2.3", "192.168.1.20", "169.254.1.1", "[::1]", "0.0.0.0"):
         assert not fetch.address_ok(host), host
     assert fetch.address_ok("8.8.8.8")
+
+
+def test_a_redirect_to_this_computer_is_refused():
+    import urllib.request
+    handler = fetch._Redirects(refuse_local=True)
+    req = urllib.request.Request("http://films.example/a.mp4")
+    for target in ("http://127.0.0.1:8000/x.mp4", "http://192.168.1.20/x.mp4", "http://[::1]/x.mp4"):
+        with pytest.raises(fetch.FetchError) as e:
+            handler.redirect_request(req, None, 302, "Found", {}, target)
+        assert "this computer or the local network" in str(e.value)
+
+
+def test_the_address_that_was_checked_is_the_address_connected_to(monkeypatch):
+    """A name looked up twice can answer differently each time (a public address for the check, a
+    local one for the connection). It is looked up once, where the connection is made: every
+    address it has must be outside, and the connection goes to one of those very addresses."""
+    import socket
+    asked, connected = [], []
+    answers = iter([[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))],
+                    [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 80))]])
+
+    def lookup(host, port, *a, **k):
+        asked.append(host)
+        return next(answers)
+
+    class Sock:
+        def __init__(self, *a):
+            pass
+
+        def settimeout(self, t):
+            pass
+
+        def connect(self, address):
+            connected.append(address)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(fetch.socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(fetch.socket, "socket", Sock)
+    fetch.connect("films.example", 80, 5.0, True)
+    assert asked == ["films.example"] and connected == [("93.184.216.34", 80)]
+    with pytest.raises(fetch.FetchError):          # the second answer is local: refused, nothing connected
+        fetch.connect("films.example", 80, 5.0, True)
+    assert connected == [("93.184.216.34", 80)]
+
+
+def test_a_name_with_one_local_address_among_others_is_refused(monkeypatch):
+    import socket
+    monkeypatch.setattr(fetch.socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))])
+    monkeypatch.setattr(fetch.socket, "socket", lambda *a: pytest.fail("nothing is connected"))
+    with pytest.raises(fetch.FetchError) as e:
+        fetch.connect("films.example", 443, 5.0, True)
+    assert str(e.value) == fetch.LOCAL_WORDS
+
+
+def test_a_fetch_goes_through_no_proxy(server, tmp_path, monkeypatch):
+    """A proxy would look the name up itself, out of sight of the rule above."""
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    path = fetch.fetch(f"{server.url}/film.mp4", tmp_path, refuse_local=False)
+    assert path.exists()
 
 
 def test_a_file_over_the_cap_stops_with_a_sentence(server, tmp_path):

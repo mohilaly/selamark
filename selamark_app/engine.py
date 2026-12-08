@@ -17,7 +17,7 @@ from sela_mark.detect import recipient_code as engine_recipient_code
 from sela_mark.embed import Manifest, Settings, output_names
 from sela_mark.errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, EngineError, FilterUnavailable, JobLocked,
                               KeysInsideCopies, NoFfmpeg, NotAVideo, OriginalDiffers, OtherScheme, ReferenceDamaged,
-                              ReferenceFailed, SourceChanged, TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable,
+                              ReferenceFailed, ReferenceNotMade, SourceChanged, TextDoesNotFit, TooShort, UnreadableVideo, Unmarkable,
                               WouldOverwrite, WrongDuration)
 from sela_mark.video import probe, source_chain
 
@@ -186,8 +186,11 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                            "damaged or cut short. Try another copy of the file.", detail, path)
         case ReferenceDamaged(why=why, path=path):
             return Problem(ProblemKind.INPUT, f"This job's saved reference can't be used: {why}. It was not read. Relink "
-                           "the original film to trace against this job, then use Make Reference on the Jobs page.",
+                           "the original film to trace against this job, then use Make Reference Again on the Jobs page.",
                            detail, path)
+        case ReferenceNotMade(why=why):
+            return Problem(ProblemKind.GENERAL, f"The reference was not made: {why}. The job's key and any reference "
+                           "it had are as they were.", detail)
         case ReferenceFailed(said=said):
             return Problem(ProblemKind.GENERAL, "The small reference of the film could not be made: ffmpeg stopped "
                            f"({said[:120]}).", detail)

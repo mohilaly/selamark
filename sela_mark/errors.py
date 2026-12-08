@@ -144,6 +144,16 @@ class ReferenceDamaged(EngineError, ValueError):
         super().__init__(f"the job's saved reference can't be used: {why}")
 
 
+class ReferenceNotMade(EngineError, RuntimeError):
+    """A job's reference was not made, and nothing of it was left: the film changed while it was
+    read (the reference would not be of the film the copies came from), or another window is making
+    this job's reference now. `why` says which, as the end of a sentence."""
+
+    def __init__(self, why: str):
+        self.why = why
+        super().__init__(f"the reference was not made: {why}")
+
+
 class ReferenceFailed(EngineError, RuntimeError):
     """ffmpeg could not make a job's saved reference; its own words say why."""
 

@@ -213,7 +213,8 @@ def encoder_args() -> list[str]:
 
 
 def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Callable[[float], None] | None = None,
-          cancel: CancelToken | None = None, run_id: str | None = None) -> dict:
+          cancel: CancelToken | None = None, run_id: str | None = None,
+          before_naming: Callable[[], None] | None = None) -> dict:
     """Make the encrypted reference of `source` at `out_path`; return the key file's field for it.
 
     `chain` is the job's own (the frames every copy was made from) and `info` the source's `probe`.
@@ -221,6 +222,8 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
     The file is written beside `out_path` under a temporary name (`<name>.<run_id>.tmp`, created only if no
     file has it, so what a killed run left is provably its own) and takes its name only when whole.
     `tick` hears the seconds of film done; `cancel` stops it (`Cancelled`), leaving nothing.
+    `before_naming` runs when the file is whole and before it takes its name: what it raises stops the
+    reference there, and a reference the job already had stays as it was.
     `DiskFull` when the drive fills, `ReferenceFailed` when ffmpeg cannot make it."""
     from .detect import WORK_W
     from .video import _popen, ffmpeg_paths, working_size
@@ -273,6 +276,8 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
             for block in iter(lambda: f.read(1 << 20), b""):
                 enc.update(block)
         size = tmp.stat().st_size
+        if before_naming is not None:
+            before_naming()
         os.replace(tmp, out_path)
         ok = True
     finally:
@@ -301,39 +306,84 @@ def _full(folder: Path) -> bool:
         return False
 
 
+FILM_CHANGED = "the film was changed or replaced while it was read"
+BUSY = "another SELAMARK window is making this job's reference now"
+
+
+@contextlib.contextmanager
+def making(manifest_path: Path) -> Iterator[None]:
+    """One reference of a job is made at a time on this computer. A second maker (another window)
+    is refused (`ReferenceNotMade`) before it writes anything: it would put its file over the
+    first one's, and whichever finished second would undo the other. The lock beside the key file
+    names its process; one left by a process that is gone is taken over."""
+    from .errors import ReferenceNotMade
+    lock = Path(manifest_path).parent / (file_name(manifest_path) + ".lock")
+    fd = None
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                said, age = lock.read_text(encoding="ascii").strip(), time.time() - lock.stat().st_mtime
+            except OSError:
+                continue                            # gone meanwhile: try again
+            # A lock just made may not hold its process yet: it is its maker's for a few seconds.
+            if (said.isdigit() and _alive(int(said))) or (not said.isdigit() and age < 10):
+                raise ReferenceNotMade(BUSY) from None
+            lock.unlink(missing_ok=True)
+    if fd is None:
+        raise ReferenceNotMade(BUSY)
+    try:
+        try:
+            os.write(fd, str(os.getpid()).encode("ascii"))
+        finally:
+            os.close(fd)
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def make(manifest_path: Path, original: Path | None = None, progress=None, cancel: CancelToken | None = None,
          force: bool = False) -> dict:
-    """Save a reference for a job made without one, from its original film (the file its copies were
-    made from: checked by its SHA-256 first, `OriginalDiffers` otherwise). The key file is updated
+    """Save a reference for a job, from its original film (the file its copies were made from:
+    checked by its SHA-256 first, `OriginalDiffers` otherwise). A job that has one gets a new one in
+    its place. The film must be the same file from the moment it is checked until the reference is
+    whole (`ReferenceNotMade` otherwise, and nothing is kept): a film replaced in between would be
+    saved as this job's. One reference of a job is made at a time (`making`). The key file is updated
     safely: a new file is written and put in its place in one step, never truncated or written over
     where it is; a key file that changed meanwhile is left as it is (`RuntimeError`). Returns the
     field. `progress` hears the stages "hash" and "reference"."""
     from .embed import Manifest, identity, sha256
-    from .errors import OriginalDiffers
+    from .errors import OriginalDiffers, ReferenceNotMade
     from .progress import Meter
     from .video import probe, source_chain
     manifest_path = Path(manifest_path)
-    m = Manifest.load(manifest_path)
-    before = identity(manifest_path)
-    original = Path(original or m.source)
-    meter = Meter({"hash": 15, "reference": 85}, progress, cancel)
-    meter.at("hash")
-    if sha256(original, meter.counter("hash", original.stat().st_size)) != m.source_sha256 and not force:
-        raise OriginalDiffers()
-    info = probe(original)
-    chain = m.chain or source_chain(info, m.settings.get("pre_filter"))
-    out = manifest_path.parent / file_name(manifest_path)
-    field = write(original, chain, info, out, m.key, meter.counter("reference", max(info.duration, 1e-3)), cancel)
-    try:
-        if identity(manifest_path) != before:
-            raise RuntimeError("the key file changed while its reference was made; nothing was changed")
+    with making(manifest_path):
+        m = Manifest.load(manifest_path)
+        before = identity(manifest_path)
+        original = Path(original or m.source)
+        meter = Meter({"hash": 15, "reference": 85}, progress, cancel)
+        meter.at("hash")
+        film = identity(original)
+        if sha256(original, meter.counter("hash", original.stat().st_size)) != m.source_sha256 and not force:
+            raise OriginalDiffers()
+        info = probe(original)
+        chain = m.chain or source_chain(info, m.settings.get("pre_filter"))
+        out = manifest_path.parent / file_name(manifest_path)
+
+        def still() -> None:
+            if identity(original) != film:
+                raise ReferenceNotMade(FILM_CHANGED)
+            if identity(manifest_path) != before:
+                raise RuntimeError("the key file changed while its reference was made; nothing was changed")
+
+        field = write(original, chain, info, out, m.key, meter.counter("reference", max(info.duration, 1e-3)),
+                      cancel, before_naming=still)
         m.reference = field
         m.save(manifest_path)                     # a new file, then replace: the old one is whole until then
-    except BaseException:
-        out.unlink(missing_ok=True)
-        raise
-    meter.finish()
-    return field
+        meter.finish()
+        return field
 
 
 # ---------- reading one, for one trace ----------

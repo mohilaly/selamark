@@ -503,7 +503,7 @@ class TracePage(QWidget):
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self.watch = FolderWatch(store, self)
-        self.watch.ready.connect(lambda paths: self.add_suspects(paths, watched=True))
+        self.watch.ready.connect(self._watched_landed)
         self.watch.changed.connect(self._show_watch)
         self.notify = self._desktop_notice  # (title, text): a watched file names someone
         self._tray: QSystemTrayIcon | None = None
@@ -885,6 +885,15 @@ class TracePage(QWidget):
         self._show_state()
         return True
 
+    def _watched_landed(self, paths: list[Path]) -> None:
+        """Videos from the watched folder join the list. One that cannot be opened is dealt with here
+        and now (it is named and left out); the others when their trace ends."""
+        self.add_suspects(paths, watched=True)
+        listed = {f.facts.path for f in self.files if f.watched}
+        for p in paths:
+            if Path(p) not in listed:
+                self.watch.done(Path(p))
+
     def add_suspects(self, paths: list[Path], link: str | None = None, watched: bool = False) -> bool:
         """Trace these files after the ones here (a video that landed in the watched folder, a link
         fetched): they join the list and are traced in turn, at once when nothing else is."""
@@ -1063,6 +1072,8 @@ class TracePage(QWidget):
             if f is not None:
                 f.run = run
                 self._say(f)
+                if f.watched:
+                    self.watch.done(f.facts.path)
                 if f.watched and run.phase is Phase.DONE and run.outcome is not None and \
                         run.outcome.answer in (Answer.EXACT, Answer.MATCH):
                     self.notify("SELAMARK: a watched file names someone",
@@ -1108,7 +1119,21 @@ class TracePage(QWidget):
     def _evidence_toggled(self, on: bool) -> None:
         if on:
             self._prepare_evidence()
+        else:
+            self._put_away()
         self._show_state()
+
+    def _put_away(self) -> None:
+        """The answer's pictures are off the screen. If they were drawn from the job's saved reference,
+        the film lies unencrypted in a private temporary folder for them: it is removed now, not when
+        another answer comes or the app closes. Shown again, the pictures open it again."""
+        if self._reference is None:
+            return
+        self.pair.set_trace(None, None, 1.0, ("", ""))
+        self.timeline.set_data(None)
+        self.code.set_data(None)
+        self._evidence_for = None
+        self._close_reference()
 
     def _prepare_evidence(self) -> bool:
         """The pictures of the answering job's check: frames, timeline and chart, made once."""
@@ -1261,6 +1286,9 @@ class TracePage(QWidget):
             self.result_msg.show_message(f"Could not write the report to {path}: {e.strerror or e}. Choose a "
                                          "folder you can write to, such as Documents, and export again.")
             return None
+        finally:
+            if not self.card.evidence_btn.isChecked():      # opened for the report's pictures only
+                self._put_away()
         self.store.save_last_folder("report", path)
         self.result_msg.show_message(f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path)))
         if interactive:

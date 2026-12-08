@@ -711,10 +711,14 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
                 os.write(fd, token.encode("ascii"))
             finally:
                 os.close(fd)
+        try:
+            film = identity(source)         # the film as it is before a frame of it is read
+        except OSError:
+            film = None                     # not there: refused below, in the words it always had
         manifest_path = _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter,
                                       token)
         if s.save_reference:
-            _save_reference(source, manifest_path, meter, cancel, token)
+            _save_reference(source, film, manifest_path, meter, cancel, token)
     finally:
         for lock in held:
             lock.unlink(missing_ok=True)
@@ -725,26 +729,41 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
 REFERENCE_NOT_SAVED = "The small reference of the film could not be saved"
 
 
-def _save_reference(source: Path, manifest_path: Path, meter: Meter, cancel: CancelToken | None, token: str) -> None:
+def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter: Meter, cancel: CancelToken | None,
+                    token: str) -> None:
     """The job is made: its copies and key file are published. Now its reference is saved and named in
     the key file. A failure here never undoes the job: it is reported (the "reference" stage's message,
-    starting REFERENCE_NOT_SAVED, says why) and the key file is left without one, as an older job's."""
+    starting REFERENCE_NOT_SAVED, says why) and the key file is left without one, as an older job's.
+
+    `film` is the source's identity from before its copies were made. The reference is read from the
+    source's path again: a file put there since is another film, and would be saved as this job's
+    and later stand in for its original. So the source must still be that file, before the read and
+    after it; otherwise no reference is kept."""
+    from .errors import ReferenceNotMade
     from .progress import Cancelled
-    from .reference import file_name, write
+    from .reference import FILM_CHANGED, file_name, making, write
     meter.at("reference")
     out = manifest_path.parent / file_name(manifest_path)
     try:
-        m = Manifest.load(manifest_path)
-        info = probe(source)
-        tick = meter.counter("reference", max(info.duration, 1e-3))
-        m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token)
-        try:
-            m.save(manifest_path)          # a new file put in place of the old in one step
-        except OSError as e:
-            out.unlink(missing_ok=True)
-            if (full := _disk_full(manifest_path.parent, str(e))) is not None:
-                raise full from e
-            raise
+        with making(manifest_path):
+            m = Manifest.load(manifest_path)
+            if identity(source) != film:
+                raise ReferenceNotMade(FILM_CHANGED)
+            info = probe(source)
+            tick = meter.counter("reference", max(info.duration, 1e-3))
+
+            def still() -> None:
+                if identity(source) != film:
+                    raise ReferenceNotMade(FILM_CHANGED)
+
+            m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token, before_naming=still)
+            try:
+                m.save(manifest_path)      # a new file put in place of the old in one step
+            except OSError as e:
+                out.unlink(missing_ok=True)
+                if (full := _disk_full(manifest_path.parent, str(e))) is not None:
+                    raise full from e
+                raise
     except Cancelled:
         meter.note("reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key "
                                 "are made.")

@@ -38,7 +38,7 @@ import numpy as np
 from . import audio
 from . import pattern as pt
 from .embed import SOUND_VERSION, Manifest, Recipient, sha256
-from .errors import OriginalDiffers, TooShort
+from .errors import NotAVideo, OriginalDiffers, TooShort, UnreadableVideo
 from .keys import biases, codeword, log10_false_alarm_bound, score, score_parts
 from .progress import CancelToken, Meter, Reporter
 from .video import SOUND_RATE, check_filters, probe, probe_sound, read_luma, read_sound, source_chain, working_size
@@ -907,7 +907,8 @@ class Result:
     # "not found" (read, but its mark is not clearly there: nothing added), "no sound" (the file
     # has none), "not placed" (the picture placed no stretch long enough to read its sound),
     # "needs original" (read against the saved reference, whose sound is not exact enough to stand
-    # in for the original's: the sound mark's place is counted from the original's first sample).
+    # in for the original's: the sound mark's place is counted from the original's first sample),
+    # "unreadable" (the file's sound, or the original's, could not be decoded).
     sound: str = ""
     sound_bits: int = 0             # bits read from the sound and scored (0 unless "used")
     sound_bits_total: int = 0       # bits the sound holds over the stretches read
@@ -1251,9 +1252,14 @@ def detect(manifest_path: Path, suspect: Path, original: Path | None = None,
         sound = "needs original"
     elif reads_sound:
         stretches = len(sound_stretches(mapping, speed, float(fps)))
-        sound, sound_reading, sound_total = read_sound_mark(
-            m, suspect, original, mapping, speed, log,
-            meter.counter("read", max(1, stretches), 1 - SOUND_SHARE, 1))
+        try:
+            sound, sound_reading, sound_total = read_sound_mark(
+                m, suspect, original, mapping, speed, log,
+                meter.counter("read", max(1, stretches), 1 - SOUND_SHARE, 1))
+        except (UnreadableVideo, NotAVideo) as e:
+            # The sound is a second witness: when it cannot be decoded, what the picture gave stands.
+            log(f"  The sound could not be read ({str(e)[:160]}): the picture alone is read.")
+            sound, sound_reading, sound_total = "unreadable", None, 0
 
     meter.at("score")
     zall = np.zeros((1 + N_DECOYS, m.n_bits), np.float64)
