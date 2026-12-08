@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
+from sela_mark.reference import sweep
 from sela_mark.video import available_encoders
 
 from . import engine, runner, theme, update
@@ -59,6 +60,10 @@ class MainWindow(QMainWindow):
         self._stopping_update: Sheet | None = None  # quitting waits, with the window alive, for a download to stop
         self._stop_by = 0.0
         self._running = update.register_running(self.running_folder)       # other copies see this one
+        try:        # a film's reference left unencrypted by a run that was killed or crashed: removed now
+            sweep()
+        except OSError:
+            pass
         self.setWindowTitle(app_title())       # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1100, 700)
@@ -609,6 +614,7 @@ class MainWindow(QMainWindow):
         self.mark.stop_queue()          # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
         self.trace.driver.stop_now()
+        self.jobs.ref_driver.stop_now()     # a reference being made: its key file is not changed
         self._record_leftovers()
         self.mark.viewer.shutdown()
         self.trace.shutdown()

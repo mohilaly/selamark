@@ -81,7 +81,9 @@ def pictures_html(r: Report) -> str:
     if pics.suspect is not None or pics.original is not None:
         cells = []
         for img, name, title, tc in ((pics.suspect, "suspect.png", "Suspect file", pics.suspect_tc),
-                                     (pics.original, "original.png", "Original", pics.original_tc)):
+                                     (pics.original, "original.png",
+                                      "Saved reference (low resolution)" if r.outcome.trace.used_reference
+                                      else "Original", pics.original_tc)):
             body = (f"<img src='{name}' width='{half}'>" if img is not None else
                     "<p class='sub'>Not in this file at this moment.</p>")
             cells.append(f"<td width='{half}' valign='top'>{body}<br><span class='cap'>{title}"
@@ -153,7 +155,8 @@ def report_html(r: Report) -> str:
                                                           if digest else ""))]
     if e:
         facts += [("Job", f"{esc(e.job)} (made {esc(e.created[:10])}, {len(e.recipients)} recipients)"),
-                  ("Original", esc(str(e.original_path)))]
+                  ("Original", esc(str(e.original_path)) + (" (not found: the job's saved reference was read in its "
+                                                               "place)" if t is not None and t.used_reference else ""))]
     if rec:
         facts += [("Manifest", f"<span class='mono'>SHA-256 {esc(str(rec.get('manifest_sha256', '')))}</span>"),
                   ("Check record", f"check {t.checks_recorded} in {esc(checks_log(o.manifest).name)}, "

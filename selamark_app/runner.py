@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from sela_mark.embed import embed, output_names
+from sela_mark.embed import REFERENCE_NOT_SAVED, embed, output_names
 from sela_mark.progress import Cancelled
+from sela_mark.reference import make
 
 from . import child, engine
 from .awake import keep_awake
@@ -70,21 +71,38 @@ def _reporter(q):
     return lambda p: q.put(Progressed(p.stage, float(p.done), p.message, p.batch))
 
 
+def reference_note(said: str) -> str:
+    """What the render says when the film's small reference could not be saved, from the engine's own
+    words for its "reference" stage (empty for any other message)."""
+    if not said.startswith(REFERENCE_NOT_SAVED):
+        return ""
+    return (said.rstrip(".") + ". Use Make Reference on the Jobs page while the original film is at hand, so a "
+            "trace can still run after it is moved.")
+
+
 def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
     """`key` is for tests and the self-test (a fixed key per job); the app leaves it to embed,
     which draws a fresh one."""
     q.put(Started(os.getpid()))
     film = None
+    note = []
+    report = _reporter(q)
+
+    def heard(p) -> None:
+        if p.stage == "reference" and reference_note(p.message):
+            note.append(reference_note(p.message))
+        report(p)
     try:
         with keep_awake():
             if job.cache_dir is not None:
                 film = SourceTrack(job.source, job.pre_filter, cancel)
             manifest = embed(job.source, job.copies_dir, list(job.names), job.job, engine.settings_for(job),
-                             job.keys_dir, visible=job.visible, key=key, progress=_reporter(q), cancel=cancel,
+                             job.keys_dir, visible=job.visible, key=key, progress=heard, cancel=cancel,
                              run_id=job.run_id)
             if film is not None:
                 film.keep(Path(manifest), job.cache_dir)
-        q.put(Finished(RenderOutcome(Path(manifest), tuple(engine.expected_outputs(job)[:-1]))))
+        q.put(Finished(RenderOutcome(Path(manifest), tuple(engine.expected_outputs(job)[:-1]),
+                                     note[-1] if note else "")))
     except Cancelled:
         q.put(CancelledEv())
     except BaseException as e:      # noqa: BLE001 - every failure must reach the user as a sentence
@@ -92,6 +110,21 @@ def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
     finally:
         if film is not None:
             film.stop()
+
+
+def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> None:
+    """Save the small reference of an older job's film (`request`: its key file, and its original if
+    relinked). The key file is replaced whole only once the reference is saved."""
+    manifest, original = request
+    q.put(Started(os.getpid()))
+    try:
+        with keep_awake():
+            field = make(manifest, original, progress=_reporter(q), cancel=cancel)
+        q.put(Finished(field))
+    except Cancelled:
+        q.put(CancelledEv())
+    except BaseException as e:      # noqa: BLE001
+        q.put(Failed(engine.explain(e, original=original)))
 
 
 def run_search(req: SearchRequest, q, cancel) -> None:
@@ -305,6 +338,9 @@ def run_files(job: str, copies_dir: Path, keys_dir: Path, files: Iterable[str], 
         for p in (name, name.with_name(f"{name.name}.{run}.{staged}")):
             if owned(p, run):
                 yield p
+    staged = keys_dir / f"{job}.reference.{run}.tmp"         # the film's reference, still being saved
+    if owned(staged, run):
+        yield staged
     for p in (keys_dir / f"{job}.lock", copies_dir / f".{job}.lock"):
         if owned(p, run):
             yield p

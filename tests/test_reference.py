@@ -410,7 +410,7 @@ def test_a_full_drive_while_saving_the_reference_keeps_the_job_and_says_why(tmp_
     import sela_mark.embed as em
     from sela_mark.errors import DiskFull
 
-    def full(source, chain, info, out, key, tick=None, cancel=None):
+    def full(source, chain, info, out, key, tick=None, cancel=None, run_id=None):
         raise DiskFull(out.parent, 3_000_000)
     monkeypatch.setattr(ref, "write", full)
     path, heard = made_job(tmp_path, monkeypatch)
@@ -423,7 +423,7 @@ def test_a_full_drive_while_saving_the_reference_keeps_the_job_and_says_why(tmp_
 
 
 def test_a_reference_saved_with_the_job_is_named_in_its_key_file(tmp_path, monkeypatch):
-    def fake(source, chain, info, out, key, tick=None, cancel=None):
+    def fake(source, chain, info, out, key, tick=None, cancel=None, run_id=None):
         out.write_bytes(b"sealed")
         return {**GOOD, "file": out.name}
     monkeypatch.setattr(ref, "write", fake)

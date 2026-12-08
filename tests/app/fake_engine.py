@@ -191,3 +191,22 @@ def leaves_at_the_key_name(job, q, cancel, key=None, content: bytes | None = Non
     if copy is not None:
         made[0].write_bytes(copy)
     q.put(CancelledEv())
+
+
+def makes_reference(request, q, cancel) -> None:
+    """Make Reference as the engine does it, without a film: the key file gains its reference field,
+    replaced whole, and the sealed file is beside it."""
+    import json
+    manifest, original = request
+    q.put(Started(os.getpid()))
+    q.put(Progressed("hash", 0.1))
+    q.put(Progressed("reference", 0.6))
+    d = json.loads(manifest.read_text(encoding="utf-8"))
+    field = {"file": "oldjob.reference", "sha256": "ef" * 32, "size": 6, "plain_sha256": "01" * 32,
+             "chain": "setpts=PTS-STARTPTS,fps=24/1", "width": 640, "height": 360}
+    (manifest.parent / field["file"]).write_bytes(b"sealed")
+    d["reference"] = field
+    tmp = manifest.with_name(manifest.name + ".tmp")
+    tmp.write_text(json.dumps(d), encoding="utf-8")
+    os.replace(tmp, manifest)
+    q.put(Finished(field))

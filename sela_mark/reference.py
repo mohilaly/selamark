@@ -213,12 +213,13 @@ def encoder_args() -> list[str]:
 
 
 def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Callable[[float], None] | None = None,
-          cancel: CancelToken | None = None) -> dict:
+          cancel: CancelToken | None = None, run_id: str | None = None) -> dict:
     """Make the encrypted reference of `source` at `out_path`; return the key file's field for it.
 
     `chain` is the job's own (the frames every copy was made from) and `info` the source's `probe`.
     The encoder's output goes through a pipe into the encryption: nothing unencrypted touches a disk.
-    The file is written beside `out_path` under a temporary name and takes its name only when whole.
+    The file is written beside `out_path` under a temporary name (`<name>.<run_id>.tmp`, created only if no
+    file has it, so what a killed run left is provably its own) and takes its name only when whole.
     `tick` hears the seconds of film done; `cancel` stops it (`Cancelled`), leaving nothing.
     `DiskFull` when the drive fills, `ReferenceFailed` when ffmpeg cannot make it."""
     from .detect import WORK_W
@@ -232,7 +233,8 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
            # The film's own timeline, unshifted: Matroska would otherwise move the picture later by the
            # encoder's or the sound's lead-in, and a whole read would then begin with a repeated frame.
            "-avoid_negative_ts", "disabled", "-f", "matroska", "pipe:1"]
-    tmp = out_path.with_name(f"{out_path.name}.{os.urandom(4).hex()}.tmp")
+    run = run_id if run_id and re.fullmatch(r"[0-9a-f]{8}", run_id) else os.urandom(4).hex()
+    tmp = out_path.with_name(f"{out_path.name}.{run}.tmp")
     proc = _popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     said = _Progress()
     said.start(proc.stderr)

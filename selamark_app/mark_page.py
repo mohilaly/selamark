@@ -24,7 +24,7 @@ from sela_mark.video import available_filters
 
 from . import engine, theme, thumbs
 from .driver import RunDriver
-from .model import (ADVANCED_WORDS, CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE,
+from .model import (ADVANCED_WORDS, REFERENCE_NOTE, CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE,
                     CARD_XY, ENCODER_LABEL, ENCODER_NAME, MARK_SEGMENTS, MARK_STRENGTHS, MARK_TESTED, SEGMENT_HINT,
                     STAGE_WORDS, TESTED_TIP, CancelledEv, CardLook,
                     ClipFacts, Failed, Finished, Kept, LibraryEntry, MarkJob, Phase, Preferences, ProblemKind,
@@ -459,8 +459,14 @@ class MarkPage(QWidget):
                              "never send it with the copies.", "hint", wrap=True), 1))
         self.keys_msg = InlineMessage()
         self.keys_msg.close_btn.clicked.connect(self._refit_sheet)
+        self.save_reference = Switch("Save a small reference of the film with the key")
+        self.save_reference.setChecked(True)
+        self.save_reference.toggled.connect(self._output_changed)
         self.more_form = form([
             ("Key folder", self.keys), ("", self.keys_msg), ("", private),
+            ("Reference", row(self.save_reference,
+                              (label("Save a small reference of the film with the key", wrap=True), 1), spacing=8)),
+            ("", label(REFERENCE_NOTE, "hint", wrap=True)),
             ("Encoder", self.encoder),
             ("", label("What turns the film into each copy. The one picked for you is the fastest this computer "
                        "has.", "hint", wrap=True))], (0, 6, 0, 2))
@@ -979,6 +985,7 @@ class MarkPage(QWidget):
         """Beside More settings: what in it is not as it comes (as the preferences have it)."""
         p, enc = self.prefs, self.encoder.currentData() or "x264"
         own = ((["the key folder"] if self.keys.path() != p.keys_dir else [])
+               + (["no reference"] if not self.save_reference.isChecked() else [])
                + ([ENCODER_NAME.get(enc, enc)] if enc != p.encoder else []))
         self.more_note.setText(f"changed: {', '.join(own)}" if own else "")
 
@@ -1008,7 +1015,7 @@ class MarkPage(QWidget):
                        encoder=self.encoder.currentData() or "x264", crf=self.crf.value(),
                        parallel=self.parallel.value(), alpha=round(self._alpha, 2),
                        seg_seconds=round(self.seg.value(), 2), pre_filter=self.pre_filter.text().strip() or None,
-                       cache_dir=self.store.data_dir / "cache")
+                       save_reference=self.save_reference.isChecked(), cache_dir=self.store.data_dir / "cache")
 
     def _take_typing(self) -> None:
         """A number is taken when its box is left or Enter is pressed. A shortcut (Ctrl+R) leaves
@@ -1222,6 +1229,7 @@ class MarkPage(QWidget):
         self.encoder.setCurrentIndex(self.encoder.findData(job.encoder))
         self.crf.setValue(job.crf)
         self.parallel.setValue(job.parallel)
+        self.save_reference.setChecked(job.save_reference)
         self._alpha = job.alpha
         self.seg.setValue(job.seg_seconds)
         self._mark_changed()
@@ -1336,8 +1344,10 @@ class MarkPage(QWidget):
             self.rows = rows_after(self.rows, Phase.DONE)
             self._refresh_rows()
             n = len(ev.outcome.copies)
+            note = ev.outcome.reference_note
             self.rows_msg.show_message(f"{n} {'copy' if n == 1 else 'copies'} ready in {self.job.copies_dir}. "
-                                       f"The key is in {self.job.keys_dir}: keep it private.", "info")
+                                       f"The key is in {self.job.keys_dir}: keep it private."
+                                       + (f" {note}" if note else ""), "warning" if note else "info")
             self._sync_msg_wrap()
             self.job_made.emit(LibraryEntry(ev.outcome.manifest.resolve(), self.job.job,
                                             datetime.now().astimezone().isoformat(timespec="seconds"),

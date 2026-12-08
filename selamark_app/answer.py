@@ -149,11 +149,23 @@ def differs_text(o: SearchOutcome) -> str:
             "that differ” was on), so the evidence there may be weaker.")
 
 
+def reference_text(o: SearchOutcome) -> str:
+    """Which jobs were read against their saved reference, and why: one plain sentence."""
+    jobs = [t.job for t in o.tried if t.reference]
+    if not jobs:
+        return ""
+    if len(jobs) == 1:
+        return (f" Job {jobs[0]} was read against the job's saved reference, because its original film was not "
+                "found.")
+    return (f" Jobs {and_text(jobs)} were read against each job's saved reference, because their original films "
+            "were not found.")
+
+
 def words(o: SearchOutcome, job: LibraryEntry | None, files: tuple[str, ...] = ()) -> Words:
     """Everything the answer card says. `job` is the job the answer comes from; `files` the
     issued file of each person named."""
     w = _words(o, job, files)
-    note = differs_text(o)
+    note = differs_text(o) + reference_text(o)
     return replace(w, how=w.how + note) if note else w
 
 

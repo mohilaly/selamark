@@ -18,7 +18,9 @@ NAMED = [errors.KeysInsideCopies(), errors.JobLocked("j", Path("k/j.lock")), err
          errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")),
          errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"]),
          errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
-         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json"))]
+         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
+         errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
+         errors.ReferenceFailed("Could not write header")]
 
 
 def msg(m) -> str:

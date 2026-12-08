@@ -600,7 +600,7 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
         manifest_path = _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter,
                                       token)
         if s.save_reference:
-            _save_reference(source, manifest_path, meter, cancel)
+            _save_reference(source, manifest_path, meter, cancel, token)
     finally:
         for lock in held:
             lock.unlink(missing_ok=True)
@@ -611,7 +611,7 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
 REFERENCE_NOT_SAVED = "The small reference of the film could not be saved"
 
 
-def _save_reference(source: Path, manifest_path: Path, meter: Meter, cancel: CancelToken | None) -> None:
+def _save_reference(source: Path, manifest_path: Path, meter: Meter, cancel: CancelToken | None, token: str) -> None:
     """The job is made: its copies and key file are published. Now its reference is saved and named in
     the key file. A failure here never undoes the job: it is reported (the "reference" stage's message,
     starting REFERENCE_NOT_SAVED, says why) and the key file is left without one, as an older job's."""
@@ -623,7 +623,7 @@ def _save_reference(source: Path, manifest_path: Path, meter: Meter, cancel: Can
         m = Manifest.load(manifest_path)
         info = probe(source)
         tick = meter.counter("reference", max(info.duration, 1e-3))
-        m.reference = write(source, m.chain, info, out, m.key, tick, cancel)
+        m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token)
         try:
             m.save(manifest_path)          # a new file put in place of the old in one step
         except OSError as e:

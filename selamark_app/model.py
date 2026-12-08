@@ -284,6 +284,8 @@ TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrun
               "filmed in simulation and mixed together, 19 cases in all, and each trace named the right people. "
               "Not every Quality, encoder and name size was run with them: the README says which, under Bench "
               "results.")
+REFERENCE_NOTE = ("An encrypted low-resolution copy of the film, kept with the key, that lets a trace run after the "
+                  "original is moved. Keep the keys folder as private as the film.")
 ADVANCED_WORDS = ("Both patterns were put through the same tests as Standard, with each of the three strengths. "
                   "Change it only if you know why.")
 SEGMENT_HINT = ("How often the hidden pattern changes. Every 0.5 s puts twice as much of a copy's code in each "
@@ -323,6 +325,7 @@ def mark_words(alpha: float, seg_seconds: float) -> str:
 
 STAGE_WORDS = {
     "prepare": "Preparing", "encode": "Encoding copies", "verify": "Checking copies", "publish": "Publishing",
+    "reference": "Saving a small reference of the film",
 }
 
 
@@ -415,6 +418,7 @@ class MarkJob:
     alpha: float = 1.2
     seg_seconds: float = 1.0
     pre_filter: str | None = None
+    save_reference: bool = True        # save a small encrypted reference of the film with the key
     cache_dir: Path | None = field(default=None, compare=False)    # where searches keep film tracks
     # This render's own mark on what it makes (its partial copies' names, its locks' content),
     # recorded before it starts: crash clean-up offers only files carrying it.
@@ -473,7 +477,8 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
                        header=text(d["header"]), footer=text(d["footer"]), card=card, encoder=encoder,
                        crf=number(d["crf"], *CRF_RANGE, whole=True), parallel=number(d["parallel"], 1, 16, whole=True),
                        alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
-                       pre_filter=text(d["pre_filter"]), cache_dir=cache_dir)
+                       pre_filter=text(d["pre_filter"]), save_reference=flag(d.get("save_reference", True)),
+                       cache_dir=cache_dir)
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
@@ -520,6 +525,7 @@ def estimate_render(f: "ClipFacts", copies: int, encoder: str, crf: int) -> Rend
 class RenderOutcome:
     manifest: Path
     copies: tuple[Path, ...]
+    reference_note: str = ""           # why the film's small reference could not be saved (empty: saved, or off)
 
 
 @dataclass(frozen=True)
@@ -658,6 +664,7 @@ class TraceOutcome:
     evidence: Evidence | None = None   # what lined up with what, and how each second agrees
     earlier: tuple[Mapping[str, object], ...] = ()      # earlier checks of the same file in the job's log
     earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
+    used_reference: bool = False       # read against the job's saved reference: its original film was not found
 
 PRESENCE_FOUND = 5.0                   # sela_mark.detect.PRESENT: mark counts as found above this
 PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
@@ -704,6 +711,7 @@ class Tried:
     problem: Problem | None = None     # why the mark could not be read
     by_hash: ByHash | None = None      # the file is this job's source, or another job's copy of its film
     differs: bool = False              # its original is not the file its copies were made from (read anyway: force)
+    reference: bool = False            # its original was not found: its film was its saved reference
 
 
 ORIGINAL_GAPS = frozenset({ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL, ProblemKind.BAD_ORIGINAL})
@@ -880,6 +888,8 @@ def rows_for_progress(rows: tuple[RecipientRow, ...], ev: Progressed) -> tuple[R
     match ev:
         case Progressed(stage="verify" | "publish"):
             return tuple(replace(r, status=RowStatus.CHECKING, progress=1.0) for r in rows)
+        case Progressed(stage="reference"):         # every copy is made by then
+            return tuple(replace(r, status=RowStatus.DONE, progress=1.0) for r in rows)
         case Progressed(batch=Batch(first=first, stop=stop, done=done)):
             return tuple(replace(r, status=RowStatus.ENCODING, progress=1.0) if i < first else
                          replace(r, status=RowStatus.ENCODING, progress=done) if i < stop else

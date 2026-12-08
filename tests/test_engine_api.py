@@ -252,7 +252,7 @@ def _check_progress(reports, stages):
 @pytest.mark.slow
 def test_embed_progress_is_smooth_and_reaches_the_end(marked):
     reports = marked["reports"]
-    _check_progress(reports, ["prepare", "encode", "verify", "publish"])
+    _check_progress(reports, ["prepare", "encode", "verify", "publish", "reference"])   # the reference: after the copies
     encode = [r for r in reports if r.stage == "encode"]
     assert len({round(r.done, 3) for r in encode}) >= 20                 # a smooth bar
     assert len(encode) < 0.6 * 2 * 240                                   # not one report per frame

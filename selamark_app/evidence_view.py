@@ -89,6 +89,7 @@ class TraceSource:
     suspect_size: tuple[int, int]
     original_size: tuple[int, int]
     pre_filter: str | None
+    reference: bool = False         # `original` is the job's saved reference, opened: its original film was not found
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,15 @@ class Shown:
     given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
     who: str | None = None          # the id of that recipient
     src: TraceSource | None = None  # the trace these were made for
+
+
+REFERENCE_TIP = ("The job's saved reference, read because the original film was not found: a small copy of the film "
+                 "kept with its key, so it looks softer than the film itself.")
+
+
+def original_title(name: str, reference: bool) -> str:
+    """The title over the right-hand picture: the original film, or the saved reference read in its place."""
+    return "SAVED REFERENCE (LOW RESOLUTION)" if reference else f"ORIGINAL   {name}"
 
 
 def fit(size: tuple[int, int], avail: tuple[int, int]) -> tuple[int, int]:
@@ -212,14 +222,17 @@ class PairLoader(QObject):
         if m.original is not None:
             jobs["o"] = self._pool.submit(self._cached, ("o", src, m.original, o_size),
                                           lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
-                                                                       src.pre_filter)))
+                                                                       None if src.reference else src.pre_filter)))
         if reveal and m.suspect is not None and m.original is not None:
             jobs["r"] = self._pool.submit(self._cached, ("r", src, m.suspect, m.original),
-                                          lambda: mark_residual(src.manifest, src.suspect, src.original,
-                                                                m.suspect, m.original))
+                                          lambda: mark_residual(src.manifest, src.suspect,
+                                                                None if src.reference else src.original,
+                                                                m.suspect, m.original,
+                                                                src.original if src.reference else None))
         if reveal and who and m.original is not None:
             jobs["g"] = self._pool.submit(self._cached, ("g", src, m.original, who),
-                                          lambda: mark_given(src.manifest, src.original, m.original, who))
+                                          lambda: mark_given(src.manifest, None if src.reference else src.original,
+                                                             m.original, who, src.original if src.reference else None))
         got = {k: f.result() for k, f in jobs.items()}
         problems = [str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"]
         img = {k: (None if isinstance(v, Exception) else v) for k, v in got.items()}
@@ -448,9 +461,9 @@ class PairViewer(QFrame):
         self.left.aspect = src.suspect_size[0] / src.suspect_size[1]
         self.right.aspect = src.original_size[0] / src.original_size[1]
         self.left_title.setText(f"SUSPECT   {names[0]}")
-        self.right_title.setText(f"ORIGINAL   {names[1]}")
+        self.right_title.setText(original_title(names[1], src.reference))
         self.left_title.setToolTip(str(src.suspect))
-        self.right_title.setToolTip(str(src.original))
+        self.right_title.setToolTip(REFERENCE_TIP if src.reference else str(src.original))
         self.scrub.set_clip(ev.suspect_frames, src.fps)
         for k in ("prev", "next"):
             self.buttons[k].setEnabled(len(self.samples) > 1)
