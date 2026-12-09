@@ -1,0 +1,26 @@
+# The rules a Dev Python project starts from. Tighten freely; loosen one in its own commit, with the reason.
+line-length = 110
+target-version = "py313"     # pyproject: requires-python >=3.13 (macOS builds use 3.13)
+extend-exclude = ["check.py"]   # the kit's file, kept identical to the Wiki's copy
+
+[lint]
+select = [
+    "E", "F", "W",      # errors, undefined names, whitespace
+    "I",                # import order
+    "B",                # likely bugs
+    "UP",               # current syntax
+    "SIM",              # the simpler form
+    "RUF",              # ruff's own
+    "BLE",              # except Exception that hides the cause
+    "S110", "S112",     # except: pass, except: continue
+    "ERA",              # commented-out code
+    "C901", "PLR0915",  # a function too tangled or too long to review
+    "T10",              # a debugger left in
+]
+ignore = ["E501"]       # the formatter owns line length
+
+[lint.mccabe]
+max-complexity = 15
+
+[lint.pylint]
+max-statements = 80
