@@ -249,3 +249,16 @@ def makes_reference(request, q, cancel) -> None:
     tmp.write_text(json.dumps(d), encoding="utf-8")
     os.replace(tmp, manifest)
     q.put(Finished(field))
+
+
+def search_with_a_bug(request, q, cancel) -> None:
+    """The real search target, its search failing as a bug would (an error nobody foresaw)."""
+    from selamark_app import runner
+
+    def bug(*a, **k):
+        raise TypeError(
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
+        )
+
+    runner.search = bug
+    return runner.run_search(request, q, cancel)

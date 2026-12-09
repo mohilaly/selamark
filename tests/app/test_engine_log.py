@@ -44,3 +44,19 @@ def test_old_logs_are_pruned(tmp_path):
         (logs / f"engine-20260101-0000{i:02d}-1-{i}.log").write_text("old", encoding="utf-8")
     run(EngineProcess(fake_engine.dies, None, log_dir=logs))
     assert len(list(logs.glob("engine-*.log"))) <= 20
+
+
+def test_a_run_that_fails_keeps_its_log_with_the_traceback(tmp_path):
+    """Every target catches what goes wrong and puts its own last word ("Type: message"), and the log
+    was removed whenever the target returned: a bug left no trace of where it came from. A run that
+    ends in Failed keeps its log, with the traceback."""
+    from pathlib import Path
+
+    from selamark_app.model import SearchRequest
+
+    req = SearchRequest(Path("suspect.mp4"), (), tmp_path / "cache")
+    events = run(EngineProcess(fake_engine.search_with_a_bug, req, log_dir=tmp_path / "logs"))
+    assert isinstance(events[-1], Failed) and "TypeError" in events[-1].problem.detail, events[-1]
+    (log,) = (tmp_path / "logs").glob("engine-*.log")
+    said = log.read_text(encoding="utf-8")
+    assert "Traceback" in said and "TypeError" in said and "def bug" not in said and "in bug" in said, said
