@@ -1503,7 +1503,8 @@ class TracePage(QWidget):
         self.result_msg.show_message(note, "info")
         self.pdf_btn.setEnabled(False)
         self._opening = job
-        threading.Thread(target=work, daemon=True, name="selamark-reference").start()
+        # not a daemon: an app closed while it opens waits for it, and it removes what it opened
+        threading.Thread(target=work, daemon=False, name="selamark-reference").start()
         loop = QEventLoop()
         timer = QTimer()
         timer.timeout.connect(lambda: (job["done"] or job["give_up"]) and loop.quit())

@@ -166,6 +166,11 @@ class Recipient:
     sha256: str = ""
 
 
+# A path a key file names may hold no control character: a NUL makes os.stat raise ValueError,
+# which code that expects a missing file (OSError) does not catch.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
 @dataclass
 class Manifest:
     version: int
@@ -258,11 +263,12 @@ class Manifest:
             bad.append("key_hex")
         if not isinstance(self.version, int) or isinstance(self.version, bool):
             bad.append("version")
-        if not isinstance(self.source, str) or not self.source:
+        if not isinstance(self.source, str) or not self.source or _CONTROL.search(self.source):
             bad.append("source")
         if not isinstance(self.recipients, list) or not all(
             isinstance(r, Recipient)
             and all(isinstance(v, str) for v in (r.id, r.name, r.file, r.sha256))
+            and not _CONTROL.search(r.file)
             and r.id
             for r in self.recipients
         ):

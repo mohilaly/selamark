@@ -207,3 +207,11 @@ def test_a_key_file_someone_sends_cannot_empty_a_file_through_a_trace(tmp_path):
     assert victim.read_text(encoding="utf-8") == "IMPORTANT USER DATA\n"
     (row,) = out.tried
     assert row.problem is not None and "damaged" in row.problem.message, row
+
+
+@pytest.mark.parametrize("source", ["C:/films/a\0b.mp4", "C:/films/a\nb.mp4", "C:/films/a\x7fb.mp4"])
+def test_a_key_file_whose_original_names_a_control_character_is_refused(tmp_path, source):
+    """A NUL in the original's path passed the check, then raised ValueError (not OSError) on the
+    window's thread and in the thumbnail maker, which then stopped for every job."""
+    with pytest.raises(DamagedKeyFile):
+        Manifest.load(key_file(tmp_path / "j.manifest.json", source=source))

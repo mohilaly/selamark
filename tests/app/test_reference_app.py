@@ -578,3 +578,36 @@ def test_leaving_the_page_while_the_reference_opens_keeps_nothing_open(window, m
     t.card.evidence_btn.setChecked(True)
     qtbot.waitUntil(lambda: closed == [True], timeout=5000)
     assert t._reference is None and t._evidence_for is None
+
+
+def test_closing_the_app_while_the_reference_opens_waits_for_it_to_be_removed(
+    window, monkeypatch, tmp_path, qtbot
+):
+    """The worker was a daemon thread: closing the window while the reference opened ended the
+    process before its cleanup ran, and the unencrypted film stayed in the temporary folder."""
+    import contextlib
+    import threading
+    import time
+
+    from PySide6.QtCore import QTimer
+
+    from selamark_app import trace_page
+
+    w = window()
+    w.show_page(1)
+    t = w.trace
+    with_evidence(t, monkeypatch, tmp_path, used_reference=True)
+    workers = []
+
+    @contextlib.contextmanager
+    def slow(manifest):
+        workers.append(threading.current_thread())
+        time.sleep(0.5)
+        yield tmp_path / "plain.mkv"
+
+    monkeypatch.setattr(trace_page, "opened", slow)
+    QTimer.singleShot(100, t.shutdown)  # the window closes while it opens
+    t.card.evidence_btn.setEnabled(True)
+    t.card.evidence_btn.setChecked(True)
+    qtbot.waitUntil(lambda: bool(workers), timeout=5000)
+    assert not workers[0].daemon, "the process must wait for the worker, which removes what it opened"
