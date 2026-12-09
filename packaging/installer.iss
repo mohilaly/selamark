@@ -27,6 +27,9 @@ WizardStyle=modern
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [InstallDelete]
+; The program of the version installed before: a file it carried that this one does not would stay
+; and could be loaded. It holds only the program; jobs, keys and settings are kept elsewhere.
+Type: filesandordirs; Name: "{app}\_internal"
 ; The shortcuts 0.8.0 and earlier made, in lower case: Windows would keep that spelling otherwise.
 Type: files; Name: "{group}\selamark.lnk"
 Type: dirifempty; Name: "{group}"
