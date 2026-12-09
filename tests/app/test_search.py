@@ -198,32 +198,33 @@ def test_every_answer_reads_as_plain_words(two_jobs, answer):
 
 
 def test_a_job_made_with_a_filter_this_ffmpeg_lacks_names_the_filter_and_the_other_job_still_answers(
-    two_jobs, tmp_path
+    two_jobs, tmp_path, monkeypatch
 ):
     """A job whose key file keeps a chain with a filter the ffmpeg in use lacks came back "Needs the
     original film: can't be read as this job's film. Relink it". With real films and the real ffmpeg:
     the filter is named, nobody is told to relink, and the other job of the film still names its person."""
+    from sela_mark import video
     from selamark_app.answer import words
 
     d, src, a, b = two_jobs
+    have = video.available_filters() - {"zscale"}  # an allowed filter this ffmpeg lacks
+    monkeypatch.setattr(video, "available_filters", lambda: have)
     old = tmp_path / "keys" / "jobA.manifest.json"
     old.parent.mkdir()
     raw = json.loads(a.read_text(encoding="utf-8"))
-    raw["chain"] += ",nosuchfilter=t=linear"
+    raw["chain"] += ",zscale=t=linear"
     old.write_text(json.dumps(raw), encoding="utf-8")
     leak = reencode(d / "copies" / "jobB_r001_NameThree.mp4", tmp_path / "found.mp4", "-vf", "scale=480:-2")
 
     o = run(tmp_path, leak, jobs_of(old, b))
     assert o.answer is Answer.MATCH and o.trace.accused == ("Name Three",) and o.manifest == b
     stuck = next(t for t in o.tried if t.manifest == old)
-    assert "nosuchfilter" in stuck.problem.message and "Relink" not in stuck.problem.message, (
-        stuck.problem.message
-    )
+    assert "zscale" in stuck.problem.message and "Relink" not in stuck.problem.message, stuck.problem.message
 
     o = run(tmp_path, leak, jobs_of(old))
     w = words(o, None)
     said = " ".join((w.headline, w.line, w.sure, w.how))
-    assert o.answer is Answer.INCOMPLETE and "nosuchfilter" in said and "Relink" not in said, (o.answer, said)
+    assert o.answer is Answer.INCOMPLETE and "zscale" in said and "Relink" not in said, (o.answer, said)
 
 
 def test_a_film_that_repeats_itself_is_read_not_ruled_out(tmp_path):

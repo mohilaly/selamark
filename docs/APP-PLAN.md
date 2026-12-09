@@ -29,7 +29,7 @@ from sela_mark.film import look, lined_up, enough, partial, same_picture, tellin
 from sela_mark.film import SHORTEST_S, WHOLE_S, EXCERPTS, EXCERPT_S
 from sela_mark.checks import record_check, checks_log, checks_of, checks_made
 from sela_mark.video import probe, Info, grab_frame, available_encoders, ffmpeg_paths, bundle_dirs
-from sela_mark.video import source_chain, check_filters, chain_filters, available_filters
+from sela_mark.video import source_chain, check_filters, chain_filters, available_filters, chain_problem
 from sela_mark.errors import EngineError    # and each of its subclasses named below
 
 embed(source, out_dir, names, job, s: Settings, keys_dir, visible=True, key=None,
@@ -71,6 +71,10 @@ card_level(t: float, s: Settings) -> float   # how strongly the card shows t sec
 grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None, info=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
 source_chain(info: Info, pre_filter=None) -> str   # the chain a source is read through before marking, and its original when tracing
 check_filters(chain) -> None               # FilterUnavailable, naming them, if the ffmpeg in use lacks a filter of the chain
+chain_problem(chain) -> str | None         # why SELAMARK does not run a chain (None: it may): only the filters of
+                                           # video.SAFE_FILTERS, none of their file options, no quotes, escapes, links
+                                           # or ';'. Manifest.load refuses a key file whose chains fail it
+                                           # (DamagedKeyFile); embed and every reader refuse one (UnsafeChain)
 chain_filters(chain) -> list[str]; available_filters() -> frozenset[str]
 bundle_dirs() -> list[Path]                # where a packaged app keeps its own ffmpeg (empty from source)
 Manifest.load(path) -> Manifest            # a job's key file, every field checked: DamagedKeyFile, OtherScheme, or OSError when it is not there
@@ -110,7 +114,7 @@ Result.sound_presence: float               # how clearly the job's sound mark is
 
 Cancellation raises `Cancelled` and leaves no partial copies, no manifest and no locks.
 
-Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`, `ReferenceDamaged`, `ReferenceFailed`, `ReferenceNotMade`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
+Failures a user can act on raise a named `sela_mark.errors.EngineError` subclass (`KeysInsideCopies`, `JobLocked`, `WouldOverwrite`, `Unmarkable`, `TextDoesNotFit`, `OriginalDiffers`, `NotAVideo`, `TooShort`, `WrongDuration`, `OtherScheme`, `BadJobName`, `EncoderFailed`, `NoFfmpeg`, `FilterUnavailable`, `UnsafeChain`, `DiskFull`, `SourceChanged`, `UnreadableVideo`, `DamagedKeyFile`, `ReferenceDamaged`, `ReferenceFailed`, `ReferenceNotMade`), each also the built-in type it was before. The app maps them by type (`selamark_app.engine.explain`), and tells which file a failure is about by the path it carries, never by message text.
 
 The import block above is every `sela_mark` name the app may use (the package's own `__version__` and `__file__` too). `tests/test_engine_api.py` reads it: an app module that imports or calls any other engine name, or a private one, fails the fast tests, and so does an error class missing from the list.
 

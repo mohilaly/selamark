@@ -1085,20 +1085,22 @@ KEYS_INSIDE_COPIES = (
 
 
 def pre_filter_problem(text: str, have) -> str | None:
-    """What is wrong with a Pre-filter, by the filters the bundled ffmpeg has (`have`; None when
-    they can't be read, then nothing is said)."""
-    from sela_mark.video import chain_filters
+    """What is wrong with a Pre-filter: a filter the bundled ffmpeg lacks (`have`: its filters; None
+    when they can't be read, then that is not said), or one SELAMARK does not run."""
+    from sela_mark.video import chain_filters, chain_problem
 
-    if not text.strip() or have is None:
+    if not text.strip():
         return None
-    missing = [n for n in dict.fromkeys(chain_filters(text)) if n not in have]
-    if not missing:
-        return None
-    names = ", ".join(f"“{n}”" for n in missing)
-    return (
-        f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
-        "Check the spelling, or clear the field."
-    )
+    missing = [n for n in dict.fromkeys(chain_filters(text)) if have is not None and n not in have]
+    if missing:
+        names = ", ".join(f"“{n}”" for n in missing)
+        return (
+            f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
+            "Check the spelling, or clear the field."
+        )
+    if why := chain_problem(text.strip()):
+        return f"This Pre-filter can't be used: {why}. Change it, or clear the field."
+    return None
 
 
 def folder_problem(copies: Path, keys: Path) -> str | None:

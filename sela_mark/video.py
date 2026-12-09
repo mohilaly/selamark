@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .errors import FilterUnavailable, NoFfmpeg, NotAVideo, UnreadableVideo
+from .errors import FilterUnavailable, NoFfmpeg, NotAVideo, UnreadableVideo, UnsafeChain
 
 MP4_AUDIO = {"aac", "mp3", "ac3", "eac3", "alac", "opus"}
 
@@ -216,6 +216,79 @@ def check_filters(chain: str) -> None:
         raise FilterUnavailable(missing)
 
 
+# The filters a picture chain may name. A key file comes from outside, and its chain goes to ffmpeg as a
+# filter graph: a filter such as movie, metadata (file=), drawtext (textfile=) or sendcmd reads or writes
+# files on this computer. Allowed: what SELAMARK writes itself (bwdif, fps, crop; setpts for a saved
+# reference), and picture filters a Pre-filter may clean a master with that read and write no file, load
+# no code and take one input (each one's options checked with `ffmpeg -h filter=NAME`, FFmpeg 8.1).
+SAFE_FILTERS = frozenset(
+    {
+        # what SELAMARK writes (source_chain, reference.read_chain) and the readers append
+        "bwdif", "fps", "crop", "setpts", "scale", "format",
+        # deinterlacing and time
+        "yadif", "w3fdif", "kerndeint", "estdif", "framerate", "trim", "fieldorder", "setfield", "null", "copy",
+        # shape
+        "pad", "hflip", "vflip", "transpose", "rotate", "setsar", "setdar", "fillborders", "lenscorrection",
+        # colour
+        "eq", "hue", "colorbalance", "colorchannelmixer", "colorlevels", "colorspace", "colormatrix",
+        "colortemperature", "exposure", "vibrance", "lutyuv", "lutrgb", "lut", "negate", "zscale", "tonemap",
+        "setparams",
+        # clean-up
+        "delogo", "drawbox", "hqdn3d", "nlmeans", "atadenoise", "removegrain", "unsharp", "gblur", "boxblur",
+        "avgblur", "smartblur", "deblock", "dctdnoiz", "median", "bilateral", "cas", "deflicker", "chromanr",
+        "gradfun", "deband",
+    }
+)  # fmt: skip
+# Option names that read or write a file in any filter: refused even on an allowed filter.
+FILE_OPTIONS = frozenset(
+    {"file", "filename", "textfile", "fontfile", "fontsdir", "stats_file", "log_path", "psfile", "plot",
+     "model", "weights", "result", "input", "movie", "amovie", "commands"}
+)  # fmt: skip
+# The signs a chain may hold: no quotes, escapes, link labels or ';', so it splits here as ffmpeg splits it.
+_CHAIN_SIGNS = re.compile(r"[A-Za-z0-9_ .,:=+\-*/()@#^]*")
+_FILTER = re.compile(r"\s*([A-Za-z0-9_]+)(?:@[A-Za-z0-9_]+)?\s*(?:=(.*))?", re.DOTALL)
+_OPTION_NAME = re.compile(r"\s*[A-Za-z_][A-Za-z0-9_]*\s*")
+
+
+def chain_problem(chain: object) -> str | None:
+    """What makes a picture chain one SELAMARK does not run, as the end of a sentence (None: it may run).
+    A chain is a list of filters joined by commas, each `name`, `name=a:b` or `name=key=value:...`, of
+    the filters in SAFE_FILTERS; quotes, backslashes, link labels and ';' are refused, so the chain read
+    here is the graph ffmpeg reads."""
+    if not isinstance(chain, str):
+        return "they are not text"
+    if not chain.strip():
+        return None
+    if not _CHAIN_SIGNS.fullmatch(chain):
+        sign = next(c for c in chain if not _CHAIN_SIGNS.fullmatch(c))
+        return f"they hold the sign {sign!r}, which SELAMARK does not read in a picture filter"
+    for part in chain.split(","):
+        m = _FILTER.fullmatch(part)
+        if not m:
+            return f"“{part.strip()}” is not a filter" if part.strip() else "one of them is empty"
+        name, args = m.group(1), m.group(2)
+        if name not in SAFE_FILTERS:
+            return (
+                f"they use the filter “{name}”, which SELAMARK does not run: only filters that change the "
+                "picture and read or write no file are allowed"
+            )
+        for option in (args or "").split(":") if args is not None else ():
+            if "=" not in option:
+                continue
+            key, value = option.split("=", 1)
+            if not _OPTION_NAME.fullmatch(key) or "=" in value:
+                return f"the option “{option.strip()}” of “{name}” can't be read"
+            if key.strip().lower() in FILE_OPTIONS:
+                return f"the option “{key.strip()}” of “{name}” reads or writes a file"
+    return None
+
+
+def check_chain(chain: str) -> None:
+    """Stop with UnsafeChain if `chain` is not one SELAMARK runs (`chain_problem`)."""
+    if why := chain_problem(chain):
+        raise UnsafeChain(why)
+
+
 @dataclass
 class Info:
     width: int  # as displayed (rotation applied)
@@ -368,6 +441,7 @@ def read_yuv(
     `threads` caps the decoder (the same frames, more slowly), for a read beside other work.
     Raises if ffmpeg fails, so a truncated decode never passes for a whole file.
     """
+    check_chain(chain)  # never a chain SELAMARK does not run, whoever made it
     w, h = size
     filters = [chain] if chain else []
     filters += [f"scale={w}:{h}:flags=area", "format=yuv420p"]
@@ -432,7 +506,9 @@ def grab_frame(
     if info is None:
         info = probe(path)
     w, h = size
-    vf = f"{source_chain(info, pre_filter)},scale={w}:{h}:flags={'area' if w <= info.width else 'bicubic'},format=rgb24"
+    chain = source_chain(info, pre_filter)
+    check_chain(chain)
+    vf = f"{chain},scale={w}:{h}:flags={'area' if w <= info.width else 'bicubic'},format=rgb24"
     out = _run(
         [
             ffmpeg_paths()[0],

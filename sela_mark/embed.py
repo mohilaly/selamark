@@ -54,6 +54,8 @@ from .video import (
     SOUND_RATE,
     Sound,
     StderrTail,
+    chain_problem,
+    check_chain,
     check_filters,
     even_size,
     frame_count,
@@ -288,6 +290,13 @@ class Manifest:
             bad += check_field(self.reference)
         if bad:
             raise DamagedKeyFile(f"{', '.join(bad)} can't be read.")
+        # Its chains go to ffmpeg: one that could read or write files is never run (video.SAFE_FILTERS).
+        chains = [self.chain, self.settings.get("pre_filter") or ""]
+        if self.reference is not None:
+            chains.append(self.reference["chain"])
+        for chain in chains:
+            if why := chain_problem(chain):
+                raise DamagedKeyFile(f"its picture filters can't be used: {why}.")
 
     @property
     def key(self) -> bytes:
@@ -912,6 +921,7 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     source_hash = sha256(source, meter.counter("prepare", source.stat().st_size, 0, 0.8))
     chain = source_chain(info, s.pre_filter)
     check_filters(chain)  # before any work: a filter this ffmpeg lacks stops here, by its name
+    check_chain(chain)  # and one SELAMARK does not run (a key file holding it would be refused)
     check_card(s)  # and a card setting out of range, by its own
     w, h = even_size(info)
     seg_frames = max(2 * s.ramp_frames + 2, round(s.seg_seconds * float(info.fps)))

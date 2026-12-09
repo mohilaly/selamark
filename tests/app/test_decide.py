@@ -1181,13 +1181,13 @@ def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never
     from selamark_app.model import Film, original_gap
 
     src = write(tmp_path / "Film.mp4", b"source")
-    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,zscale=t=linear")
     good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
     t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
 
     def track(path, chain, tick, **kw):  # as ffmpeg does with a filter it lacks
-        if "nosuchfilter" in chain:
-            raise UnreadableVideo(path, "No such filter: 'nosuchfilter'")
+        if "zscale" in chain:
+            raise UnreadableVideo(path, "No such filter: 'zscale'")
         return t
 
     lacking_all_but_fps(monkeypatch)
@@ -1200,14 +1200,14 @@ def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never
     o = run(tmp_path, found, [bad, good])
     assert o.answer is Answer.MATCH and o.manifest == good and o.trace.accused == ("Name One",)
     old = next(x for x in o.tried if x.job == "jobOld")
-    assert "nosuchfilter" in old.problem.message and "Relink" not in old.problem.message, old.problem.message
+    assert "zscale" in old.problem.message and "Relink" not in old.problem.message, old.problem.message
     assert old.film is not Film.NO_ORIGINAL and not original_gap(old), "no original would fill this gap"
 
     o = run(tmp_path, found, [bad])
     assert o.answer is Answer.INCOMPLETE, o.answer
     w = words(o, None)
     said = " ".join((w.headline, w.line, w.sure, w.how))
-    assert "nosuchfilter" in said and "Relink" not in said and "original" not in w.headline.lower(), said
+    assert "zscale" in said and "Relink" not in said and "original" not in w.headline.lower(), said
     assert "plug in their drive" not in said, "no drive brings a filter back"
 
 
@@ -1224,7 +1224,7 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     from selamark_app.model import original_gap
 
     src = write(tmp_path / "Film.mp4", b"source")
-    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,zscale=t=linear")
     good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
     t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
     made, read = [], []
@@ -1243,13 +1243,13 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     monkeypatch.setattr(S, "detect", detect)
     found = write(tmp_path / "found.mp4", b"x" * 64)
     run(tmp_path, found, [bad])  # with an ffmpeg that has the filter: its track is kept
-    assert made == ["fps=24/1,nosuchfilter=t=linear"] and read == [bad]
+    assert made == ["fps=24/1,zscale=t=linear"] and read == [bad]
 
     lacking_all_but_fps(monkeypatch)
     made.clear(), read.clear()
     o = run(tmp_path, found, [bad, good])
     old = next(x for x in o.tried if x.job == "jobOld")
-    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    assert "zscale" in old.problem.message and not original_gap(old), old
     assert read == [good] and o.tests == 1, (
         "the job is not read, and is no test the error chance is split over"
     )
@@ -1258,7 +1258,7 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     src.unlink()  # its original gone too: still the filter, never Relink
     o = run(tmp_path, found, [bad])
     old = o.tried[0]
-    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    assert "zscale" in old.problem.message and not original_gap(old), old
     w = words(o, None)
     assert o.answer is Answer.INCOMPLETE and "Relink" not in " ".join((w.headline, w.line, w.sure, w.how))
 
