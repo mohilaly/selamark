@@ -10,6 +10,7 @@ STORE/source/, and is the job's source. The copies are made as the Mark page mak
 name, default quality), with a fresh secret key as for any job (it marks real footage): the trace
 reads it from the store's key file.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -89,16 +90,47 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
     job = f"{JOB}_{date.today():%Y%m%d}"
     excerpt = store / "source" / f"{job}_source.mp4"
-    subprocess.run([ffmpeg_paths()[0], "-v", "error", "-y", "-ss", f"{a.start:.3f}", "-i", str(a.source), "-t",
-                    f"{a.seconds:.3f}", "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", str(excerpt)], check=True)
+    subprocess.run(
+        [
+            ffmpeg_paths()[0],
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            f"{a.start:.3f}",
+            "-i",
+            str(a.source),
+            "-t",
+            f"{a.seconds:.3f}",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c",
+            "copy",
+            str(excerpt),
+        ],
+        check=True,
+    )
     mj = MarkJob(excerpt, job, NAMES, kit, store / "keys", encoder=a.encoder)
     t0 = time.monotonic()
     manifest = embed(excerpt, kit, list(NAMES), job, settings_for(mj), store / "keys", visible=True)
     files = dict(zip(NAMES, (f for _, f in output_names(job, list(NAMES)))))
-    (kit / "README.txt").write_text(README.format(
-        minutes=round(a.seconds / 60), a=f'"{NAMES[0]}"', b=f'"{NAMES[1]}"', c=f'"{NAMES[2]}"',
-        a_file=files[NAMES[0]], b_file=files[NAMES[1]], c_file=files[NAMES[2]]), encoding="utf-8")
-    print(f"kit: {kit}\nkey: {manifest}\nsource: {excerpt}\nrender: {time.monotonic() - t0:.1f} s ({a.encoder})")
+    (kit / "README.txt").write_text(
+        README.format(
+            minutes=round(a.seconds / 60),
+            a=f'"{NAMES[0]}"',
+            b=f'"{NAMES[1]}"',
+            c=f'"{NAMES[2]}"',
+            a_file=files[NAMES[0]],
+            b_file=files[NAMES[1]],
+            c_file=files[NAMES[2]],
+        ),
+        encoding="utf-8",
+    )
+    print(
+        f"kit: {kit}\nkey: {manifest}\nsource: {excerpt}\nrender: {time.monotonic() - t0:.1f} s ({a.encoder})"
+    )
     return 0
 
 

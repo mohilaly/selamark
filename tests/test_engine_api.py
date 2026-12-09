@@ -1,5 +1,6 @@
 """The engine surface the desktop app drives: ffmpeg lookup, encoders, frames, name cards,
 progress and cancel."""
+
 import json
 import subprocess
 import sys
@@ -17,20 +18,55 @@ from sela_mark.detect import detect, mark_given, mark_residual, recipient_code
 from sela_mark.embed import Manifest, Settings, embed, preview_card, render_visible
 from sela_mark.errors import NoFfmpeg, NotAVideo
 from sela_mark.progress import Cancelled
-from sela_mark.video import ENCODERS, available_encoders, ffmpeg_paths, grab_frame, probe, read_yuv, source_chain
+from sela_mark.video import (
+    ENCODERS,
+    available_encoders,
+    ffmpeg_paths,
+    grab_frame,
+    probe,
+    read_yuv,
+    source_chain,
+)
 
 AR, LAT = "سارة المثال", "Sarah Al-Example"
-CARD = Settings(header="نسخة خاصة لعناية الفنان", footer="نسخة خاصة لعناية الفنان {name} · يمنع النشر أو التداول")
+CARD = Settings(
+    header="نسخة خاصة لعناية الفنان", footer="نسخة خاصة لعناية الفنان {name} · يمنع النشر أو التداول"
+)
 
 
 @pytest.fixture(scope="module")
 def clip(tmp_path_factory):
     """10 s of moving, textured picture with sound, odd-sized so the source chain crops it."""
     path = tmp_path_factory.mktemp("api") / "clip.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=641x361:r=24:d=10",
-                    "-f", "lavfi", "-i", "sine=d=10", "-vf", "noise=alls=6:allf=t",
-                    "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv444p", "-c:a", "aac", "-shortest",
-                    str(path)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=641x361:r=24:d=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=10",
+            "-vf",
+            "noise=alls=6:allf=t",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "14",
+            "-pix_fmt",
+            "yuv444p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(path),
+        ],
+        check=True,
+    )
     return path
 
 
@@ -85,17 +121,19 @@ def test_grab_frame_is_the_frame_embed_reads(clip):
     luma = 16 + (65.481 * rgb[..., 0] + 128.553 * rgb[..., 1] + 24.966 * rgb[..., 2]) / 255
     frames = [y.astype(np.float32) for y, _, _ in read_yuv(clip, source_chain(info), size)]
     err = [float(np.abs(luma - f).mean()) for f in frames]
-    assert int(np.argmin(err)) == 48 and err[48] < 3          # 2.0 s at 24 fps
+    assert int(np.argmin(err)) == 48 and err[48] < 3  # 2.0 s at 24 fps
 
 
 @pytest.mark.slow
 def test_grab_frame_given_the_probe_reads_the_same_frame_without_probing(clip, monkeypatch):
     from sela_mark import video
+
     info = probe(clip)
     want = grab_frame(clip, 2.0, (320, 180))
 
     def no_probe(*a, **kw):
         raise AssertionError("probed again")
+
     monkeypatch.setattr(video, "probe", no_probe)
     assert np.array_equal(grab_frame(clip, 2.0, (320, 180), info=info), want)
 
@@ -119,6 +157,7 @@ def test_grab_frame_past_the_end_is_refused(clip):
 
 # ---- name card ----
 
+
 def _ink(im: Image.Image) -> np.ndarray:
     return np.asarray(im)[..., 3] > 0
 
@@ -127,16 +166,18 @@ def test_arabic_and_latin_names_render():
     for name in (AR, LAT):
         ink = _ink(preview_card(name, (1280, 720), CARD))
         name_band = ink[330:420]
-        assert name_band[:, :427].any() and name_band[:, 853:].any()      # the name in each side third
-        assert ink[270:330].any() and ink[620:690].any()                  # header above it, footer below
+        assert name_band[:, :427].any() and name_band[:, 853:].any()  # the name in each side third
+        assert ink[270:330].any() and ink[620:690].any()  # header above it, footer below
         assert not ink[:, 0].any() and not ink[:, -1].any()
 
 
 def test_arabic_letters_are_joined():
     """Shaped Arabic joins its letters; with joining blocked (zero-width non-joiners) the same
     letters take their fuller stand-alone forms. Unshaped text would draw both the same."""
+
     def ink(text):
         return _ink(preview_card(text, (1280, 720), Settings())).sum()
+
     assert ink("محمد") < 0.9 * ink("‌".join("محمد"))
 
 
@@ -151,14 +192,16 @@ def test_font_settings_choose_the_face(tmp_path):
 def _footer(footer: str, name: str) -> np.ndarray:
     """The footer's ink, cropped to its letters and softened by a 3 px blur, since each line is
     centred at its own sub-pixel offset."""
-    band = np.asarray(preview_card(name, (1280, 720), Settings(footer=footer)))[600:700, :, 3].astype(np.float32)
+    band = np.asarray(preview_card(name, (1280, 720), Settings(footer=footer)))[600:700, :, 3].astype(
+        np.float32
+    )
     cols = np.flatnonzero(band.max(0) > 0)
-    band = np.pad(band[:, cols[0]:cols[-1] + 1], 1)
+    band = np.pad(band[:, cols[0] : cols[-1] + 1], 1)
     return sum(np.roll(band, (dy, dx), (0, 1)) for dy in (-1, 0, 1) for dx in (-1, 0, 1))
 
 
 def _starts_with(line: np.ndarray, part: np.ndarray, at_right: bool = False) -> float:
-    piece = line[:, -part.shape[1]:] if at_right else line[:, :part.shape[1]]
+    piece = line[:, -part.shape[1] :] if at_right else line[:, : part.shape[1]]
     return float(np.corrcoef(piece.ravel(), part.ravel())[0, 1])
 
 
@@ -211,6 +254,7 @@ def test_unknown_encoder_is_refused(tmp_path, clip):
 
 # ---- a marked job, with progress recorded ----
 
+
 @pytest.fixture(scope="module")
 def marked(clip, tmp_path_factory):
     """Two copies with visible cards, made in two batches, with every progress report and every
@@ -222,12 +266,14 @@ def marked(clip, tmp_path_factory):
         def __init__(self, *a, **kw):
             spawned.append(kw)
             super().__init__(*a, **kw)
+
     mp = pytest.MonkeyPatch()
     mp.setattr(subprocess, "Popen", Spy)
     try:
         s = Settings(header=CARD.header, footer=CARD.footer, parallel=1)
-        man = embed(clip, d / "out", [AR, LAT], "mk", s, d / "keys", progress=reports.append,
-                    key=bytes(range(32)))   # a fixed key: a 10 s clip with a random one is sometimes too weak to name
+        man = embed(
+            clip, d / "out", [AR, LAT], "mk", s, d / "keys", progress=reports.append, key=bytes(range(32))
+        )  # a fixed key: a 10 s clip with a random one is sometimes too weak to name
     finally:
         mp.undo()
     return dict(out=d / "out", manifest=man, reports=reports, spawned=spawned, settings=s)
@@ -237,8 +283,23 @@ def marked(clip, tmp_path_factory):
 def leak(marked):
     """The Arabic-named copy, scaled down and re-compressed."""
     path = marked["out"].parent / "leak.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(next(marked["out"].glob("mk_r001_*.mp4"))),
-                    "-vf", "scale=480:-2", "-b:v", "500k", "-an", str(path)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(next(marked["out"].glob("mk_r001_*.mp4"))),
+            "-vf",
+            "scale=480:-2",
+            "-b:v",
+            "500k",
+            "-an",
+            str(path),
+        ],
+        check=True,
+    )
     return path
 
 
@@ -252,10 +313,12 @@ def _check_progress(reports, stages):
 @pytest.mark.slow
 def test_embed_progress_is_smooth_and_reaches_the_end(marked):
     reports = marked["reports"]
-    _check_progress(reports, ["prepare", "encode", "verify", "publish", "reference"])   # the reference: after the copies
+    _check_progress(
+        reports, ["prepare", "encode", "verify", "publish", "reference"]
+    )  # the reference: after the copies
     encode = [r for r in reports if r.stage == "encode"]
-    assert len({round(r.done, 3) for r in encode}) >= 20                 # a smooth bar
-    assert len(encode) < 0.6 * 2 * 240                                   # not one report per frame
+    assert len({round(r.done, 3) for r in encode}) >= 20  # a smooth bar
+    assert len(encode) < 0.6 * 2 * 240  # not one report per frame
 
 
 @pytest.mark.slow
@@ -271,7 +334,7 @@ def test_encode_reports_name_the_batch_being_encoded(marked):
 
 @pytest.mark.slow
 def test_every_engine_process_runs_without_a_window(marked):
-    assert len(marked["spawned"]) >= 5               # probe, decoders, encoders, frame counts
+    assert len(marked["spawned"]) >= 5  # probe, decoders, encoders, frame counts
     for kw in marked["spawned"]:
         if sys.platform == "win32":
             assert kw.get("creationflags", 0) & subprocess.CREATE_NO_WINDOW
@@ -291,6 +354,7 @@ def test_copy_carries_the_previewed_card(marked, clip):
         card = np.asarray(preview_card(name, size, marked["settings"])).astype(np.float32)
         a = card[..., 3:] / 255
         return a * (card[..., :3] - src), a[..., 0] > 0
+
     mine, here = card_change(LAT)
     other, there = card_change(AR)
     both = here | there
@@ -305,8 +369,12 @@ def test_detect_progress_and_verdict(marked, leak):
     assert res.accused == [AR] and res.verdict == "match"
     _check_progress(reports, ["hash", "align", "read", "score"])
     reports.clear()
-    exact = detect(marked["manifest"], next(marked["out"].glob("mk_r001_*.mp4")), log=lambda *_: None,
-                   progress=reports.append)
+    exact = detect(
+        marked["manifest"],
+        next(marked["out"].glob("mk_r001_*.mp4")),
+        log=lambda *_: None,
+        progress=reports.append,
+    )
     assert exact.verdict == "exact copy" and reports[-1].done == 1.0
 
 
@@ -359,16 +427,19 @@ def test_mark_residual_shows_the_hidden_mark(marked, clip, tmp_path):
     """The difference detect reads at one moment: clear in a marked copy, next to nothing in the
     same picture re-encoded without a mark."""
     plain = tmp_path / "plain.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-c:v", "libx264", "-crf", "17", "-an",
-                    str(plain)], check=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-c:v", "libx264", "-crf", "17", "-an", str(plain)],
+        check=True,
+    )
     m = Manifest.load(marked["manifest"])
 
     def rms(path):
         r = mark_residual(marked["manifest"], path, None, 100, 100)
         assert r.shape == pt.grid_size(m.width, m.height)[::-1]
-        return float(np.sqrt(np.mean(r ** 2)))
+        return float(np.sqrt(np.mean(r**2)))
+
     copy = rms(next(marked["out"].glob("mk_r002_*.mp4")))
-    assert copy > 3 * rms(plain) and rms(clip) < 1e-3      # the test clip is noisy: its re-encode is too
+    assert copy > 3 * rms(plain) and rms(clip) < 1e-3  # the test clip is noisy: its re-encode is too
 
 
 @pytest.mark.slow
@@ -381,22 +452,30 @@ def test_mark_given_is_the_mark_the_copy_holds(marked):
     codes = {rid: recipient_code(marked["manifest"], rid) for rid in (a, b)}
     n_segs = -(-m.n_frames // m.seg_frames)
     assert codes[a].shape == (n_segs, 4) and set(np.unique(codes[a])) <= {-1, 1}
-    seg = next(k for k in range(1, n_segs - 1) if np.all(codes[a][k] == -codes[b][k]) or
-               np.sum(codes[a][k] != codes[b][k]) >= 3)      # a second their copies were painted (nearly) opposite
+    seg = next(
+        k
+        for k in range(1, n_segs - 1)
+        if np.all(codes[a][k] == -codes[b][k]) or np.sum(codes[a][k] != codes[b][k]) >= 3
+    )  # a second their copies were painted (nearly) opposite
     frame = seg * m.seg_frames + m.seg_frames // 2
 
     def alike(x, y):
         return float(np.sum(x * y) / (np.linalg.norm(x) * np.linalg.norm(y)))
+
     given = {rid: mark_given(marked["manifest"], None, frame, rid) for rid in (a, b)}
-    found = {rid: mark_residual(marked["manifest"], marked["out"] / r.file, None, frame, frame)
-             for rid, r in zip((a, b), m.recipients)}
+    found = {
+        rid: mark_residual(marked["manifest"], marked["out"] / r.file, None, frame, frame)
+        for rid, r in zip((a, b), m.recipients)
+    }
     for rid in (a, b):
         assert given[rid].shape == found[rid].shape == pt.grid_size(m.width, m.height)[::-1]
         assert 0.3 < float(np.sqrt(np.mean(given[rid] ** 2))) < 3, "in grey levels, about the strength set"
     assert alike(given[a], found[a]) > 0.5 and alike(given[b], found[b]) > 0.5
     assert alike(given[a], found[b]) < 0 and alike(given[b], found[a]) < 0
     edge = mark_given(marked["manifest"], None, seg * m.seg_frames, a)
-    assert np.abs(edge).max() < 0.5 * np.abs(given[a]).max(), "it fades in at the start of each segment, as painted"
+    assert np.abs(edge).max() < 0.5 * np.abs(given[a]).max(), (
+        "it fades in at the start of each segment, as painted"
+    )
     assert mark_given(marked["manifest"], None, frame, "r999") is None
     assert mark_given(marked["manifest"], None, m.n_frames + 5 * m.seg_frames, a) is None
     assert recipient_code(marked["manifest"], "r999") is None
@@ -423,6 +502,7 @@ def test_the_evidence_keeps_each_bit_as_it_was_read(marked, leak):
 @pytest.mark.slow
 def test_the_command_line_json_is_unchanged(marked, leak, tmp_path):
     from sela_mark.cli import main
+
     assert main(["detect", str(marked["manifest"]), str(leak), "--json", str(tmp_path / "r.json")]) == 0
     got = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert "evidence" not in got and got["verdict"] == "match"
@@ -430,22 +510,34 @@ def test_the_command_line_json_is_unchanged(marked, leak, tmp_path):
 
 # ---- the rest of the engine contract: exact_result, activity_track, Memo ----
 
+
 @pytest.mark.slow
 def test_exact_result_is_detects_answer_for_an_issued_file(marked):
     from sela_mark.detect import exact_result
+
     m = Manifest.load(marked["manifest"])
     r = m.recipients[1]
     res = exact_result(m, r, epsilon=1e-5, tests=3)
-    assert (res.verdict, res.accused, res.epsilon, res.tests, res.usable_bits, res.total_bits) ==         ("exact copy", [r.name], 1e-5, 3, 0, m.n_bits)
+    assert (res.verdict, res.accused, res.epsilon, res.tests, res.usable_bits, res.total_bits) == (
+        "exact copy",
+        [r.name],
+        1e-5,
+        3,
+        0,
+        m.n_bits,
+    )
     assert res.rows == [dict(id=r.id, name=r.name, exact=True)]
     assert res.evidence.exact and res.evidence.n_frames == res.evidence.suspect_frames == m.n_frames
     json.dumps(asdict(res))
-    assert asdict(detect(marked["manifest"], marked["out"] / r.file, log=lambda *_: None)) ==         asdict(exact_result(m, r))
+    assert asdict(detect(marked["manifest"], marked["out"] / r.file, log=lambda *_: None)) == asdict(
+        exact_result(m, r)
+    )
 
 
 @pytest.mark.slow
 def test_activity_track_has_a_column_per_frame_and_reads_any_stretch(clip):
     from sela_mark.detect import activity_track
+
     info = probe(clip)
     chain = source_chain(info)
     ticks = []
@@ -453,7 +545,7 @@ def test_activity_track_has_a_column_per_frame_and_reads_any_stretch(clip):
     assert whole.shape == (2, 240) and len(ticks) == 240 and whole[:, 0].tolist() == [0.0, 0.0]
     assert np.array_equal(activity_track(clip, chain, lambda n: None, frames=48), whole[:, :48])
     later = activity_track(clip, chain, lambda n: None, start=5.0, frames=48)
-    assert later.shape == (2, 48) and np.array_equal(later[:, 1:], whole[:, 121:168])    # 5 s is frame 120
+    assert later.shape == (2, 48) and np.array_equal(later[:, 1:], whole[:, 121:168])  # 5 s is frame 120
     assert np.array_equal(activity_track(clip, chain, lambda n: None, threads=1), whole), "a capped decoder"
 
 
@@ -461,6 +553,7 @@ def test_activity_track_has_a_column_per_frame_and_reads_any_stretch(clip):
 def test_detect_takes_hashes_and_tracks_from_its_memo(marked, leak):
     from sela_mark.detect import Plain
     from sela_mark.errors import OriginalDiffers
+
     asked = []
 
     class Kept(Plain):
@@ -471,20 +564,27 @@ def test_detect_takes_hashes_and_tracks_from_its_memo(marked, leak):
         def track(self, path, chain, tick):
             asked.append(("track", Path(path).name))
             return super().track(path, chain, tick)
+
     plain = detect(marked["manifest"], leak, log=lambda *_: None)
     kept = detect(marked["manifest"], leak, log=lambda *_: None, memo=Kept())
     assert asdict(kept) == asdict(plain)
-    assert sorted(asked) == [("sha256", "clip.mp4"), ("sha256", "leak.mp4"), ("track", "clip.mp4"),
-                             ("track", "leak.mp4")]
+    assert sorted(asked) == [
+        ("sha256", "clip.mp4"),
+        ("sha256", "leak.mp4"),
+        ("track", "clip.mp4"),
+        ("track", "leak.mp4"),
+    ]
 
     class Wrong(Plain):
         def sha256(self, path, tick):
             return "0" * 64
+
     with pytest.raises(OriginalDiffers):
         detect(marked["manifest"], leak, log=lambda *_: None, memo=Wrong())
 
 
 # ---- cancel ----
+
 
 class CancelAt:
     """A progress listener and cancel token in one: cancels at the second report of `stage`."""
@@ -506,11 +606,19 @@ def test_cancelled_embed_leaves_nothing_behind(clip, tmp_path, monkeypatch, stag
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
     stop = CancelAt(stage)
     with pytest.raises(Cancelled):
-        embed(clip, tmp_path / "out", ["One", "Two", "Three"], "cx", Settings(parallel=2), tmp_path / "keys",
-              progress=stop, cancel=stop)
+        embed(
+            clip,
+            tmp_path / "out",
+            ["One", "Two", "Three"],
+            "cx",
+            Settings(parallel=2),
+            tmp_path / "keys",
+            progress=stop,
+            cancel=stop,
+        )
     for folder in ("out", "keys", "temp"):
         assert list((tmp_path / folder).iterdir()) == [], folder
-    embed(clip, tmp_path / "out", ["One"], "cx", Settings(), tmp_path / "keys", visible=False)   # no lock left
+    embed(clip, tmp_path / "out", ["One"], "cx", Settings(), tmp_path / "keys", visible=False)  # no lock left
 
 
 @pytest.mark.slow
@@ -520,6 +628,7 @@ def test_a_source_replaced_while_its_copies_are_made_publishes_nothing(clip, tmp
     import os
     import shutil
     from sela_mark.errors import SourceChanged
+
     src = tmp_path / "src.mp4"
     shutil.copy(clip, src)
     swapped = []
@@ -529,9 +638,19 @@ def test_a_source_replaced_while_its_copies_are_made_publishes_nothing(clip, tmp
             (tmp_path / "other.mp4").write_bytes(b"another film")
             os.replace(tmp_path / "other.mp4", src)
             swapped.append(p)
+
     with pytest.raises(SourceChanged, match="changed while"):
-        embed(src, tmp_path / "out", ["One"], "sw", Settings(), tmp_path / "keys", visible=False, progress=hear,
-              key=bytes(32))
+        embed(
+            src,
+            tmp_path / "out",
+            ["One"],
+            "sw",
+            Settings(),
+            tmp_path / "keys",
+            visible=False,
+            progress=hear,
+            key=bytes(32),
+        )
     assert swapped and list((tmp_path / "out").iterdir()) == [] and list((tmp_path / "keys").iterdir()) == []
 
 
@@ -547,12 +666,14 @@ def test_cancelled_detect_stops(marked, leak, stage):
 def spawned_ffmpeg(monkeypatch):
     """Every ffmpeg the engine starts from here on."""
     from sela_mark import video
+
     started, real = [], video._popen
 
     def spy(cmd, **kw):
         p = real(cmd, **kw)
         started.append(p)
         return p
+
     monkeypatch.setattr(video, "_popen", spy)
     return started
 
@@ -581,8 +702,9 @@ def contract() -> tuple[dict[str, set[str]], set[str]]:
     """The Engine contract as written: the names of its import block by engine module, and the
     error classes its "Failures a user can act on" paragraph names."""
     import re
+
     text = (ROOT / "docs" / "APP-PLAN.md").read_text(encoding="utf-8")
-    section = text[text.index("## Engine contract"):text.index("## App shape")]
+    section = text[text.index("## Engine contract") : text.index("## App shape")]
     names: dict[str, set[str]] = {}
     for module, listed in re.findall(r"^from (sela_mark\.\w+) import ([^#\n]+)", section, re.M):
         names.setdefault(module, set()).update(n.strip() for n in listed.split(",") if n.strip())
@@ -599,21 +721,26 @@ def engine_names(source: str) -> set[tuple[str, str]]:
     scope or order: a name used for two modules, or for a module and something else, can fail
     here though the code is within the contract, and never passes when it is not."""
     import ast
+
     tree = ast.parse(source)
     used: set[tuple[str, str]] = set()
-    modules: dict[str, set[str]] = {}      # a local name, and each engine module (or the package) it is bound to
+    modules: dict[str, set[str]] = {}  # a local name, and each engine module (or the package) it is bound to
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sela_mark":
             for a in node.names:
                 if node.module == "sela_mark" and not a.name.startswith("__"):
-                    modules.setdefault(a.asname or a.name, set()).add(f"sela_mark.{a.name}")   # from sela_mark import film
+                    modules.setdefault(a.asname or a.name, set()).add(
+                        f"sela_mark.{a.name}"
+                    )  # from sela_mark import film
                     used.add((f"sela_mark.{a.name}", ""))
                 else:
                     used.add((node.module, a.name))
         elif isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[0] == "sela_mark":
-                    modules.setdefault(a.asname or "sela_mark", set()).add(a.name if a.asname else "sela_mark")
+                    modules.setdefault(a.asname or "sela_mark", set()).add(
+                        a.name if a.asname else "sela_mark"
+                    )
                     if a.name != "sela_mark":
                         used.add((a.name, ""))
 
@@ -621,14 +748,23 @@ def engine_names(source: str) -> set[tuple[str, str]]:
         """The engine modules an expression may be: a bound name, or `sela_mark.<module>`."""
         if isinstance(node, ast.Name):
             return modules.get(node.id, set())
-        if isinstance(node, ast.Attribute) and "sela_mark" in modules_of(node.value) and not node.attr.startswith("__"):
+        if (
+            isinstance(node, ast.Attribute)
+            and "sela_mark" in modules_of(node.value)
+            and not node.attr.startswith("__")
+        ):
             return {f"sela_mark.{node.attr}"}
         return set()
-    while True:                             # api = film; again = api
+
+    while True:  # api = film; again = api
         before = sum(len(m) for m in modules.values())
         for node in ast.walk(tree):
             value = getattr(node, "value", None)
-            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and value is not None and modules_of(value):
+            if (
+                isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+                and value is not None
+                and modules_of(value)
+            ):
                 for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
                     if isinstance(t, ast.Name):
                         modules.setdefault(t.id, set()).update(modules_of(value))
@@ -648,26 +784,45 @@ def engine_names(source: str) -> set[tuple[str, str]]:
 
 def app_uses() -> set[tuple[str, str, str]]:
     """Every engine name the app's modules use, each with the app file that uses it."""
-    return {(module, name, path.name) for path in sorted((ROOT / "selamark_app").rglob("*.py"))
-            for module, name in engine_names(path.read_text(encoding="utf-8"))}
+    return {
+        (module, name, path.name)
+        for path in sorted((ROOT / "selamark_app").rglob("*.py"))
+        for module, name in engine_names(path.read_text(encoding="utf-8"))
+    }
 
 
 def test_the_contract_check_sees_an_engine_module_under_any_name():
     """The check read only `module.name` on the name a module was imported under: a module given
     another name, or reached through the package, was used unseen."""
     cases = {
-        "from sela_mark import keys\napi = keys\nagain = api\nagain.uniform(1)":
-            {("sela_mark.keys", ""), ("sela_mark.keys", "uniform")},
-        "import sela_mark.embed\nsela_mark.embed._secret()":
-            {("sela_mark.embed", ""), ("sela_mark.embed", "_secret")},
-        "import sela_mark.video as v\nw = v\nw.probe('x')":
-            {("sela_mark.video", ""), ("sela_mark.video", "probe")},
-        "import sela_mark\nprint(sela_mark.__version__)\nsela_mark.film.look()":
-            {("sela_mark", "__version__"), ("sela_mark.film", ""), ("sela_mark.film", "look")},
-        "from sela_mark.video import probe as p\nfrom sela_mark import __version__":
-            {("sela_mark.video", "probe"), ("sela_mark", "__version__")},
-        "from sela_mark import detect, video\napi = detect\napi.probe('x')\napi = video":      # either module, whatever the order
-            {("sela_mark.detect", ""), ("sela_mark.video", ""), ("sela_mark.detect", "probe"), ("sela_mark.video", "probe")},
+        "from sela_mark import keys\napi = keys\nagain = api\nagain.uniform(1)": {
+            ("sela_mark.keys", ""),
+            ("sela_mark.keys", "uniform"),
+        },
+        "import sela_mark.embed\nsela_mark.embed._secret()": {
+            ("sela_mark.embed", ""),
+            ("sela_mark.embed", "_secret"),
+        },
+        "import sela_mark.video as v\nw = v\nw.probe('x')": {
+            ("sela_mark.video", ""),
+            ("sela_mark.video", "probe"),
+        },
+        "import sela_mark\nprint(sela_mark.__version__)\nsela_mark.film.look()": {
+            ("sela_mark", "__version__"),
+            ("sela_mark.film", ""),
+            ("sela_mark.film", "look"),
+        },
+        "from sela_mark.video import probe as p\nfrom sela_mark import __version__": {
+            ("sela_mark.video", "probe"),
+            ("sela_mark", "__version__"),
+        },
+        "from sela_mark import detect, video\napi = detect\napi.probe('x')\napi = video":  # either module, whatever the order
+        {
+            ("sela_mark.detect", ""),
+            ("sela_mark.video", ""),
+            ("sela_mark.detect", "probe"),
+            ("sela_mark.video", "probe"),
+        },
         "import json\nfilm = json\nfilm.loads('1')": set(),
     }
     for source, uses in cases.items():
@@ -681,15 +836,26 @@ def test_the_app_uses_only_the_engine_names_the_contract_lists():
     import importlib
 
     from sela_mark import errors
+
     names, errors_said = contract()
     named_errors = {c.__name__ for c in errors.EngineError.__subclasses__()}
     assert errors_said == named_errors, "docs/APP-PLAN.md names every engine error, and only those"
-    allowed = {**names, "sela_mark.errors": names.get("sela_mark.errors", set()) | named_errors,
-               "sela_mark": {"__version__", "__file__"}}
-    outside = sorted((module, name, where) for module, name, where in app_uses()
-                     if (name not in allowed.get(module, set()) if name else module not in allowed))
-    assert not outside, f"engine names the app uses but docs/APP-PLAN.md's Engine contract does not list: {outside}"
-    private = sorted((m, n) for m, listed in allowed.items() for n in listed if n.startswith("_") and m != "sela_mark")
+    allowed = {
+        **names,
+        "sela_mark.errors": names.get("sela_mark.errors", set()) | named_errors,
+        "sela_mark": {"__version__", "__file__"},
+    }
+    outside = sorted(
+        (module, name, where)
+        for module, name, where in app_uses()
+        if (name not in allowed.get(module, set()) if name else module not in allowed)
+    )
+    assert not outside, (
+        f"engine names the app uses but docs/APP-PLAN.md's Engine contract does not list: {outside}"
+    )
+    private = sorted(
+        (m, n) for m, listed in allowed.items() for n in listed if n.startswith("_") and m != "sela_mark"
+    )
     assert not private, f"the contract lists private names: {private}"
     for module, listed in names.items():
         mod = importlib.import_module(module)
@@ -699,19 +865,22 @@ def test_the_app_uses_only_the_engine_names_the_contract_lists():
 
 # ---- named refusals the engine raises itself (they were only ever built by hand in a test) ----
 
+
 def test_a_job_name_with_a_space_is_refused_by_name_before_any_work(tmp_path):
     from sela_mark.embed import output_names
     from sela_mark.errors import BadJobName
+
     with pytest.raises(BadJobName) as e:
         output_names("my job", ["Name One"])
     assert isinstance(e.value, ValueError), "also the built-in type it was before"
-    with pytest.raises(BadJobName):         # embed refuses before it reads the source or makes a folder's file
+    with pytest.raises(BadJobName):  # embed refuses before it reads the source or makes a folder's file
         embed(tmp_path / "none.mp4", tmp_path / "out", ["Name One"], "my job", Settings(), tmp_path / "keys")
     assert not (tmp_path / "out").exists() and not (tmp_path / "keys").exists()
 
 
 def test_a_key_file_of_another_scheme_is_refused_by_name(tmp_path):
     from sela_mark.errors import OtherScheme
+
     key = tmp_path / "old.manifest.json"
     key.write_text(json.dumps(dict(scheme="selamark-v1", job="old", recipients=[])), encoding="utf-8")
     with pytest.raises(OtherScheme) as e:
@@ -723,8 +892,9 @@ def test_a_file_with_a_single_frame_is_too_short_to_line_up(monkeypatch):
     import sela_mark.detect as dt
     from sela_mark.detect import activity_track
     from sela_mark.errors import TooShort
+
     one = np.zeros((dt.TRACK[1], dt.TRACK[0]), np.uint8)
-    monkeypatch.setattr(dt, "read_luma", lambda *a, **k: (f for f in [one]))     # a reader, as read_luma is
+    monkeypatch.setattr(dt, "read_luma", lambda *a, **k: (f for f in [one]))  # a reader, as read_luma is
     with pytest.raises(TooShort) as e:
         activity_track(Path("still.mp4"), "fps=24/1", lambda n: None)
     assert e.value.path == Path("still.mp4") and isinstance(e.value, ValueError)

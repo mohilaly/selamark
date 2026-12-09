@@ -2,6 +2,7 @@
 https only. A page (YouTube and the like, or any HTML) is refused before its body is read, a
 redirect to this computer or the local network is refused, a file over the size cap stops with a
 sentence, and Cancel leaves no partial file. Served from a local server on 127.0.0.1: no network."""
+
 import http.server
 import threading
 import time
@@ -36,11 +37,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/film.mp4":
             self.head(200, "video/mp4", len(VIDEO))
             self.wfile.write(VIDEO)
-        elif self.path == "/go":                                    # a redirect on the same server
+        elif self.path == "/go":  # a redirect on the same server
             self.head(302, None, 0, {"Location": f"{base}/film.mp4"})
         elif self.path == "/to-video-site":
             self.head(302, None, 0, {"Location": "https://www.youtube.com/watch?v=abc"})
-        elif self.path in ("/page", "/big"):     # headers now; the body only once the test lets it go
+        elif self.path in ("/page", "/big"):  # headers now; the body only once the test lets it go
             self.head(200, "text/html; charset=utf-8" if self.path == "/page" else "video/mp4", 50_000_000)
             s.release.wait(10)
             try:
@@ -51,7 +52,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/html-as-file":
             self.head(200, "application/octet-stream", 1000)
             self.wfile.write(b"<!DOCTYPE html><html>" + bytes(979))
-        elif self.path in ("/endless", "/slow"):             # no length given: chunks until the client goes
+        elif self.path in ("/endless", "/slow"):  # no length given: chunks until the client goes
             self.head(200, "video/mp4")
             try:
                 for _ in range(10_000):
@@ -78,8 +79,9 @@ def server():
 
 def test_a_direct_link_is_fetched_with_a_generic_name_and_nothing_about_the_user(server, tmp_path):
     seen = []
-    got = fetch.fetch(f"{server.url}/go", tmp_path, progress=lambda n, total: seen.append((n, total)),
-                      refuse_local=False)
+    got = fetch.fetch(
+        f"{server.url}/go", tmp_path, progress=lambda n, total: seen.append((n, total)), refuse_local=False
+    )
     assert got.read_bytes() == VIDEO and got.parent == tmp_path and got.name == "film.mp4"
     assert seen and seen[-1] == (len(VIDEO), len(VIDEO)), "progress is told as the bytes come in"
     assert [p for p, _ in server.seen] == ["/go", "/film.mp4"], "the redirect was followed"
@@ -90,8 +92,17 @@ def test_a_direct_link_is_fetched_with_a_generic_name_and_nothing_about_the_user
     assert again != got and again.read_bytes() == VIDEO, "a second fetch of the same name does not overwrite"
 
 
-@pytest.mark.parametrize("url", ["ftp://example.com/film.mp4", "file:///C:/film.mp4", "javascript:alert(1)",
-                                 "example.com/film.mp4", "https://user:secret@example.com/film.mp4", "https://"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://example.com/film.mp4",
+        "file:///C:/film.mp4",
+        "javascript:alert(1)",
+        "example.com/film.mp4",
+        "https://user:secret@example.com/film.mp4",
+        "https://",
+    ],
+)
 def test_only_http_and_https_links_to_a_file_are_taken(url, tmp_path):
     with pytest.raises(fetch.FetchError) as e:
         fetch.fetch(url, tmp_path)
@@ -99,15 +110,27 @@ def test_only_http_and_https_links_to_a_file_are_taken(url, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("url", ["https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
-                                 "https://m.facebook.com/x/videos/1", "https://www.instagram.com/reel/x/",
-                                 "https://www.tiktok.com/@x/video/1", "https://x.com/x/status/1",
-                                 "https://twitter.com/x/status/1", "https://t.me/x/1", "https://vimeo.com/1"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=abc",
+        "https://youtu.be/abc",
+        "https://m.facebook.com/x/videos/1",
+        "https://www.instagram.com/reel/x/",
+        "https://www.tiktok.com/@x/video/1",
+        "https://x.com/x/status/1",
+        "https://twitter.com/x/status/1",
+        "https://t.me/x/1",
+        "https://vimeo.com/1",
+    ],
+)
 def test_a_video_site_is_refused_without_asking_it_anything(url, tmp_path):
     with pytest.raises(fetch.FetchError) as e:
         fetch.fetch(url, tmp_path)
     assert str(e.value) == fetch.PAGE_WORDS
-    assert "This is a page, not a video file. SELAMARK does not download from video sites." in fetch.PAGE_WORDS
+    assert (
+        "This is a page, not a video file. SELAMARK does not download from video sites." in fetch.PAGE_WORDS
+    )
     assert "then drop the file here" in fetch.PAGE_WORDS
 
 
@@ -144,14 +167,16 @@ def test_a_redirect_to_this_computer_is_refused(server, tmp_path):
 
 
 def test_a_file_over_the_cap_stops_with_a_sentence(server, tmp_path):
-    with pytest.raises(fetch.FetchError) as e:                  # it says its size: refused before the body
+    with pytest.raises(fetch.FetchError) as e:  # it says its size: refused before the body
         fetch.fetch(f"{server.url}/big", tmp_path, cap=1_000_000, refuse_local=False)
     assert str(e.value) == fetch.too_big_words(1_000_000, False)
     assert not server.body_sent.is_set()
-    with pytest.raises(fetch.FetchError) as e:                  # it does not: stopped once past the cap
+    with pytest.raises(fetch.FetchError) as e:  # it does not: stopped once past the cap
         fetch.fetch(f"{server.url}/endless", tmp_path, cap=1_000_000, refuse_local=False)
     assert str(e.value) == fetch.too_big_words(1_000_000, False) and not list(tmp_path.iterdir())
-    assert "larger than SELAMARK fetches" in fetch.too_big_words(20e9, False) and "20 GB" in fetch.too_big_words(20e9, False)
+    assert "larger than SELAMARK fetches" in fetch.too_big_words(
+        20e9, False
+    ) and "20 GB" in fetch.too_big_words(20e9, False)
     assert "free space" in fetch.too_big_words(3e9, True)
 
 
@@ -170,6 +195,7 @@ def test_cancel_stops_the_download_and_leaves_no_partial_file(server, tmp_path):
         seen.append(n)
         if n > 200_000:
             cancel.set()
+
     with pytest.raises(fetch.FetchCancelled):
         fetch.fetch(f"{server.url}/slow", tmp_path, cancel=cancel, progress=progress, refuse_local=False)
     assert seen and seen[-1] < 2_000_000 and not list(tmp_path.iterdir())

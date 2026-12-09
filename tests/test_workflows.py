@@ -1,6 +1,7 @@
 """The GitHub Actions workflows: every action pinned to a full commit SHA, no checkout keeps the
 token, read-only by default, and write access only in the job that publishes from a tag, which
 a pull request, a label or a run by hand can never reach."""
+
 import re
 from pathlib import Path
 
@@ -14,7 +15,7 @@ TAG_ONLY = ("github.event_name == 'push'", "startsWith(github.ref, 'refs/tags/v'
 
 def load(path: Path) -> dict:
     flow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    flow["on"] = flow.pop(True, flow.get("on"))         # YAML 1.1 reads the key `on` as True
+    flow["on"] = flow.pop(True, flow.get("on"))  # YAML 1.1 reads the key `on` as True
     return flow
 
 
@@ -36,11 +37,14 @@ def test_there_are_workflows():
 
 @pytest.mark.parametrize("path", FLOWS, ids=lambda p: p.name)
 def test_every_action_is_pinned_to_a_full_commit_sha_with_its_version(path):
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if re.match(r"\s*(- )?uses:", ln)]
+    lines = [
+        ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if re.match(r"\s*(- )?uses:", ln)
+    ]
     assert lines
     for ln in lines:
-        assert re.fullmatch(r"(- )?uses: [\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*", ln), \
+        assert re.fullmatch(r"(- )?uses: [\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*", ln), (
             f"{path.name}: {ln!r} is not pinned to a commit SHA with a version comment"
+        )
 
 
 @pytest.mark.parametrize("path", FLOWS, ids=lambda p: p.name)
@@ -54,8 +58,9 @@ def test_no_checkout_keeps_the_token(path):
 def test_read_only_unless_a_job_says_otherwise(path):
     flow = load(path)
     assert flow.get("permissions") == {"contents": "read"}, f"{path.name}: top-level permissions"
-    assert not {"pull_request_target", "workflow_run"} & set(flow["on"]), \
+    assert not {"pull_request_target", "workflow_run"} & set(flow["on"]), (
         f"{path.name}: a trigger that runs with a write token on someone else's code"
+    )
 
 
 @pytest.mark.parametrize("path", FLOWS, ids=lambda p: p.name)
@@ -67,11 +72,15 @@ def test_write_access_only_in_a_job_that_runs_on_a_pushed_tag(path):
         if not writes(job.get("permissions")):
             continue
         cond = re.sub(r"\s+", " ", str(job.get("if", "")))
-        assert all(c in cond for c in TAG_ONLY) and "||" not in cond and "!" not in cond, \
+        assert all(c in cond for c in TAG_ONLY) and "||" not in cond and "!" not in cond, (
             f"{path.name}: job {name} can write but its if ({cond!r}) does not require a pushed v* tag"
-        assert "tags" in ((flow["on"].get("push") or {}) if isinstance(flow["on"], dict) else {}), \
+        )
+        assert "tags" in ((flow["on"].get("push") or {}) if isinstance(flow["on"], dict) else {}), (
             f"{path.name}: job {name} can write but the workflow is not started by tags"
-        assert job["permissions"] == {"contents": "write"}, f"{path.name}: job {name} asks for more than contents"
+        )
+        assert job["permissions"] == {"contents": "write"}, (
+            f"{path.name}: job {name} asks for more than contents"
+        )
 
 
 def test_ci_never_writes():
@@ -116,8 +125,12 @@ def test_ci_checks_every_commit_of_a_pull_request_on_its_own():
     CI checks each commit's own tree and message, not only the last tree."""
     flow = load(ROOT / ".github" / "workflows" / "ci.yml")
     runs = [s.get("run", "") for _, s in steps(flow)]
-    assert any("tools/check_public.py --commits" in r and "pull_request.base.sha" in r
-               and "pull_request.head.sha" in r for r in runs)
+    assert any(
+        "tools/check_public.py --commits" in r
+        and "pull_request.base.sha" in r
+        and "pull_request.head.sha" in r
+        for r in runs
+    )
 
 
 def test_the_windows_ffmpeg_is_built_on_linux_from_the_pins_and_handed_to_the_windows_jobs():
@@ -127,11 +140,17 @@ def test_the_windows_ffmpeg_is_built_on_linux_from_the_pins_and_handed_to_the_wi
         flow = load(ROOT / ".github" / "workflows" / name)
         job = flow["jobs"]["ffmpeg-windows"]
         assert job["runs-on"].startswith("ubuntu"), name
-        assert "python3 packaging/fetch_ffmpeg.py --ensure windows" in [s.get("run", "") for s in job["steps"]]
+        assert "python3 packaging/fetch_ffmpeg.py --ensure windows" in [
+            s.get("run", "") for s in job["steps"]
+        ]
         [cache] = [s for s in job["steps"] if s.get("uses", "").startswith("actions/cache@")]
         assert "hashFiles('packaging/fetch_ffmpeg.py')" in cache["with"]["key"], "a new pin builds it again"
         assert "ffmpeg-windows" in flow["jobs"][user]["needs"], name
-        got = [s for s in flow["jobs"][user]["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+        got = [
+            s
+            for s in flow["jobs"][user]["steps"]
+            if s.get("uses", "").startswith("actions/download-artifact@")
+        ]
         assert any(s["with"].get("name") == "ffmpeg-windows" for s in got), name
 
 
@@ -140,11 +159,15 @@ def test_the_macos_ffmpeg_is_built_from_the_pins_on_the_runner_with_the_pinned_x
         flow = load(ROOT / ".github" / "workflows" / name)
         runs = "\n".join(s.get("run", "") for s in flow["jobs"][job]["steps"])
         assert "packaging/fetch_ffmpeg.py --ensure" in runs, name
-        [cache] = [s for s in flow["jobs"][job]["steps"]
-                   if s.get("uses", "").startswith("actions/cache@") and "ffmpeg" in s["with"]["path"]]
+        [cache] = [
+            s
+            for s in flow["jobs"][job]["steps"]
+            if s.get("uses", "").startswith("actions/cache@") and "ffmpeg" in s["with"]["path"]
+        ]
         assert cache["with"]["key"] == "ffmpeg-macos-${{ hashFiles('packaging/fetch_ffmpeg.py') }}"
-    assert load(ROOT / ".github" / "workflows" / "release.yml")["jobs"]["macos"]["runs-on"] == "macos-15", \
+    assert load(ROOT / ".github" / "workflows" / "release.yml")["jobs"]["macos"]["runs-on"] == "macos-15", (
         "the image that carries Xcode 16.4"
+    )
 
 
 def test_the_release_pins_the_inno_setup_compiler():
@@ -171,9 +194,13 @@ def test_no_release_is_drafted_before_the_engine_tests_pass_on_both_systems():
         job = jobs[name]
         assert job["runs-on"].startswith(system), name
         [tests] = [s["run"] for s in job["steps"] if "pytest" in s.get("run", "")]
-        assert "not slow" not in tests and " -m " not in tests, f"{name}: the slow tests are the engine's proof"
+        assert "not slow" not in tests and " -m " not in tests, (
+            f"{name}: the slow tests are the engine's proof"
+        )
         assert "tests --ignore=tests/app" in tests, f"{name}: every engine test"
-        assert job["env"]["SELAMARK_FFMPEG_DIR"].endswith(f"packaging/ffmpeg/{system}"), f"{name}: the pinned ffmpeg"
+        assert job["env"]["SELAMARK_FFMPEG_DIR"].endswith(f"packaging/ffmpeg/{system}"), (
+            f"{name}: the pinned ffmpeg"
+        )
         assert any(f"fetch_ffmpeg.py --ensure {system}" in s.get("run", "") for s in job["steps"]), name
         assert name in jobs["publish"]["needs"], f"publish waits for {name}"
         assert not writes(job.get("permissions"))

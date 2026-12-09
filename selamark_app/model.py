@@ -3,6 +3,7 @@
 Pure Python: no Qt and no engine calls, so every rule here is testable on its own and the
 child process can unpickle these types without importing the UI.
 """
+
 from __future__ import annotations
 
 import csv
@@ -56,7 +57,7 @@ class IllegalTransition(RuntimeError):
 
 class ProblemKind(Enum):
     GENERAL = "general"
-    INPUT = "input"                    # something the user can fix in the form
+    INPUT = "input"  # something the user can fix in the form
     KEYS_FOLDER = "keys folder"
     LOCKED = "locked"
     EXISTS = "exists"
@@ -66,7 +67,7 @@ class ProblemKind(Enum):
     MISSING_ORIGINAL = "missing original"
     WRONG_ORIGINAL = "wrong original"
     BAD_ORIGINAL = "unreadable original"  # there, but could not be read as the job's film
-    MISSING_KEY = "missing key file"     # a library job whose manifest is not where it was (an unplugged drive)
+    MISSING_KEY = "missing key file"  # a library job whose manifest is not where it was (an unplugged drive)
     MISSING_FILE = "missing file"
     ENGINE_CRASHED = "engine crashed"
 
@@ -74,13 +75,14 @@ class ProblemKind(Enum):
 @dataclass(frozen=True)
 class Problem:
     kind: ProblemKind
-    message: str                       # one or two short sentences: what happened, what to do
-    detail: str = ""                   # the engine's own words, for the log
-    path: Path | None = None           # the file the message is about (lock, missing original)
-    text: str | None = None            # the name or line that does not fit
+    message: str  # one or two short sentences: what happened, what to do
+    detail: str = ""  # the engine's own words, for the log
+    path: Path | None = None  # the file the message is about (lock, missing original)
+    text: str | None = None  # the name or line that does not fit
 
 
 # Engine events: one tagged union carried from the child process over a multiprocessing queue.
+
 
 @dataclass(frozen=True)
 class Started:
@@ -90,9 +92,9 @@ class Started:
 @dataclass(frozen=True)
 class Progressed:
     stage: str
-    done: float                        # 0..1 over the whole run
+    done: float  # 0..1 over the whole run
     message: str = ""
-    batch: Batch | None = None         # a render's encode: the recipients being encoded now
+    batch: Batch | None = None  # a render's encode: the recipients being encoded now
 
 
 @dataclass(frozen=True)
@@ -108,12 +110,12 @@ class Finished:
 @dataclass(frozen=True)
 class Failed:
     problem: Problem
-    leftovers: tuple[Path, ...] = ()   # files a crashed engine left that could not be removed
+    leftovers: tuple[Path, ...] = ()  # files a crashed engine left that could not be removed
 
 
 @dataclass(frozen=True)
 class CancelledEv:
-    leftovers: tuple[Path, ...] = ()   # files a hard stop could not remove
+    leftovers: tuple[Path, ...] = ()  # files a hard stop could not remove
 
 
 EngineEvent = Started | Progressed | Logged | Finished | Failed | CancelledEv
@@ -140,9 +142,20 @@ class Run:
         return replace(self, phase=phase, **changes)
 
     def start(self, now: float) -> "Run":
-        return Run().to(Phase.RUNNING, started_at=now) if self.phase is Phase.IDLE else \
-            self.to(Phase.RUNNING, stage="", done=0.0, message="", started_at=now, problem=None,
-                    outcome=None, leftovers=())
+        return (
+            Run().to(Phase.RUNNING, started_at=now)
+            if self.phase is Phase.IDLE
+            else self.to(
+                Phase.RUNNING,
+                stage="",
+                done=0.0,
+                message="",
+                started_at=now,
+                problem=None,
+                outcome=None,
+                leftovers=(),
+            )
+        )
 
     def cancel(self) -> "Run":
         return self.to(Phase.CANCELLING) if self.phase is Phase.RUNNING else self
@@ -154,7 +167,7 @@ class Run:
 
     def apply(self, ev: EngineEvent) -> "Run":
         if not self.busy:
-            return self                # a straggler after the run ended changes nothing
+            return self  # a straggler after the run ended changes nothing
         match ev:
             case Progressed(stage=stage, done=done, message=message):
                 return replace(self, stage=stage, done=max(self.done, min(1.0, done)), message=message)
@@ -238,7 +251,7 @@ def parse_seconds(text: str) -> float | None:
 # Quality is the encoder's constant-quality number (CRF: lower is better and bigger). A person
 # reads its name; the number stays in sight for those who know it.
 CRF_RANGE = (10, 30)
-QUALITY_LEVELS = (          # (the highest CRF of the level, its name, what to expect)
+QUALITY_LEVELS = (  # (the highest CRF of the level, its name, what to expect)
     (14, "Master", "As close to the source as H.264 gets. Very large files."),
     (18, "High", "Looks the same as the source. The usual choice."),
     (22, "Standard", "Close to the source; files about half the size of High."),
@@ -268,12 +281,15 @@ def quality_line(crf: int) -> str:
 # (4 s could not name a 20 s excerpt), so neither is offered. A phone recording of a screen was
 # simulated in the bench; one real recording of a Standard copy with the classic pattern was traced
 # on 8 December 2026. Every note says which.
-MARK_PATTERNS = (               # how often the pattern changes (s), parts across and down, what it is called
+MARK_PATTERNS = (  # how often the pattern changes (s), parts across and down, what it is called
     (0.5, 8, "Fine"),
-    (1.0, 2, "Classic"),        # what every job had before 0.14
+    (1.0, 2, "Classic"),  # what every job had before 0.14
 )
-MARK_TESTED = (1.2, *MARK_PATTERNS[0][:2])      # what a job starts with: strength, pattern length (s), parts across
-OLD_TILES = 2                   # what a job holds that does not say: it was made or queued before the fine pattern
+MARK_TESTED = (
+    1.2,
+    *MARK_PATTERNS[0][:2],
+)  # what a job starts with: strength, pattern length (s), parts across
+OLD_TILES = 2  # what a job holds that does not say: it was made or queued before the fine pattern
 PHONE_SIMULATED = "Phone recording: simulated only; a real one may give “mark not found”."
 PHONE_ONE_REAL = "Phone recording: one real one traced, the rest simulated; yours may not be."
 MARK_STRENGTHS = (
@@ -289,21 +305,30 @@ MARK_STRENGTHS = (
 # those 19 and was never run on this version's clips of seconds: it says NOT TESTED.)
 CLASSIC_SHORT = "Clips of 5 s and 2 s named nobody; the other 21 cases passed."
 HALF_SECOND_SHORT = "A 2 s clip named nobody; the other 22 cases passed."
-MARK_BENCH: dict[tuple[float, float, int], str] = {(a, 0.5, 8): "" for a, _, _ in MARK_STRENGTHS} | {
-    (a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS} | {
-    (a, 0.5, 2): HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS} | {
-    (1.8, 4.0, 2): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
-TESTED_TIP = ("Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to clips as short "
-              "as 2 s, filmed in simulation and mixed together, 23 cases in all, and each trace named the right "
-              "people. Not every Quality, encoder and name size was run with them: the README says which, under "
-              "Bench results.")
-REFERENCE_NOTE = ("An encrypted low-resolution copy of the film, kept with the key, that lets a trace run after the "
-                  "original is moved. Keep the keys folder as private as the film.")
-ADVANCED_WORDS = ("The fine pattern passed every test with each of the three strengths. Change it only if you "
-                  "know why.")
-PATTERN_HINT = ("Fine cuts the picture into 64 parts and changes twice a second, so even a clip of a few seconds "
-                "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what a job started with "
-                "before SELAMARK 0.14: it cannot name anyone from a clip of a few seconds.")
+MARK_BENCH: dict[tuple[float, float, int], str] = (
+    {(a, 0.5, 8): "" for a, _, _ in MARK_STRENGTHS}
+    | {(a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS}
+    | {(a, 0.5, 2): HALF_SECOND_SHORT for a, _, _ in MARK_STRENGTHS}
+    | {(1.8, 4.0, 2): "A 20 s clip was too short to name anyone; the other 18 cases passed."}
+)
+TESTED_TIP = (
+    "Copies made with this strength and pattern were re-encoded, shrunk, cropped, cut to clips as short "
+    "as 2 s, filmed in simulation and mixed together, 23 cases in all, and each trace named the right "
+    "people. Not every Quality, encoder and name size was run with them: the README says which, under "
+    "Bench results."
+)
+REFERENCE_NOTE = (
+    "An encrypted low-resolution copy of the film, kept with the key, that lets a trace run after the "
+    "original is moved. Keep the keys folder as private as the film."
+)
+ADVANCED_WORDS = (
+    "The fine pattern passed every test with each of the three strengths. Change it only if you know why."
+)
+PATTERN_HINT = (
+    "Fine cuts the picture into 64 parts and changes twice a second, so even a clip of a few seconds "
+    "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what a job started with "
+    "before SELAMARK 0.14: it cannot name anyone from a clip of a few seconds."
+)
 
 
 def pattern_name(seg_seconds: float, tiles: int) -> str:
@@ -325,8 +350,14 @@ def mark_choice(alpha: float) -> int:
 def mark_bench(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> str | None:
     """What the bench showed for these settings: "" when every case passed, what did not pass, or
     None when they were never put through it."""
-    return next((said for (a, seg, n), said in MARK_BENCH.items()
-                 if abs(a - alpha) < 0.005 and abs(seg - seg_seconds) < 0.005 and n == tiles), None)
+    return next(
+        (
+            said
+            for (a, seg, n), said in MARK_BENCH.items()
+            if abs(a - alpha) < 0.005 and abs(seg - seg_seconds) < 0.005 and n == tiles
+        ),
+        None,
+    )
 
 
 def mark_tested(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> bool:
@@ -350,7 +381,10 @@ def mark_words(alpha: float, seg_seconds: float, tiles: int = OLD_TILES) -> str:
 
 
 STAGE_WORDS = {
-    "prepare": "Preparing", "encode": "Encoding copies", "verify": "Checking copies", "publish": "Publishing",
+    "prepare": "Preparing",
+    "encode": "Encoding copies",
+    "verify": "Checking copies",
+    "publish": "Publishing",
     "reference": "Saving a small reference of the film",
 }
 
@@ -363,6 +397,7 @@ APP_NAME = "SELAMARK"
 def app_title() -> str:
     """The name with the version, as the window's title bar gives it."""
     from sela_mark import __version__
+
     return f"{APP_NAME} {__version__}"
 
 
@@ -370,26 +405,35 @@ def app_title() -> str:
 
 
 # Where a name can be put with one choice: (label, x, y) of its centre, as shares of the picture.
-CARD_PLACES = (("Left", 0.176, 0.5125), ("Centre", 0.5, 0.5125), ("Right", 0.824, 0.5125),
-               ("Top left", 0.176, 0.2), ("Top centre", 0.5, 0.2), ("Top right", 0.824, 0.2),
-               ("Bottom left", 0.176, 0.8), ("Bottom centre", 0.5, 0.8), ("Bottom right", 0.824, 0.8))
-CARD_XY = (0.05, 0.95)                 # how near an edge the name's centre may go
-CARD_MEET = 0.05                       # two names nearer the middle than this are one, as the engine draws them
-CARD_SIZE, CARD_OPACITY = (50, 200), (10, 100)        # percent
-CARD_SHOW_S, CARD_OFF_S, CARD_FADE_S = (1.0, 3600.0), (1.0, 3600.0), (0.0, 10.0)   # on for, off for, each fade
-CARD_EVERY_S = (CARD_SHOW_S[0] + CARD_OFF_S[0], CARD_SHOW_S[1] + CARD_OFF_S[1])       # on and off together
+CARD_PLACES = (
+    ("Left", 0.176, 0.5125),
+    ("Centre", 0.5, 0.5125),
+    ("Right", 0.824, 0.5125),
+    ("Top left", 0.176, 0.2),
+    ("Top centre", 0.5, 0.2),
+    ("Top right", 0.824, 0.2),
+    ("Bottom left", 0.176, 0.8),
+    ("Bottom centre", 0.5, 0.8),
+    ("Bottom right", 0.824, 0.8),
+)
+CARD_XY = (0.05, 0.95)  # how near an edge the name's centre may go
+CARD_MEET = 0.05  # two names nearer the middle than this are one, as the engine draws them
+CARD_SIZE, CARD_OPACITY = (50, 200), (10, 100)  # percent
+CARD_SHOW_S, CARD_OFF_S, CARD_FADE_S = (1.0, 3600.0), (1.0, 3600.0), (0.0, 10.0)  # on for, off for, each fade
+CARD_EVERY_S = (CARD_SHOW_S[0] + CARD_OFF_S[0], CARD_SHOW_S[1] + CARD_OFF_S[1])  # on and off together
 
 
 @dataclass(frozen=True)
 class CardLook:
     """The visible name card's look: where the name sits, how big, how strong, and when it shows.
     As it comes it is the card every copy had before there was a choice."""
-    x: float = 0.176                   # the name's centre, as a share of the width
-    y: float = 0.5125                  # and of the height
-    both: bool = True                  # a second name, mirrored on the opposite side
-    size: int = 100                    # percent
-    opacity: int = 41                  # percent
-    timed: bool = False                # it comes and goes: on for `show_s`, off for the rest of `every_s`
+
+    x: float = 0.176  # the name's centre, as a share of the width
+    y: float = 0.5125  # and of the height
+    both: bool = True  # a second name, mirrored on the opposite side
+    size: int = 100  # percent
+    opacity: int = 41  # percent
+    timed: bool = False  # it comes and goes: on for `show_s`, off for the rest of `every_s`
     show_s: float = 5.0
     every_s: float = 30.0
     fade_s: float = 0.5
@@ -397,33 +441,53 @@ class CardLook:
     @property
     def place(self) -> str:
         """The named place the name sits at, or "Custom"."""
-        return next((n for n, x, y in CARD_PLACES if abs(x - self.x) < 5e-4 and abs(y - self.y) < 5e-4), "Custom")
+        return next(
+            (n for n, x, y in CARD_PLACES if abs(x - self.x) < 5e-4 and abs(y - self.y) < 5e-4), "Custom"
+        )
 
     def settings(self) -> dict[str, object]:
         """The engine's settings for this look."""
-        return dict(card_x=self.x, card_y=self.y, card_both=self.both, card_size=self.size,
-                    card_opacity=self.opacity, card_show_s=self.show_s if self.timed else 0.0,
-                    card_every_s=self.every_s if self.timed else 0.0, card_fade_s=self.fade_s)
+        return dict(
+            card_x=self.x,
+            card_y=self.y,
+            card_both=self.both,
+            card_size=self.size,
+            card_opacity=self.opacity,
+            card_show_s=self.show_s if self.timed else 0.0,
+            card_every_s=self.every_s if self.timed else 0.0,
+            card_fade_s=self.fade_s,
+        )
 
     def valid(self) -> "CardLook":
         """This look with every value inside what the app offers (a stored value may not be)."""
+
         def within(v, lo, hi):
             return min(hi, max(lo, v))
+
         show = within(self.show_s, *CARD_SHOW_S)
         x = 0.5 if self.both and round(abs(self.x - 0.5), 6) < CARD_MEET else within(self.x, *CARD_XY)
-        return CardLook(x, within(self.y, *CARD_XY), self.both,
-                        within(self.size, *CARD_SIZE), within(self.opacity, *CARD_OPACITY), self.timed, show,
-                        within(self.every_s, show + CARD_OFF_S[0], show + CARD_OFF_S[1]),
-                        within(self.fade_s, CARD_FADE_S[0], min(CARD_FADE_S[1], show / 2)))
-
+        return CardLook(
+            x,
+            within(self.y, *CARD_XY),
+            self.both,
+            within(self.size, *CARD_SIZE),
+            within(self.opacity, *CARD_OPACITY),
+            self.timed,
+            show,
+            within(self.every_s, show + CARD_OFF_S[0], show + CARD_OFF_S[1]),
+            within(self.fade_s, CARD_FADE_S[0], min(CARD_FADE_S[1], show / 2)),
+        )
 
 
 def card_text(c: CardLook) -> str:
     """A look in a few words: "Left and opposite, size 100%, opacity 41%, all the time"."""
     where = c.place.lower() if c.place != "Custom" else f"at {c.x:.0%} across, {c.y:.0%} down"
     twice = " and opposite" if c.both and abs(c.x - 0.5) > 1e-6 else ""
-    when = (f"on for {seconds_text(c.show_s)}, off for {seconds_text(c.every_s - c.show_s)}" if c.timed
-            else "all the time")
+    when = (
+        f"on for {seconds_text(c.show_s)}, off for {seconds_text(c.every_s - c.show_s)}"
+        if c.timed
+        else "all the time"
+    )
     return f"{where}{twice}, size {c.size}%, opacity {c.opacity}%, {when}"
 
 
@@ -444,10 +508,10 @@ class MarkJob:
     alpha: float = MARK_TESTED[0]
     seg_seconds: float = MARK_TESTED[1]
     pre_filter: str | None = None
-    tiles: int = MARK_TESTED[2]     # parts of the picture across, and as many down
-    save_reference: bool = True        # save a small encrypted reference of the film with the key
-    audio: bool = False             # also mark the first sound track (More settings); off as a job comes
-    cache_dir: Path | None = field(default=None, compare=False)    # where searches keep film tracks
+    tiles: int = MARK_TESTED[2]  # parts of the picture across, and as many down
+    save_reference: bool = True  # save a small encrypted reference of the film with the key
+    audio: bool = False  # also mark the first sound track (More settings); off as a job comes
+    cache_dir: Path | None = field(default=None, compare=False)  # where searches keep film tracks
     # This render's own mark on what it makes (its partial copies' names, its locks' content),
     # recorded before it starts: crash clean-up offers only files carrying it.
     run_id: str = field(default_factory=lambda: os.urandom(4).hex(), compare=False)
@@ -459,7 +523,7 @@ def job_to_raw(job: MarkJob) -> dict[str, object]:
     for k in ("source", "copies_dir", "keys_dir"):
         d[k] = str(d[k])
     d["names"] = list(job.names)
-    del d["cache_dir"], d["run_id"]         # where searches keep their tracks, and one run's own mark
+    del d["cache_dir"], d["run_id"]  # where searches keep their tracks, and one run's own mark
     return d
 
 
@@ -467,8 +531,14 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
     """The job `job_to_raw` wrote, or None if this is not one: a queue file is data from disk, and
     may be damaged or changed by hand. Every value must be of its kind and inside what the Mark
     page itself can make, so a job read here is one the page could have queued."""
+
     def number(v, lo, hi, whole=False):
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+        if (
+            isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or not math.isfinite(v)
+            or not lo <= v <= hi
+        ):
             raise ValueError(v)
         if whole and v != int(v):
             raise ValueError(v)
@@ -488,27 +558,53 @@ def job_from_raw(d: object, cache_dir: Path | None = None) -> MarkJob | None:
 
     try:
         c = d["card"]
-        card = CardLook(number(c["x"], 0, 1), number(c["y"], 0, 1), flag(c["both"]),
-                        number(c["size"], *CARD_SIZE, whole=True), number(c["opacity"], *CARD_OPACITY, whole=True),
-                        flag(c["timed"]), number(c["show_s"], *CARD_SHOW_S), number(c["every_s"], *CARD_EVERY_S),
-                        number(c["fade_s"], *CARD_FADE_S))
+        card = CardLook(
+            number(c["x"], 0, 1),
+            number(c["y"], 0, 1),
+            flag(c["both"]),
+            number(c["size"], *CARD_SIZE, whole=True),
+            number(c["opacity"], *CARD_OPACITY, whole=True),
+            flag(c["timed"]),
+            number(c["show_s"], *CARD_SHOW_S),
+            number(c["every_s"], *CARD_EVERY_S),
+            number(c["fade_s"], *CARD_FADE_S),
+        )
         if not isinstance(d["names"], list):
             return None
         names = tuple(text(n, needed=True) for n in d["names"])
         job, encoder = text(d["job"], needed=True), text(d["encoder"], needed=True)
-        taken = all(n == clean_name(n) and name_problem(n, list(names[:i])) is None for i, n in enumerate(names))
-        if card != card.valid() or not names or not taken or encoder not in ENCODERS or not JOB_RE.fullmatch(job):
+        taken = all(
+            n == clean_name(n) and name_problem(n, list(names[:i])) is None for i, n in enumerate(names)
+        )
+        if (
+            card != card.valid()
+            or not names
+            or not taken
+            or encoder not in ENCODERS
+            or not JOB_RE.fullmatch(job)
+        ):
             return None
-        return MarkJob(source=Path(text(d["source"], needed=True)), job=job, names=names,
-                       copies_dir=Path(text(d["copies_dir"], needed=True)),
-                       keys_dir=Path(text(d["keys_dir"], needed=True)), visible=flag(d["visible"]),
-                       header=text(d["header"]), footer=text(d["footer"]), card=card, encoder=encoder,
-                       crf=number(d["crf"], *CRF_RANGE, whole=True), parallel=number(d["parallel"], 1, 16, whole=True),
-                       alpha=number(d["alpha"], 0.6, 2.4), seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
-                       tiles=number(d.get("tiles", OLD_TILES), 1, 16, whole=True),
-                       pre_filter=text(d["pre_filter"]), save_reference=flag(d.get("save_reference", True)),
-                       cache_dir=cache_dir,
-                       audio=flag(d.get("audio", False)))     # a job queued before the switch: off
+        return MarkJob(
+            source=Path(text(d["source"], needed=True)),
+            job=job,
+            names=names,
+            copies_dir=Path(text(d["copies_dir"], needed=True)),
+            keys_dir=Path(text(d["keys_dir"], needed=True)),
+            visible=flag(d["visible"]),
+            header=text(d["header"]),
+            footer=text(d["footer"]),
+            card=card,
+            encoder=encoder,
+            crf=number(d["crf"], *CRF_RANGE, whole=True),
+            parallel=number(d["parallel"], 1, 16, whole=True),
+            alpha=number(d["alpha"], 0.6, 2.4),
+            seg_seconds=number(d["seg_seconds"], 0.5, 4.0),
+            tiles=number(d.get("tiles", OLD_TILES), 1, 16, whole=True),
+            pre_filter=text(d["pre_filter"]),
+            save_reference=flag(d.get("save_reference", True)),
+            cache_dir=cache_dir,
+            audio=flag(d.get("audio", False)),
+        )  # a job queued before the switch: off
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
@@ -523,7 +619,7 @@ RENDER_RATE = {"x264": 325e6, "nvenc": 470e6, "videotoolbox": 600e6}
 # Every 6 steps of quality halve it.
 BITS_PER_PIXEL_17 = {"x264": 0.18, "nvenc": 0.25, "videotoolbox": 0.18}
 AUDIO_BPS = 256_000
-LONG_JOB_S = 30 * 60                   # ask before a render this long, or this big
+LONG_JOB_S = 30 * 60  # ask before a render this long, or this big
 BIG_JOB_BYTES = 50e9
 SPACE_MARGIN, SPACE_SPARE = 1.25, 1e9  # room on the drive beyond the estimate: grainier film, and the system
 
@@ -555,17 +651,18 @@ def estimate_render(f: "ClipFacts", copies: int, encoder: str, crf: int) -> Rend
 class RenderOutcome:
     manifest: Path
     copies: tuple[Path, ...]
-    reference_note: str = ""           # why the film's small reference could not be saved (empty: saved, or off)
+    reference_note: str = ""  # why the film's small reference could not be saved (empty: saved, or off)
 
 
 @dataclass(frozen=True)
 class Kept:
     """What a render that was stopped hard (killed after Cancel, or crashed) had already published:
     the clean-up keeps a published key file and published copies (`runner.owned`)."""
-    key: Path | None                   # the job's key file, if it was published
-    copies: tuple[Path, ...]           # the copies at their own names
-    missing: tuple[str, ...]           # the people whose copy is not there
-    unproven: tuple[Path, ...] = ()    # empty files at the job's names: nothing proves them the run's
+
+    key: Path | None  # the job's key file, if it was published
+    copies: tuple[Path, ...]  # the copies at their own names
+    missing: tuple[str, ...]  # the people whose copy is not there
+    unproven: tuple[Path, ...] = ()  # empty files at the job's names: nothing proves them the run's
 
     @property
     def anything(self) -> bool:
@@ -582,12 +679,15 @@ def unproven_words(paths) -> str:
         return ""
     files = ", ".join(str(p) for p in paths)
     it = "it" if len(paths) == 1 else "them"
-    return (f" An empty file is at {files}: the render was stopped as it was putting a file in place on a drive "
-            f"that could not do that in one step, and SELAMARK cannot prove the empty file is its own, so it left "
-            f"{it} alone. Delete {it} if {it} is not yours; until then this job's name is taken." if len(paths) == 1
-            else f" Empty files are at {files}: the render was stopped as it was putting files in place on a drive "
-            f"that could not do that in one step, and SELAMARK cannot prove them its own, so it left them alone. "
-            "Delete them if they are not yours; until then this job's name is taken.")
+    return (
+        f" An empty file is at {files}: the render was stopped as it was putting a file in place on a drive "
+        f"that could not do that in one step, and SELAMARK cannot prove the empty file is its own, so it left "
+        f"{it} alone. Delete {it} if {it} is not yours; until then this job's name is taken."
+        if len(paths) == 1
+        else f" Empty files are at {files}: the render was stopped as it was putting files in place on a drive "
+        f"that could not do that in one step, and SELAMARK cannot prove them its own, so it left them alone. "
+        "Delete them if they are not yours; until then this job's name is taken."
+    )
 
 
 def kept_words(k: Kept, copies_dir: Path, keys_dir: Path, cancelled: bool) -> tuple[str, str, str]:
@@ -608,19 +708,28 @@ def _kept_words(k: Kept, copies_dir: Path, keys_dir: Path, cancelled: bool) -> t
         return f"{lead}. No copies were kept.", "warning", "Render stopped: see the message above"
     if k.complete:
         which = "its copy is" if n == 1 else f"all {n} copies are"
-        return (f"{lead} after the copies were made: {which} in {copies_dir}, and the key in {keys_dir}. They are "
-                "finished and checked; nothing needs to be made again. Keep the key private.", "info",
-                f"{n} {'copy' if n == 1 else 'copies'} made before the render stopped")
+        return (
+            f"{lead} after the copies were made: {which} in {copies_dir}, and the key in {keys_dir}. They are "
+            "finished and checked; nothing needs to be made again. Keep the key private.",
+            "info",
+            f"{n} {'copy' if n == 1 else 'copies'} made before the render stopped",
+        )
     who = ", ".join(k.missing)
     if k.key is None:
-        return (f"{lead} while it was putting the copies in place: {len(k.copies)} of {n} copies are in "
-                f"{copies_dir}, but no key file was kept, so they cannot be traced. Delete them before sending "
-                "any, and render the job again under a new name.", "error",
-                "Render stopped: see the message above")
-    return (f"{lead} while it was putting the copies in place: the key file ({keys_dir}) and {len(k.copies)} of {n} "
-            f"copies ({copies_dir}) were kept; the copy for {who} was not made. Keep the key file: it traces the "
-            "copies that were made. To make the missing copies, render them as a new job.", "warning",
-            f"Render stopped: {len(k.copies)} of {n} copies made")
+        return (
+            f"{lead} while it was putting the copies in place: {len(k.copies)} of {n} copies are in "
+            f"{copies_dir}, but no key file was kept, so they cannot be traced. Delete them before sending "
+            "any, and render the job again under a new name.",
+            "error",
+            "Render stopped: see the message above",
+        )
+    return (
+        f"{lead} while it was putting the copies in place: the key file ({keys_dir}) and {len(k.copies)} of {n} "
+        f"copies ({copies_dir}) were kept; the copy for {who} was not made. Keep the key file: it traces the "
+        "copies that were made. To make the missing copies, render them as a new job.",
+        "warning",
+        f"Render stopped: {len(k.copies)} of {n} copies made",
+    )
 
 
 class Verdict(Enum):
@@ -632,10 +741,10 @@ class Verdict(Enum):
 
 
 class Tone(Enum):
-    POSITIVE = "positive"              # green: a person is named
-    WARNING = "warning"                # amber: the mark is there or may be, nobody named
-    NEUTRAL = "neutral"                # grey: nothing found
-    INFO = "info"                      # blue: byte-for-byte an issued file
+    POSITIVE = "positive"  # green: a person is named
+    WARNING = "warning"  # amber: the mark is there or may be, nobody named
+    NEUTRAL = "neutral"  # grey: nothing found
+    INFO = "info"  # blue: byte-for-byte an issued file
 
 
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -644,18 +753,18 @@ SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 def odds_text(log10_bound: float) -> str:
     """A false-alarm bound as odds a producer can read: 1 in 16 billion, 1 in 10¹⁸. Rounded down,
     so the odds shown are never stronger than the bound (10^-15.6 is 1 in 10¹⁵, not 10¹⁶)."""
-    if log10_bound >= -math.log10(2):          # odds under 1 in 2 would round down to "1 in 1"
+    if log10_bound >= -math.log10(2):  # odds under 1 in 2 would round down to "1 in 1"
         return "–"
     if log10_bound < -15:
         return "1 in 10" + str(math.floor(-log10_bound)).translate(SUPERSCRIPT)
-    odds = 10 ** -log10_bound
+    odds = 10**-log10_bound
     for size, word in ((1e12, "trillion"), (1e9, "billion"), (1e6, "million"), (1e3, "thousand")):
         if odds >= size:
             return f"1 in {math.floor(odds / size):,} {word}"
     return f"1 in {math.floor(odds):,}"
 
 
-BOUND_HEAD = "By chance, at most"      # the scores tables' column: each person's counted figure
+BOUND_HEAD = "By chance, at most"  # the scores tables' column: each person's counted figure
 
 
 def odds_sentence(log10_bound: float, many: bool = False) -> str:
@@ -689,23 +798,26 @@ class TraceOutcome:
     speed: float
     epsilon: float
     tests: int
-    record: Mapping[str, object]       # the line written to the job's .checks.jsonl
-    checks_recorded: int               # lines in that log, this check included
-    evidence: Evidence | None = None   # what lined up with what, and how each second agrees
-    earlier: tuple[Mapping[str, object], ...] = ()      # earlier checks of the same file in the job's log
-    earlier_unread: bool = False       # the job's log could not be read (damaged): earlier checks unknown
-    used_reference: bool = False       # read against the job's saved reference: its original film was not found
-    sound: str = ""                    # the job's sound: "" not marked; "used", "not found", "no sound", "not placed",
-                                       # "needs original" (sela_mark.detect.Result.sound)
-    sound_bits: int = 0                # bits read from the sound and scored
-    sound_bits_total: int = 0          # bits the stretches of sound read hold
-    sound_presence: float = 0.0        # how clearly the sound's mark is there
+    record: Mapping[str, object]  # the line written to the job's .checks.jsonl
+    checks_recorded: int  # lines in that log, this check included
+    evidence: Evidence | None = None  # what lined up with what, and how each second agrees
+    earlier: tuple[Mapping[str, object], ...] = ()  # earlier checks of the same file in the job's log
+    earlier_unread: bool = False  # the job's log could not be read (damaged): earlier checks unknown
+    used_reference: bool = False  # read against the job's saved reference: its original film was not found
+    sound: str = ""  # the job's sound: "" not marked; "used", "not found", "no sound", "not placed",
+    # "needs original" (sela_mark.detect.Result.sound)
+    sound_bits: int = 0  # bits read from the sound and scored
+    sound_bits_total: int = 0  # bits the stretches of sound read hold
+    sound_presence: float = 0.0  # how clearly the sound's mark is there
 
-PRESENCE_FOUND = 5.0                   # sela_mark.detect.PRESENT: mark counts as found above this
-SOUND_FOUND = 3.0                      # sela_mark.detect.SOUND_PRESENT: the sound's bits are scored above this
-PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
-              "so a phone recording of a marked copy can come back “mark not found” or “too damaged to tell”: "
-              "neither clears anyone.")
+
+PRESENCE_FOUND = 5.0  # sela_mark.detect.PRESENT: mark counts as found above this
+SOUND_FOUND = 3.0  # sela_mark.detect.SOUND_PRESENT: the sound's bits are scored above this
+PHONE_NOTE = (
+    "Filmed off a screen with a phone? One real recording has been traced; the other tests are simulated, "
+    "so a phone recording of a marked copy can come back “mark not found” or “too damaged to tell”: "
+    "neither clears anyone."
+)
 
 
 # ---------- the search: one file in, every job this computer knows ----------
@@ -714,43 +826,48 @@ PHONE_NOTE = ("Filmed off a screen with a phone? One real recording has been tra
 @dataclass(frozen=True)
 class SearchRequest:
     suspect: Path
-    jobs: tuple["Job", ...]            # selamark_app.search.Job: a manifest and where its original is now
-    cache_dir: Path                    # hashes and film tracks kept between searches
-    first: Path | None = None          # a job to try first (Jobs page, Trace a File)
-    epsilon: float = 1e-6              # the most it may be that anyone named did not leak, for this file
+    jobs: tuple["Job", ...]  # selamark_app.search.Job: a manifest and where its original is now
+    cache_dir: Path  # hashes and film tracks kept between searches
+    first: Path | None = None  # a job to try first (Jobs page, Trace a File)
+    epsilon: float = 1e-6  # the most it may be that anyone named did not leak, for this file
     frames_per_segment: int = 6
-    force: bool = False                # read the mark even if an original differs from the job's
+    force: bool = False  # read the mark even if an original differs from the job's
 
 
 class Film(Enum):
     """What the quick look said about one job's film."""
+
     SAME = "same film"
     OTHER = "another film"
-    UNKNOWN = "could not tell"         # the suspect hardly moves, or is too short to line up
-    NO_ORIGINAL = "original missing"   # its film could not be looked at
+    UNKNOWN = "could not tell"  # the suspect hardly moves, or is too short to line up
+    NO_ORIGINAL = "original missing"  # its film could not be looked at
 
 
 class ByHash(Enum):
     """What the file's SHA-256 says about a job beyond "different file"."""
-    SOURCE = "source file"                      # the file is this job's untouched source
-    SAME_SOURCE = "same film, not this copy"    # an exact copy from another job made from this job's source
+
+    SOURCE = "source file"  # the file is this job's untouched source
+    SAME_SOURCE = "same film, not this copy"  # an exact copy from another job made from this job's source
 
 
 @dataclass(frozen=True)
 class Tried:
     """One job the search looked at, and what it found there."""
+
     manifest: Path
     job: str
-    film: Film | None = None           # None: never looked at (an exact copy ended the search)
-    seconds: float = 0.0               # of the suspect, how much lined up with this job's film
-    verdict: Verdict | None = None     # the hidden mark, when it was read (or the file's hash matched)
-    problem: Problem | None = None     # why the mark could not be read
-    by_hash: ByHash | None = None      # the file is this job's source, or another job's copy of its film
-    differs: bool = False              # its original is not the file its copies were made from (read anyway: force)
-    reference: bool = False            # its original was not found: its film was its saved reference
+    film: Film | None = None  # None: never looked at (an exact copy ended the search)
+    seconds: float = 0.0  # of the suspect, how much lined up with this job's film
+    verdict: Verdict | None = None  # the hidden mark, when it was read (or the file's hash matched)
+    problem: Problem | None = None  # why the mark could not be read
+    by_hash: ByHash | None = None  # the file is this job's source, or another job's copy of its film
+    differs: bool = False  # its original is not the file its copies were made from (read anyway: force)
+    reference: bool = False  # its original was not found: its film was its saved reference
 
 
-ORIGINAL_GAPS = frozenset({ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL, ProblemKind.BAD_ORIGINAL})
+ORIGINAL_GAPS = frozenset(
+    {ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL, ProblemKind.BAD_ORIGINAL}
+)
 
 
 def unchecked(t: Tried) -> bool:
@@ -771,16 +888,17 @@ def original_gap(t: Tried) -> bool:
 
 class Answer(Enum):
     """The search's answer, strongest first: the first that holds is the one given."""
-    EXACT = "exact copy"               # byte-for-byte an issued copy
-    IDENTICAL = "identical copies"     # byte-for-byte the copy issued to more than one person
-    MATCH = "match"                    # the hidden mark names someone
-    MIXED = "no match"                 # our mark is there, but fits no single copy
+
+    EXACT = "exact copy"  # byte-for-byte an issued copy
+    IDENTICAL = "identical copies"  # byte-for-byte the copy issued to more than one person
+    MATCH = "match"  # the hidden mark names someone
+    MIXED = "no match"  # our mark is there, but fits no single copy
     NEEDS_ORIGINAL = "needs original"  # our film, but its original is missing or not the same file
-    DAMAGED = "too damaged"            # our film, too little of the mark left to name or clear anyone
-    INCOMPLETE = "incomplete"          # nothing found in the jobs checked, but some could not be checked
-    NOT_OURS = "not ours"              # our film, no mark of ours found: nobody named, nobody cleared
-    UNMARKED = "unmarked"              # no mark of ours found; its picture could not be matched to a film
-    OTHER_FILM = "other film"          # its picture matches none of our films
+    DAMAGED = "too damaged"  # our film, too little of the mark left to name or clear anyone
+    INCOMPLETE = "incomplete"  # nothing found in the jobs checked, but some could not be checked
+    NOT_OURS = "not ours"  # our film, no mark of ours found: nobody named, nobody cleared
+    UNMARKED = "unmarked"  # no mark of ours found; its picture could not be matched to a film
+    OTHER_FILM = "other film"  # its picture matches none of our films
     NO_JOBS = "no jobs"
 
 
@@ -788,15 +906,17 @@ class Answer(Enum):
 class SearchOutcome:
     answer: Answer
     tried: tuple[Tried, ...]
-    tests: int                         # jobs whose mark was to be read: the error chance is split over them
+    tests: int  # jobs whose mark was to be read: the error chance is split over them
     epsilon: float
-    manifest: Path | None = None       # the job the answer comes from
+    manifest: Path | None = None  # the job the answer comes from
     trace: TraceOutcome | None = None  # that job's own check, with its evidence
-    source_file: bool = False          # the suspect is that job's untouched source file
-    same_bytes: tuple[tuple[str, str, str], ...] = ()    # (job, person, file) of each issued copy with these bytes
-    suspect_sha256: str = ""           # the suspect's own SHA-256, read in this search: every report names it
-    warnings: tuple[str, ...] = ()     # what went wrong beside the answer (a check that could not be recorded)
-    duration_s: float = 0.0            # the suspect's length: how much of it the film step looked at
+    source_file: bool = False  # the suspect is that job's untouched source file
+    same_bytes: tuple[
+        tuple[str, str, str], ...
+    ] = ()  # (job, person, file) of each issued copy with these bytes
+    suspect_sha256: str = ""  # the suspect's own SHA-256, read in this search: every report names it
+    warnings: tuple[str, ...] = ()  # what went wrong beside the answer (a check that could not be recorded)
+    duration_s: float = 0.0  # the suspect's length: how much of it the film step looked at
 
 
 ANSWER_BADGE: dict[Answer, tuple[str, Tone]] = {
@@ -858,7 +978,7 @@ def name_problem(name: str, others: list[str]) -> str | None:
 @dataclass(frozen=True)
 class RosterChange:
     rows: tuple[RecipientRow, ...]
-    refused: tuple[tuple[str, str], ...] = ()      # (name as given, why)
+    refused: tuple[tuple[str, str], ...] = ()  # (name as given, why)
 
     @property
     def message(self) -> str:
@@ -906,7 +1026,7 @@ def parse_names(text: str, csv_like: bool = False) -> list[str]:
     if csv_like:
         try:
             dialect = csv.Sniffer().sniff(text[:2048], delimiters=",;\t") if text.strip() else csv.excel
-        except csv.Error:           # one column (a "Name" sheet): no delimiter to find, one name per row
+        except csv.Error:  # one column (a "Name" sheet): no delimiter to find, one name per row
             dialect = csv.excel
         cells = [row[0] if row else "" for row in csv.reader(io.StringIO(text), dialect)]
     else:
@@ -924,20 +1044,27 @@ def rows_for_progress(rows: tuple[RecipientRow, ...], ev: Progressed) -> tuple[R
     match ev:
         case Progressed(stage="verify" | "publish"):
             return tuple(replace(r, status=RowStatus.CHECKING, progress=1.0) for r in rows)
-        case Progressed(stage="reference"):         # every copy is made by then
+        case Progressed(stage="reference"):  # every copy is made by then
             return tuple(replace(r, status=RowStatus.DONE, progress=1.0) for r in rows)
         case Progressed(batch=Batch(first=first, stop=stop, done=done)):
-            return tuple(replace(r, status=RowStatus.ENCODING, progress=1.0) if i < first else
-                         replace(r, status=RowStatus.ENCODING, progress=done) if i < stop else
-                         replace(r, status=RowStatus.QUEUED, progress=0.0) for i, r in enumerate(rows))
+            return tuple(
+                replace(r, status=RowStatus.ENCODING, progress=1.0)
+                if i < first
+                else replace(r, status=RowStatus.ENCODING, progress=done)
+                if i < stop
+                else replace(r, status=RowStatus.QUEUED, progress=0.0)
+                for i, r in enumerate(rows)
+            )
     return tuple(replace(r, status=RowStatus.QUEUED, progress=0.0) for r in rows)
 
 
 def rows_after(rows: tuple[RecipientRow, ...], phase: Phase) -> tuple[RecipientRow, ...]:
-    status = {Phase.DONE: RowStatus.DONE, Phase.FAILED: RowStatus.FAILED,
-              Phase.CANCELLED: RowStatus.CANCELLED}.get(phase, RowStatus.READY)
-    return tuple(replace(r, status=status, progress=1.0 if status is RowStatus.DONE else 0.0)
-                 for r in rows)
+    status = {
+        Phase.DONE: RowStatus.DONE,
+        Phase.FAILED: RowStatus.FAILED,
+        Phase.CANCELLED: RowStatus.CANCELLED,
+    }.get(phase, RowStatus.READY)
+    return tuple(replace(r, status=status, progress=1.0 if status is RowStatus.DONE else 0.0) for r in rows)
 
 
 # ---------- validation at the form boundary ----------
@@ -950,22 +1077,27 @@ def suggest_job(source: Path, today: str) -> str:
     return f"{stem}_{today}"
 
 
-KEYS_INSIDE_COPIES = ("The keys folder holds the secret key, so it can't be the copies folder or inside it. "
-                      "Choose a private folder somewhere else.")
+KEYS_INSIDE_COPIES = (
+    "The keys folder holds the secret key, so it can't be the copies folder or inside it. "
+    "Choose a private folder somewhere else."
+)
 
 
 def pre_filter_problem(text: str, have) -> str | None:
     """What is wrong with a Pre-filter, by the filters the bundled ffmpeg has (`have`; None when
     they can't be read, then nothing is said)."""
     from sela_mark.video import chain_filters
+
     if not text.strip() or have is None:
         return None
     missing = [n for n in dict.fromkeys(chain_filters(text)) if n not in have]
     if not missing:
         return None
     names = ", ".join(f"“{n}”" for n in missing)
-    return (f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
-            "Check the spelling, or clear the field.")
+    return (
+        f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
+        "Check the spelling, or clear the field."
+    )
 
 
 def folder_problem(copies: Path, keys: Path) -> str | None:
@@ -987,11 +1119,14 @@ def breaks_at_separators(text: str) -> str:
     return text.replace("\\", "\\\u200b").replace("/", "/\u200b")
 
 
-def job_problems(source_ready: bool, job: str, rows: tuple[RecipientRow, ...], copies: Path | None,
-                 keys: Path | None) -> list[str]:
+def job_problems(
+    source_ready: bool, job: str, rows: tuple[RecipientRow, ...], copies: Path | None, keys: Path | None
+) -> list[str]:
     out = []
     if not source_ready:
-        out.append(f"Open the film first: drop it on the Film panel (1, top left) or press {native_shortcut('Ctrl+O')}.")
+        out.append(
+            f"Open the film first: drop it on the Film panel (1, top left) or press {native_shortcut('Ctrl+O')}."
+        )
     if not rows:
         out.append("Add who gets a copy first: type a name in the list on the left (2).")
     if not job:
@@ -1045,10 +1180,10 @@ class Preferences:
     crf: int = 17
     parallel: int = 8
     ui_scale: int = 100
-    check_updates: bool = True        # ask GitHub for a newer release on launch, at most once a day
-    card: CardLook = CardLook()       # the visible card's look for new jobs
-    main_colour: str = ""             # the panels' colour and the accent, as #rrggbb; "" is the one SELAMARK
-    accent_colour: str = ""           # comes with (theme.palette). Read when the app opens.
+    check_updates: bool = True  # ask GitHub for a newer release on launch, at most once a day
+    card: CardLook = CardLook()  # the visible card's look for new jobs
+    main_colour: str = ""  # the panels' colour and the accent, as #rrggbb; "" is the one SELAMARK
+    accent_colour: str = ""  # comes with (theme.palette). Read when the app opens.
 
     def to_raw(self) -> dict[str, object]:
         d = asdict(self)
@@ -1059,6 +1194,7 @@ class Preferences:
     @staticmethod
     def from_raw(raw: Mapping[str, object], defaults: "Preferences") -> "Preferences":
         """Parse stored values (strings, on some platforms) into a valid Preferences."""
+
         def text(k, d):
             v = raw.get(k)
             return str(v) if v not in (None, "") else d
@@ -1098,11 +1234,19 @@ class Preferences:
             parallel=num("parallel", defaults.parallel, 1, 16),
             ui_scale=scale if scale in UI_SCALES else defaults.ui_scale,
             check_updates=flag("check_updates", defaults.check_updates),
-            card=CardLook(real("card_x", c.x), real("card_y", c.y), flag("card_both", c.both),
-                          round(real("card_size", c.size)), round(real("card_opacity", c.opacity)),
-                          flag("card_timed", c.timed), real("card_show_s", c.show_s), real("card_every_s", c.every_s),
-                          real("card_fade_s", c.fade_s)).valid(),
-            main_colour=colour("main_colour"), accent_colour=colour("accent_colour"),
+            card=CardLook(
+                real("card_x", c.x),
+                real("card_y", c.y),
+                flag("card_both", c.both),
+                round(real("card_size", c.size)),
+                round(real("card_opacity", c.opacity)),
+                flag("card_timed", c.timed),
+                real("card_show_s", c.show_s),
+                real("card_every_s", c.every_s),
+                real("card_fade_s", c.fade_s),
+            ).valid(),
+            main_colour=colour("main_colour"),
+            accent_colour=colour("accent_colour"),
         )
         if folder_problem(p.copies_dir, p.keys_dir):
             p = replace(p, keys_dir=defaults.keys_dir)
@@ -1113,11 +1257,11 @@ class Preferences:
 class LibraryEntry:
     manifest: Path
     job: str
-    created: str                       # ISO date and time
+    created: str  # ISO date and time
     source: Path
     recipients: tuple[str, ...]
-    copies_dir: Path | None            # unknown for a job added from its manifest alone
-    original: Path | None = None       # relinked original, when the source moved
+    copies_dir: Path | None  # unknown for a job added from its manifest alone
+    original: Path | None = None  # relinked original, when the source moved
 
     @property
     def keys_dir(self) -> Path:
@@ -1134,16 +1278,27 @@ class LibraryEntry:
             return 0
 
     def to_raw(self) -> dict[str, object]:
-        return dict(manifest=str(self.manifest), job=self.job, created=self.created,
-                    source=str(self.source), recipients=list(self.recipients),
-                    copies_dir=str(self.copies_dir) if self.copies_dir else None, original=str(self.original) if self.original else None)
+        return dict(
+            manifest=str(self.manifest),
+            job=self.job,
+            created=self.created,
+            source=str(self.source),
+            recipients=list(self.recipients),
+            copies_dir=str(self.copies_dir) if self.copies_dir else None,
+            original=str(self.original) if self.original else None,
+        )
 
     @staticmethod
     def from_raw(d: Mapping[str, object]) -> "LibraryEntry":
-        return LibraryEntry(Path(str(d["manifest"])), str(d["job"]), str(d["created"]),
-                            Path(str(d["source"])), tuple(str(n) for n in d["recipients"]),
-                            Path(str(d["copies_dir"])) if d.get("copies_dir") else None,
-                            Path(str(d["original"])) if d.get("original") else None)
+        return LibraryEntry(
+            Path(str(d["manifest"])),
+            str(d["job"]),
+            str(d["created"]),
+            Path(str(d["source"])),
+            tuple(str(n) for n in d["recipients"]),
+            Path(str(d["copies_dir"])) if d.get("copies_dir") else None,
+            Path(str(d["original"])) if d.get("original") else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -1162,8 +1317,9 @@ class Library:
         return next((x for x in self.entries if x.manifest == manifest), None)
 
     def dumps(self) -> str:
-        return json.dumps(dict(version=1, jobs=[e.to_raw() for e in self.entries]),
-                          ensure_ascii=False, indent=2)
+        return json.dumps(
+            dict(version=1, jobs=[e.to_raw() for e in self.entries]), ensure_ascii=False, indent=2
+        )
 
     @staticmethod
     def loads(text: str) -> "Library":
@@ -1204,9 +1360,9 @@ class ClipFacts:
     interlaced: bool
     size_bytes: int
     chain: str = field(default="", compare=False)
-    sar: Fraction = Fraction(1)        # pixel shape: 64/45 makes 720 x 576 a 16:9 picture
-    info: Info | None = field(default=None, compare=False)     # the file as probed, its odd size too
-    stamp: tuple[int, int] | None = field(default=None, compare=False)    # its file_stamp before it was probed
+    sar: Fraction = Fraction(1)  # pixel shape: 64/45 makes 720 x 576 a 16:9 picture
+    info: Info | None = field(default=None, compare=False)  # the file as probed, its odd size too
+    stamp: tuple[int, int] | None = field(default=None, compare=False)  # its file_stamp before it was probed
 
     @property
     def aspect(self) -> float:

@@ -1,4 +1,5 @@
 """Bad inputs and engine refusals reach the user as a sentence saying what to do."""
+
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -10,18 +11,30 @@ from selamark_app.engine import explain
 from selamark_app.model import Answer, Phase, ProblemKind, RowStatus, Verdict
 from selamark_app.prefs import PrefsDialog
 
-NAMED = [errors.KeysInsideCopies(), errors.JobLocked("j", Path("k/j.lock")), errors.WouldOverwrite(["j_r001.mp4"]),
-         errors.Unmarkable("no room", 2, 10), errors.Unmarkable("byte-identical"),
-         errors.TextDoesNotFit("Name One", (640, 360)), errors.OriginalDiffers(),
-         errors.NotAVideo(Path("x.mp4"), "no video stream"), errors.TooShort(Path("s.mp4")), errors.WrongDuration(),
-         errors.OtherScheme("selamark-v1", "selamark-v2"), errors.BadJobName(), errors.EncoderFailed(["exit 1"]),
-         errors.NoFfmpeg("ffmpeg and ffprobe not found"), errors.SourceChanged(Path("src.mp4")),
-         errors.DiskFull(Path("D:/Copies"), 12 << 20), errors.FilterUnavailable(["zscale"]),
-         errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
-         errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
-         errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
-         errors.ReferenceFailed("Could not write header"),
-         errors.ReferenceNotMade("the film was changed or replaced while it was read")]
+NAMED = [
+    errors.KeysInsideCopies(),
+    errors.JobLocked("j", Path("k/j.lock")),
+    errors.WouldOverwrite(["j_r001.mp4"]),
+    errors.Unmarkable("no room", 2, 10),
+    errors.Unmarkable("byte-identical"),
+    errors.TextDoesNotFit("Name One", (640, 360)),
+    errors.OriginalDiffers(),
+    errors.NotAVideo(Path("x.mp4"), "no video stream"),
+    errors.TooShort(Path("s.mp4")),
+    errors.WrongDuration(),
+    errors.OtherScheme("selamark-v1", "selamark-v2"),
+    errors.BadJobName(),
+    errors.EncoderFailed(["exit 1"]),
+    errors.NoFfmpeg("ffmpeg and ffprobe not found"),
+    errors.SourceChanged(Path("src.mp4")),
+    errors.DiskFull(Path("D:/Copies"), 12 << 20),
+    errors.FilterUnavailable(["zscale"]),
+    errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
+    errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
+    errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
+    errors.ReferenceFailed("Could not write header"),
+    errors.ReferenceNotMade("the film was changed or replaced while it was read"),
+]
 
 
 def msg(m) -> str:
@@ -81,6 +94,7 @@ def test_name_too_long_for_the_picture(qtbot, window, media):
 def test_a_name_too_long_fails_only_its_own_row(qtbot, window, fake_source, fake_render, monkeypatch):
     import fake_engine
     from selamark_app import mark_page
+
     monkeypatch.setattr(mark_page, "run_render", fake_engine.refuses_the_longest_name)
     m = window().mark
     assert m.load_source(fake_source())
@@ -131,7 +145,9 @@ def test_existing_copies_are_never_overwritten(qtbot, window, media):
     assert "already has copies or a key here" in msg(m.rows_msg)
 
 
-def test_trace_needs_a_file_and_asks_for_a_moved_original_only_when_it_needs_it(qtbot, window, media, tmp_path):
+def test_trace_needs_a_file_and_asks_for_a_moved_original_only_when_it_needs_it(
+    qtbot, window, media, tmp_path
+):
     original = tmp_path / "orig.mp4"
     shutil.copy(media["clip"], original)
     w = window()
@@ -140,7 +156,7 @@ def test_trace_needs_a_file_and_asks_for_a_moved_original_only_when_it_needs_it(
     assert "Choose the suspect file first" in msg(t.result_msg)
     assert m.load_source(original)
     m.add_names(["Name One", "Name Two"])
-    m.save_reference.setChecked(False)      # a job without a saved reference: the original is all it has
+    m.save_reference.setChecked(False)  # a job without a saved reference: the original is all it has
     assert m.render()
     wait_idle(qtbot, m)
     manifest, copy = m.outcome.manifest, m.outcome.copies[0]
@@ -150,7 +166,9 @@ def test_trace_needs_a_file_and_asks_for_a_moved_original_only_when_it_needs_it(
     original.rename(moved)
     assert t.load_suspect(copy)
     wait_idle(qtbot, t)
-    assert t.outcome.answer is Answer.EXACT and t.outcome.trace.accused == ("Name One",),         "an exact copy needs no original"
+    assert t.outcome.answer is Answer.EXACT and t.outcome.trace.accused == ("Name One",), (
+        "an exact copy needs no original"
+    )
     assert t.card.relink_btn.isHidden()
 
     leak = reencode(m.outcome.copies[1], tmp_path / "leak.mp4", "-vf", "scale=480:-2")
@@ -179,6 +197,7 @@ def test_preferences_refuse_keys_inside_copies(window, tmp_path):
 
 def test_a_full_drive_is_named_with_what_is_free_not_blamed_on_the_encoder():
     import errno
+
     p = explain(errors.DiskFull(Path("D:/Copies"), 12_000_000))
     assert "D:" in p.message and "full" in p.message and "12 MB free" in p.message and "x264" not in p.message
     assert p.path == Path("D:/Copies")
@@ -194,7 +213,9 @@ def test_a_stopped_nvenc_encoder_names_the_driver_it_needs():
 
 
 def test_every_named_engine_error_has_its_own_sentence():
-    assert {type(e) for e in NAMED} == set(errors.EngineError.__subclasses__()), "a new engine error needs a sentence"
+    assert {type(e) for e in NAMED} == set(errors.EngineError.__subclasses__()), (
+        "a new engine error needs a sentence"
+    )
     for e in NAMED:
         p = explain(e)
         assert not p.message.startswith("Something went wrong") and str(e) in p.detail, type(e).__name__
@@ -202,11 +223,13 @@ def test_every_named_engine_error_has_its_own_sentence():
     assert "only 2 of 10 seconds" in explain(NAMED[3]).message
 
 
-def test_a_pre_filter_with_a_filter_ffmpeg_lacks_is_named_when_entered_and_blocks_the_render(window, fake_source,
-                                                                                             monkeypatch):
+def test_a_pre_filter_with_a_filter_ffmpeg_lacks_is_named_when_entered_and_blocks_the_render(
+    window, fake_source, monkeypatch
+):
     """The Pre-filter is checked against the bundled ffmpeg's own filters when it is entered: a
     filter it lacks is named there, not found by a failed render."""
     import selamark_app.mark_page as mark_page
+
     monkeypatch.setattr(mark_page, "available_filters", lambda: frozenset({"delogo", "fps", "crop", "scale"}))
     w = window()
     m = w.mark

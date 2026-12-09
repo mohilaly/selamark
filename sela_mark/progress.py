@@ -1,4 +1,5 @@
 """Progress reports and cancellation shared by embed and detect, so a UI can drive them."""
+
 from __future__ import annotations
 
 import time
@@ -18,6 +19,7 @@ class CancelToken(Protocol):
 class Batch:
     """The recipients one encode covers, by their place in the names (first to stop - 1), and
     how much of their encode is done (0..1)."""
+
     first: int
     stop: int
     done: float
@@ -25,10 +27,10 @@ class Batch:
 
 @dataclass(frozen=True)
 class Progress:
-    stage: str          # embed: prepare, encode, verify, publish. detect: hash, align, read, score
-    done: float         # 0..1 over the whole operation
+    stage: str  # embed: prepare, encode, verify, publish. detect: hash, align, read, score
+    done: float  # 0..1 over the whole operation
     message: str = ""
-    batch: Batch | None = None      # embed's encode stage: the batch being encoded
+    batch: Batch | None = None  # embed's encode stage: the batch being encoded
 
 
 Reporter = Callable[[Progress], None]
@@ -64,8 +66,13 @@ class Meter:
         self._done = max(self._done, start + share * min(max(frac, 0.0), 1.0))
         now = time.monotonic()
         first = batch.first if batch else None
-        if (stage != self._stage or first != self._first or message or self._done - self._sent >= self.STEP
-                or now - self._sent_at >= self.EVERY):
+        if (
+            stage != self._stage
+            or first != self._first
+            or message
+            or self._done - self._sent >= self.STEP
+            or now - self._sent_at >= self.EVERY
+        ):
             self._stage, self._first, self._sent, self._sent_at = stage, first, self._done, now
             self._progress(Progress(stage, self._done, message, batch))
 
@@ -77,8 +84,9 @@ class Meter:
             self._stage, self._sent, self._sent_at = stage, self._done, time.monotonic()
             self._progress(Progress(stage, self._done, message))
 
-    def counter(self, stage: str, total: float, lo: float = 0.0, hi: float = 1.0,
-                batch: range | None = None) -> Callable[[float], None]:
+    def counter(
+        self, stage: str, total: float, lo: float = 0.0, hi: float = 1.0, batch: range | None = None
+    ) -> Callable[[float], None]:
         """A tick(n) that moves `stage` from `lo` to `hi` as the ticks add up to `total`; with
         `batch`, each report also names those recipients and how far their encode is."""
         count = 0.0
@@ -88,6 +96,7 @@ class Meter:
             count += n
             f = min(count / total, 1.0) if total > 0 else 1.0
             self.at(stage, lo + (hi - lo) * f, batch=Batch(batch.start, batch.stop, f) if batch else None)
+
         return tick
 
     def finish(self, message: str = "") -> None:

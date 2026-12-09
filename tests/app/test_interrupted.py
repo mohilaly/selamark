@@ -1,6 +1,7 @@
 """A render killed together with its app (the computer stopped, the app was force quit) is cleaned
 up on the next launch, from a record the app keeps while the render runs: only the files that
 render made, in whatever folders it used, and only once nothing of it is still running."""
+
 import json
 import os
 import subprocess
@@ -38,8 +39,9 @@ def records(store) -> list[Path]:
     return sorted(store.renders_dir.glob("*.json")) if store.renders_dir.exists() else []
 
 
-def test_a_render_is_recorded_while_it_runs_and_the_record_goes_when_it_ends(window, fake_source, fake_render,
-                                                                             monkeypatch, qtbot, tmp_path):
+def test_a_render_is_recorded_while_it_runs_and_the_record_goes_when_it_ends(
+    window, fake_source, fake_render, monkeypatch, qtbot, tmp_path
+):
     monkeypatch.setattr(mark_page, "run_render", fake_engine.waits)
     w = window()
     m = w.mark
@@ -51,7 +53,9 @@ def test_a_render_is_recorded_while_it_runs_and_the_record_goes_when_it_ends(win
     qtbot.waitUntil(lambda: m.driver.run.stage == "encode", timeout=5000)
     [rec] = records(w.store)
     r = json.loads(rec.read_text(encoding="utf-8"))
-    assert r["job"] == "recorded" and Path(r["copies_dir"]) == (tmp_path / "Somewhere Else" / "copies").resolve()
+    assert (
+        r["job"] == "recorded" and Path(r["copies_dir"]) == (tmp_path / "Somewhere Else" / "copies").resolve()
+    )
     assert Path(r["keys_dir"]) == (tmp_path / "keys").resolve()
     assert r["files"] == ["recorded_r001_NameOne.mp4", "recorded_r002_اسمتجريبي.mp4"]
     assert os.getpid() in r["pids"] and r["started"] <= time.time()
@@ -60,7 +64,7 @@ def test_a_render_is_recorded_while_it_runs_and_the_record_goes_when_it_ends(win
     assert records(w.store) == [], "a render that ended cleanly leaves no record"
 
 
-RUN = "0a1b2c3d"            # the run id the app gave the killed render before it started
+RUN = "0a1b2c3d"  # the run id the app gave the killed render before it started
 
 
 def interrupted(store, tmp_path, pids, names=("Name One", "اسم تجريبي", "Name Three")):
@@ -83,27 +87,34 @@ def test_a_render_killed_with_its_app_is_cleaned_up_in_the_folders_it_used(windo
     store = make_store()
     job, started = interrupted(store, tmp_path, [a_dead_pid(), a_dead_pid()])
     copies, keys = job.copies_dir, job.keys_dir
-    owned = [made(keys / "dead.lock", RUN), made(copies / ".dead.lock", RUN),
-             made(copies / f"dead_r002_اسمتجريبي.mp4.{RUN}.partial", "half a copy"),
-             made(copies / f"dead_r003_NameThree.mp4.{RUN}.partial", "half a copy")]
+    owned = [
+        made(keys / "dead.lock", RUN),
+        made(copies / ".dead.lock", RUN),
+        made(copies / f"dead_r002_اسمتجريبي.mp4.{RUN}.partial", "half a copy"),
+        made(copies / f"dead_r003_NameThree.mp4.{RUN}.partial", "half a copy"),
+    ]
     an_hour_ago = time.time() - 3600
-    kept = [made(copies / "other_r001_NameOne.mp4.99aa88bb.partial", "another job's render, written just now"),
-            made(copies / "dead_r002_اسمتجريبي.mp4.99aa88bb.partial", "another run of this job"),
-            made(copies / "notes.partial", "not the engine's"),
-            made(keys / "uv.lock", "another tool's lock"),
-            made(keys / "older.manifest.json", "{}", an_hour_ago),
-            # published before the app died: a copy, and the key file, which is never offered
-            made(copies / "dead_r001_NameOne.mp4", "a published copy"),
-            made(keys / "dead.manifest.json", "{}"),
-            # the preferences' folders hold files of the same names: not this render's
-            made(tmp_path / "copies" / f"dead_r002_اسمتجريبي.mp4.{RUN}.partial", "another run's", an_hour_ago),
-            made(tmp_path / "keys" / "dead.lock", RUN, an_hour_ago)]
+    kept = [
+        made(copies / "other_r001_NameOne.mp4.99aa88bb.partial", "another job's render, written just now"),
+        made(copies / "dead_r002_اسمتجريبي.mp4.99aa88bb.partial", "another run of this job"),
+        made(copies / "notes.partial", "not the engine's"),
+        made(keys / "uv.lock", "another tool's lock"),
+        made(keys / "older.manifest.json", "{}", an_hour_ago),
+        # published before the app died: a copy, and the key file, which is never offered
+        made(copies / "dead_r001_NameOne.mp4", "a published copy"),
+        made(keys / "dead.manifest.json", "{}"),
+        # the preferences' folders hold files of the same names: not this render's
+        made(tmp_path / "copies" / f"dead_r002_اسمتجريبي.mp4.{RUN}.partial", "another run's", an_hour_ago),
+        made(tmp_path / "keys" / "dead.lock", RUN, an_hour_ago),
+    ]
 
     w = window(store)
     sheet = open_sheet(w)
     assert sheet is not None, "the record names what the killed render made"
-    assert offered(sheet) == {copies.resolve(): sorted(p.name for p in owned if p.parent == copies),
-                              keys.resolve(): ["dead.lock"]}
+    assert offered(sheet) == {
+        copies.resolve(): sorted(p.name for p in owned if p.parent == copies),
+        keys.resolve(): ["dead.lock"],
+    }
     sheet.buttons["Remove Them"].click()
     assert [p for p in owned if p.exists()] == [] and [p for p in kept if not p.exists()] == []
     assert records(store) == []
@@ -116,9 +127,12 @@ def test_a_foreign_copy_and_lock_at_the_expected_paths_are_never_offered(window,
     store = make_store()
     job, _ = interrupted(store, tmp_path, [a_dead_pid()])
     copies, keys = job.copies_dir, job.keys_dir
-    foreign = [made(copies / "dead_r001_NameOne.mp4", "a copy moved here by hand"),
-               made(keys / "dead.lock", "fedcba98"), made(copies / ".dead.lock", ""),
-               made(keys / "dead.manifest.json", "{}")]
+    foreign = [
+        made(copies / "dead_r001_NameOne.mp4", "a copy moved here by hand"),
+        made(keys / "dead.lock", "fedcba98"),
+        made(copies / ".dead.lock", ""),
+        made(keys / "dead.manifest.json", "{}"),
+    ]
     part = made(copies / f"dead_r002_اسمتجريبي.mp4.{RUN}.partial", "half a copy")
     sheet = open_sheet(window(store))
     assert offered(sheet) == {copies.resolve(): [part.name]}
@@ -132,8 +146,11 @@ def test_a_crash_between_reserving_and_filling_the_last_copy_is_unfinished(windo
     store = make_store()
     job, _ = interrupted(store, tmp_path, [a_dead_pid()])
     copies, keys = job.copies_dir, job.keys_dir
-    done = [made(keys / "dead.manifest.json", "{}"), made(copies / "dead_r001_NameOne.mp4", "published"),
-            made(copies / "dead_r002_اسمتجريبي.mp4", "published")]
+    done = [
+        made(keys / "dead.manifest.json", "{}"),
+        made(copies / "dead_r001_NameOne.mp4", "published"),
+        made(copies / "dead_r002_اسمتجريبي.mp4", "published"),
+    ]
     reserved = made(copies / "dead_r003_NameThree.mp4", RUN)
     part = made(copies / f"dead_r003_NameThree.mp4.{RUN}.partial", "the last copy, whole")
     sheet = open_sheet(window(store))
@@ -147,9 +164,10 @@ def test_a_published_job_with_a_copy_moved_away_offers_nothing(window, make_stor
     store = make_store()
     names = ("Name One", "Name Two", "Name Three", "Name Four")
     job, _ = interrupted(store, tmp_path, [a_dead_pid()], names)
-    files = [made(job.keys_dir / "dead.manifest.json", "{}")] + \
-        [made(job.copies_dir / f"dead_r00{i}_Name{n}.mp4", "a finished copy") for i, n in ((1, "One"), (2, "Two"),
-                                                                                          (4, "Four"))]
+    files = [made(job.keys_dir / "dead.manifest.json", "{}")] + [
+        made(job.copies_dir / f"dead_r00{i}_Name{n}.mp4", "a finished copy")
+        for i, n in ((1, "One"), (2, "Two"), (4, "Four"))
+    ]
     assert open_sheet(window(store)) is None
     assert all(p.exists() for p in files) and records(store) == []
 
@@ -173,8 +191,10 @@ def test_a_render_still_running_without_its_window_is_left_alone(window, make_st
 def test_a_render_that_finished_as_its_app_died_keeps_its_copies(window, make_store, tmp_path):
     store = make_store()
     job, _ = interrupted(store, tmp_path, [a_dead_pid()])
-    finished = [made(job.copies_dir / f, "a finished copy") for f in
-                ("dead_r001_NameOne.mp4", "dead_r002_اسمتجريبي.mp4", "dead_r003_NameThree.mp4")]
+    finished = [
+        made(job.copies_dir / f, "a finished copy")
+        for f in ("dead_r001_NameOne.mp4", "dead_r002_اسمتجريبي.mp4", "dead_r003_NameThree.mp4")
+    ]
     finished.append(made(job.keys_dir / "dead.manifest.json", "{}"))
     assert open_sheet(window(store)) is None
     assert all(p.exists() for p in finished) and records(store) == []
@@ -193,7 +213,7 @@ def test_a_process_is_seen_alive_without_being_touched():
     assert not runner.pid_alive(p.pid) and not runner.pid_alive(a_dead_pid())
 
 
-APP = r'''
+APP = r"""
 import os, sys, time
 from pathlib import Path
 
@@ -234,12 +254,12 @@ def main(root: Path, clip: Path) -> None:
 
 if __name__ == "__main__":  # the engine process imports this file again
     main(Path(sys.argv[1]), Path(sys.argv[2]))
-'''
+"""
 
 
 def end(pid: int) -> None:
     try:
-        os.kill(pid, 9)             # on Windows: TerminateProcess
+        os.kill(pid, 9)  # on Windows: TerminateProcess
     except OSError:
         pass
     deadline = time.monotonic() + 10
@@ -248,15 +268,20 @@ def end(pid: int) -> None:
         time.sleep(0.05)
 
 
-def test_an_app_killed_mid_render_is_cleaned_up_after_on_the_next_launch(window, make_store, fake_source, tmp_path):
-    make_store()                                    # the preferences the killed app starts with
+def test_an_app_killed_mid_render_is_cleaned_up_after_on_the_next_launch(
+    window, make_store, fake_source, tmp_path
+):
+    make_store()  # the preferences the killed app starts with
     script, said = tmp_path / "app.py", tmp_path / "app.txt"
     script.write_text(APP, encoding="utf-8")
     root = Path(__file__).parent
     with open(said, "w", encoding="utf-8") as out:  # a file, not a pipe: the orphaned engine holds it open
-        app = subprocess.Popen([sys.executable, str(script), str(tmp_path / "state"), str(fake_source())],
-                               stdout=out, stderr=subprocess.STDOUT,
-                               env=dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (root.parents[1], root)))))
+        app = subprocess.Popen(
+            [sys.executable, str(script), str(tmp_path / "state"), str(fake_source())],
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (root.parents[1], root)))),
+        )
         code = app.wait(120)
     pid_file = tmp_path / "state" / "engine.pid"
     assert code == 9 and pid_file.exists(), said.read_text(encoding="utf-8")[-2000:]
@@ -272,7 +297,9 @@ def test_an_app_killed_mid_render_is_cleaned_up_after_on_the_next_launch(window,
     sheet = open_sheet(window(make_store()))
     assert sheet is not None
     assert {f: sorted(n) for f, n in listed(sheet).items()} == {
-        copies.resolve(): [".killed.lock"] + parts, (tmp_path / "keys").resolve(): ["killed.lock"]}
+        copies.resolve(): [".killed.lock"] + parts,
+        (tmp_path / "keys").resolve(): ["killed.lock"],
+    }
     sheet.buttons["Remove Them"].click()
     assert list(copies.iterdir()) == [] and list((tmp_path / "keys").iterdir()) == []
 
@@ -299,6 +326,6 @@ def test_a_file_offered_is_proved_the_runs_again_right_before_it_is_removed(wind
     part = made(job.copies_dir / f"dead_r001_NameOne.mp4.{RUN}.partial", "half a copy")
     sheet = open_sheet(window(store))
     assert offered(sheet) == {job.copies_dir.resolve(): [part.name], job.keys_dir.resolve(): [lock.name]}
-    lock.write_text("fedcba98", encoding="utf-8")          # another run of the job started meanwhile
+    lock.write_text("fedcba98", encoding="utf-8")  # another run of the job started meanwhile
     sheet.buttons["Remove Them"].click()
     assert lock.read_text(encoding="utf-8") == "fedcba98" and not part.exists()

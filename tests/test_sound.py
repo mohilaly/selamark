@@ -1,5 +1,6 @@
 """The sound marked in each copy, as embed makes it with real ffmpeg (slow), and how a copy made
 with the switch off stays as it was."""
+
 import json
 import subprocess
 import threading
@@ -33,10 +34,20 @@ def film(tmp, name, seconds=12.0, channels=2, rate=RATE, delay=0.0, second_track
     x = programme(seconds, seed=len(name), channels=1 if channels == 1 else 2)
     if channels == 6:
         rng = np.random.default_rng(1)
-        x = np.stack([x[:, 0], x[:, 1], 0.6 * x[:, 0] + 0.4 * x[:, 1], 0.05 * rng.standard_normal(len(x)),
-                      0.5 * x[:, 1], 0.5 * x[:, 0]], 1)
+        x = np.stack(
+            [
+                x[:, 0],
+                x[:, 1],
+                0.6 * x[:, 0] + 0.4 * x[:, 1],
+                0.05 * rng.standard_normal(len(x)),
+                0.5 * x[:, 1],
+                0.5 * x[:, 0],
+            ],
+            1,
+        )
     if rate != RATE:
         from scipy.signal import resample_poly
+
         x = resample_poly(x, rate // 100, RATE // 100, axis=0)
     wav = sound_file(tmp / f"{name}.wav", x, rate)
     out = tmp / f"{name}.mp4"
@@ -51,8 +62,12 @@ def film(tmp, name, seconds=12.0, channels=2, rate=RATE, delay=0.0, second_track
 
 
 def streams(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     return [s for s in json.loads(out)["streams"] if s["codec_type"] == "audio"]
 
 
@@ -64,13 +79,24 @@ def decoded(path):
 
 def packets(path):
     """The first sound track's coded packets, as they are."""
-    return subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy", "-f", "data", "-"],
-                          capture_output=True, check=True).stdout
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy", "-f", "data", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
 
 
 def make(src, tmp, name, on, names=("One", "Two"), key=KEY):
-    man = embed(src, tmp / f"out_{name}", list(names), name, Settings(audio=on), tmp / f"keys_{name}",
-                visible=False, key=key)
+    man = embed(
+        src,
+        tmp / f"out_{name}",
+        list(names),
+        name,
+        Settings(audio=on),
+        tmp / f"keys_{name}",
+        visible=False,
+        key=key,
+    )
     m = em.Manifest.load(man)
     return m, [tmp / f"out_{name}" / r.file for r in m.recipients]
 
@@ -78,8 +104,8 @@ def make(src, tmp, name, on, names=("One", "Two"), key=KEY):
 def bits_read(copy, src, m, rid):
     """The copy's sound read against the source's, and that recipient's audio codeword."""
     a = m.settings["audio"]
-    x = decoded(src)                         # at 48 kHz, whatever the source's rate, as the marker had it
-    r = audio.read(decoded(copy)[:len(x)], x, RATE, m.key, a["bits"])
+    x = decoded(src)  # at 48 kHz, whatever the source's rate, as the marker had it
+    r = audio.read(decoded(copy)[: len(x)], x, RATE, m.key, a["bits"])
     code = audio.codeword(m.key, rid, audio.biases(m.key, a["bits"]))
     used = r.z != 0
     return r, float(np.mean((r.z[used] > 0) == code[used])), int(used.sum())
@@ -124,7 +150,7 @@ def test_the_marked_sound_starts_and_ends_where_the_source_sound_did(stereo):
     assert m.settings["audio"]["samples"] == len(decoded(src))
     # and the marked sound lies on the source's: no shift of even a sample
     x, y = decoded(src)[:, 0], decoded(on[0])[:, 0]
-    lag = np.argmax(np.correlate(x[RATE - 50:3 * RATE + 50], y[RATE:3 * RATE], "valid")) - 50
+    lag = np.argmax(np.correlate(x[RATE - 50 : 3 * RATE + 50], y[RATE : 3 * RATE], "valid")) - 50
     assert lag == 0
 
 
@@ -155,9 +181,26 @@ def test_a_source_with_two_sound_tracks_keeps_what_it_kept_and_marks_the_first(t
 
 def first_frame(path) -> float:
     """Where the first decoded sound frame sits on the file's time line, s."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_frames", "-read_intervals",
-                          "%+#1", "-show_entries", "frame=pts_time", "-of", "json", str(path)],
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_frames",
+            "-read_intervals",
+            "%+#1",
+            "-show_entries",
+            "frame=pts_time",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     return float(json.loads(out)["frames"][0]["pts_time"])
 
 
@@ -174,7 +217,7 @@ def test_sound_that_starts_after_the_picture_keeps_its_place(tmp_path):
     # the two files keep time to the millisecond (the container rounds the start to it)
     assert first_frame(on[0]) + extra / RATE == pytest.approx(first_frame(off[0]), abs=1e-3 + 0.5 / RATE)
     assert first_frame(off[0]) > 0.45
-    lag = np.argmax(np.correlate(x[RATE - 2000:3 * RATE + 2000, 0], y[RATE:3 * RATE, 0], "valid")) - 2000
+    lag = np.argmax(np.correlate(x[RATE - 2000 : 3 * RATE + 2000, 0], y[RATE : 3 * RATE, 0], "valid")) - 2000
     assert lag == -extra, "the programme is where it was"
 
 
@@ -193,12 +236,22 @@ def test_cancel_while_the_sound_is_marked_leaves_nothing(tmp_path, monkeypatch):
     real = audio.Marker.push
 
     def push(self, x):
-        stop.set()                          # Cancel, pressed while the sound is being marked
+        stop.set()  # Cancel, pressed while the sound is being marked
         return real(self, x)
+
     monkeypatch.setattr(audio.Marker, "push", push)
     with pytest.raises(Cancelled):
-        embed(src, tmp_path / "out", ["One", "Two"], "stop", Settings(audio=True), tmp_path / "keys",
-              visible=False, key=KEY, cancel=stop)
+        embed(
+            src,
+            tmp_path / "out",
+            ["One", "Two"],
+            "stop",
+            Settings(audio=True),
+            tmp_path / "keys",
+            visible=False,
+            key=KEY,
+            cancel=stop,
+        )
     assert list((tmp_path / "out").iterdir()) == [] and list((tmp_path / "keys").iterdir()) == []
 
 
@@ -208,7 +261,7 @@ def test_read_sound_gives_the_samples_the_whole_decode_gives(stereo):
     whole = decoded(on[0])
     for first in (0, 1000, 3 * RATE + 17, 7 * RATE):
         got = read_sound(on[0], s, first, 2 * RATE)
-        assert np.array_equal(got, whole[first:first + 2 * RATE]), first
+        assert np.array_equal(got, whole[first : first + 2 * RATE]), first
     assert len(read_sound(on[0], s, len(whole) - 100, 1000)) == 100
 
 
@@ -219,8 +272,24 @@ OTHER = bytes(range(100, 132))
 
 def leak_av(src, out, args, sound=("-c:a", "aac", "-b:a", "128k")):
     """A re-encoded copy: x264 picture, AAC 128k sound (or none: sound=("-an",))."""
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), *args, "-c:v", "libx264", "-crf", "23",
-                    *sound, str(out)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(src),
+            *args,
+            "-c:v",
+            "libx264",
+            "-crf",
+            "23",
+            *sound,
+            str(out),
+        ],
+        check=True,
+    )
     return out
 
 
@@ -229,8 +298,16 @@ def traced(tmp_path_factory):
     """A 40 s film with sound, marked with the sound switch on for three people."""
     tmp = tmp_path_factory.mktemp("trace")
     src = film(tmp, "tr", seconds=40)
-    man = embed(src, tmp / "out", ["Name One", "Name Two", "Name Three"], "tr", Settings(audio=True), tmp / "keys",
-                visible=False, key=KEY)
+    man = embed(
+        src,
+        tmp / "out",
+        ["Name One", "Name Two", "Name Three"],
+        "tr",
+        Settings(audio=True),
+        tmp / "keys",
+        visible=False,
+        key=KEY,
+    )
     return tmp, src, man, [tmp / "out" / r.file for r in em.Manifest.load(man).recipients]
 
 
@@ -241,6 +318,7 @@ def quiet(*_):
 def test_a_re_encoded_copy_is_named_more_surely_with_its_sound(traced):
     """Invariant (d): the same copy with its sound scores better than with the sound stripped."""
     from sela_mark.detect import detect
+
     tmp, _, man, copies = traced
     with_sound = detect(man, leak_av(copies[1], tmp / "av.mp4", []), log=quiet)
     without = detect(man, leak_av(copies[1], tmp / "an.mp4", [], sound=("-an",)), log=quiet)
@@ -249,8 +327,12 @@ def test_a_re_encoded_copy_is_named_more_surely_with_its_sound(traced):
     assert with_sound.sound_bits_total >= with_sound.sound_bits
     assert without.sound == "no sound" and without.sound_bits == 0
     top = {r["id"]: r for r in with_sound.rows}["r002"]
-    assert top["log10_false_alarm_bound"] < {r["id"]: r for r in without.rows}["r002"]["log10_false_alarm_bound"] - 10
+    assert (
+        top["log10_false_alarm_bound"]
+        < {r["id"]: r for r in without.rows}["r002"]["log10_false_alarm_bound"] - 10
+    )
     assert top["sound_agreement"] > 0.95 and top["sound_score"] > 0
+
 
 def test_a_job_with_marked_sound_is_traced_against_its_saved_reference_by_its_picture(traced):
     """With the original film moved away a trace reads the job's saved reference. The reference's
@@ -261,6 +343,7 @@ def test_a_job_with_marked_sound_is_traced_against_its_saved_reference_by_its_pi
     import shutil
 
     from sela_mark.detect import detect
+
     tmp, src, man, copies = traced
     lk = leak_av(copies[2], tmp / "ref.mp4", [])
     said = []
@@ -280,6 +363,7 @@ def test_a_job_with_marked_sound_is_traced_against_its_saved_reference_by_its_pi
 
 def test_an_excerpt_of_20_seconds_is_named_with_its_sound(traced):
     from sela_mark.detect import detect
+
     tmp, _, man, copies = traced
     res = detect(man, leak_av(copies[0], tmp / "x20.mp4", ["-ss", "11", "-t", "20"]), log=quiet)
     assert res.accused == ["Name One"] and res.sound == "used"
@@ -289,6 +373,7 @@ def test_an_excerpt_of_20_seconds_is_named_with_its_sound(traced):
 def test_an_unmarked_film_traced_against_a_job_with_sound_names_nobody(traced):
     """Invariant (a)."""
     from sela_mark.detect import detect
+
     tmp, src, man, _ = traced
     res = detect(man, leak_av(src, tmp / "plain.mp4", []), log=quiet)
     assert res.accused == [] and res.verdict == "mark not found"
@@ -298,23 +383,35 @@ def test_an_unmarked_film_traced_against_a_job_with_sound_names_nobody(traced):
 def test_a_copy_of_another_job_of_the_film_names_nobody(traced):
     """Invariant (b): another key's copy, its sound marked too."""
     from sela_mark.detect import detect
+
     tmp, src, man, _ = traced
-    other = embed(src, tmp / "other", ["Name Four"], "tr2", Settings(audio=True), tmp / "keys2", visible=False,
-                  key=OTHER)
-    res = detect(man, leak_av(tmp / "other" / em.Manifest.load(other).recipients[0].file, tmp / "o.mp4", []),
-                 log=quiet)
+    other = embed(
+        src,
+        tmp / "other",
+        ["Name Four"],
+        "tr2",
+        Settings(audio=True),
+        tmp / "keys2",
+        visible=False,
+        key=OTHER,
+    )
+    res = detect(
+        man, leak_av(tmp / "other" / em.Manifest.load(other).recipients[0].file, tmp / "o.mp4", []), log=quiet
+    )
     assert res.accused == [] and res.sound_presence < 5 and res.sound_bits == 0
 
 
 def test_cancel_while_the_sound_is_read_stops_the_trace(traced, monkeypatch):
     from sela_mark.detect import detect
+
     tmp, _, man, copies = traced
     stop = threading.Event()
     real = audio.read_sums
 
     def read_sums(*a, **k):
-        stop.set()                          # Cancel, pressed while the sound is read
+        stop.set()  # Cancel, pressed while the sound is read
         return real(*a, **k)
+
     monkeypatch.setattr(audio, "read_sums", read_sums)
     leak = leak_av(copies[2], tmp / "stop.mp4", ["-t", "35"])
     before = set(tmp.rglob("*"))

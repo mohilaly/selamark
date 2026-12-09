@@ -1,6 +1,7 @@
 """A frame's evidence, a bit for each part of the picture: the fine pattern has 64 parts where there
 were 4, and measuring each on its own (a band-pass of the whole grid for every part and pattern)
 took eight times as long. They are measured together, and the numbers stay what they were."""
+
 import numpy as np
 import pytest
 
@@ -22,14 +23,26 @@ def one_by_one(rb, shape, s2, pats, tiles):
 
 def frame(gw, gh, seed=0):
     rng = np.random.default_rng(seed)
-    pats = np.stack([pt.segment_pattern(KEY, 3, gw, gh)] + [pt.decoy_pattern(KEY, j, 3, gw, gh) for j in range(3)])
+    pats = np.stack(
+        [pt.segment_pattern(KEY, 3, gw, gh)] + [pt.decoy_pattern(KEY, j, 3, gw, gh) for j in range(3)]
+    )
     rb = pt.bandpass(rng.standard_normal((gh, gw)).astype(np.float32))
-    shape = (rng.random((gh, gw)) * (rng.random((gh, gw)) > 0.1)).astype(np.float32)   # some of it masked out
+    shape = (rng.random((gh, gw)) * (rng.random((gh, gw)) > 0.1)).astype(np.float32)  # some of it masked out
     return rb, shape, 1.7, pats
 
 
-@pytest.mark.parametrize("gw,gh,tx,ty", [(256, 144, 2, 2), (256, 144, 8, 8), (256, 144, 4, 4), (256, 107, 8, 8),
-                                         (256, 144, 1, 1), (256, 139, 3, 2), (256, 455, 2, 2)])
+@pytest.mark.parametrize(
+    "gw,gh,tx,ty",
+    [
+        (256, 144, 2, 2),
+        (256, 144, 8, 8),
+        (256, 144, 4, 4),
+        (256, 107, 8, 8),
+        (256, 144, 1, 1),
+        (256, 139, 3, 2),
+        (256, 455, 2, 2),
+    ],
+)
 def test_every_part_measured_together_reads_as_each_did_alone(gw, gh, tx, ty):
     rb, shape, s2, pats = frame(gw, gh)
     tiles = pt.tile_windows(gw, gh, tx, ty)
@@ -56,11 +69,12 @@ def test_parts_that_are_not_rows_and_columns_are_still_measured():
 
 def test_a_fine_patterns_frame_is_measured_in_a_fraction_of_the_time():
     import time
+
     rb, shape, s2, pats = frame(256, 144)
-    pats = np.concatenate([pats, pats, pats[:1]])          # nine, as a trace has: the real one and eight decoys
+    pats = np.concatenate([pats, pats, pats[:1]])  # nine, as a trace has: the real one and eight decoys
     tiles = pt.tile_windows(256, 144, 8, 8)
     split = pt.split_tiles(tiles)
-    dt.tile_evidence(rb, shape, s2, pats, tiles, split)     # the first call builds what the grid needs
+    dt.tile_evidence(rb, shape, s2, pats, tiles, split)  # the first call builds what the grid needs
     t = time.perf_counter()
     for _ in range(3):
         dt.tile_evidence(rb, shape, s2, pats, tiles, split)

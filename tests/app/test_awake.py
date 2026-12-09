@@ -1,4 +1,5 @@
 """While the engine works the computer stays awake; however the run ends, it may sleep again."""
+
 import multiprocessing as mp
 import subprocess
 import sys
@@ -26,8 +27,10 @@ def sleep_calls(monkeypatch):
         def set_state(flags):
             calls.append("hold" if flags & awake.ES_SYSTEM_REQUIRED else "release")
             return awake.ES_CONTINUOUS
+
         monkeypatch.setattr(ctypes.windll.kernel32, "SetThreadExecutionState", set_state)
     elif sys.platform == "darwin":
+
         class Caffeinate:
             def __init__(self, args, **kwargs):
                 assert args[:3] == [awake.CAFFEINATE, "-i", "-w"]
@@ -38,6 +41,7 @@ def sleep_calls(monkeypatch):
 
             def wait(self, timeout=None):
                 return 0
+
         monkeypatch.setattr(awake.subprocess, "Popen", Caffeinate)
     else:
         pytest.skip("selamark keeps only Windows and macOS awake")
@@ -67,6 +71,7 @@ def test_a_render_holds_the_computer_awake_only_while_the_engine_works(sleep_cal
     def engine(*args, **kwargs):
         during.append(list(sleep_calls))
         return ends()
+
     monkeypatch.setattr(runner, "embed", engine)
     q = Queue()
     runner.run_render(JOB, q, None)
@@ -82,6 +87,7 @@ def test_a_trace_holds_the_computer_awake_only_while_the_engine_works(sleep_call
     def engine(*args, **kwargs):
         during.append(list(sleep_calls))
         return ends()
+
     monkeypatch.setattr(runner, "search", engine)
     q = Queue()
     runner.run_search(TRACE, q, None)
@@ -91,9 +97,10 @@ def test_a_trace_holds_the_computer_awake_only_while_the_engine_works(sleep_call
 
 def held_by_this_thread() -> bool:
     import ctypes
+
     f = ctypes.windll.kernel32.SetThreadExecutionState
     f.argtypes, f.restype = [ctypes.c_uint32], ctypes.c_uint32
-    return bool(f(0) & awake.ES_SYSTEM_REQUIRED)        # 0 reads the state without changing it
+    return bool(f(0) & awake.ES_SYSTEM_REQUIRED)  # 0 reads the state without changing it
 
 
 def hold_in_child(q, go) -> None:
@@ -117,7 +124,9 @@ def wait_for(pred, seconds: float = 10) -> bool:
     return False
 
 
-@pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="selamark keeps only Windows and macOS awake")
+@pytest.mark.skipif(
+    sys.platform not in ("win32", "darwin"), reason="selamark keeps only Windows and macOS awake"
+)
 def test_the_operating_system_sees_the_hold_and_its_end():
     ctx = mp.get_context("spawn")
     q, go = ctx.Queue(), ctx.Event()
@@ -133,7 +142,7 @@ def test_the_operating_system_sees_the_hold_and_its_end():
         go.set()
         assert q.get(timeout=30) == "released"
         assert wait_for(lambda: not caffeinated_for(child.pid)), "and drops it once the run ends"
-        never = ctx.Event()                 # held here: Process.start() drops its own reference to args
+        never = ctx.Event()  # held here: Process.start() drops its own reference to args
         killed = ctx.Process(target=hold_in_child, args=(q, never), daemon=True)
         killed.start()
         assert q.get(timeout=30) == "holding" and wait_for(lambda: caffeinated_for(killed.pid))

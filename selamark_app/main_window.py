@@ -1,4 +1,5 @@
 """The main window: menu bar, the three pages, the page bar, and what ties them together."""
+
 from __future__ import annotations
 
 import threading
@@ -24,12 +25,13 @@ from .trace_page import TracePage
 from .widgets import PageBar, Sheet, reveal, shortcut, tool_button
 
 MARK, TRACE, JOBS = range(3)
-STOP_UPDATE_S = 40.0          # quitting waits at most this long for a download to stop (it reads with a 30 s timeout)
+STOP_UPDATE_S = 40.0  # quitting waits at most this long for a download to stop (it reads with a 30 s timeout)
 
 
 def _alive(w: QWidget) -> bool:
     """A sheet closes itself (and is deleted) when a button is pressed: a late signal must not touch it."""
     from shiboken6 import isValid
+
     return isValid(w) and w.isVisible()
 
 
@@ -37,34 +39,39 @@ class _Encoders(QObject):
     found = Signal(list)
 
     def start(self) -> None:
-        threading.Thread(target=lambda: self.found.emit(available_encoders() or ["x264"]), daemon=True,
-                         name="selamark-encoders").start()
+        threading.Thread(
+            target=lambda: self.found.emit(available_encoders() or ["x264"]),
+            daemon=True,
+            name="selamark-encoders",
+        ).start()
 
 
 class MainWindow(QMainWindow):
     def __init__(self, store: Store | None = None, detect_encoders: bool = True):
         super().__init__()
         self.store = store or Store.default()
-        runner.LOG_DIR = self.store.data_dir / "logs"      # an engine that dies leaves its last words here
+        runner.LOG_DIR = self.store.data_dir / "logs"  # an engine that dies leaves its last words here
         self.prefs: Preferences = self.store.prefs()
         self.library: Library = self.store.library()
         self.encoders: list[str] = [self.prefs.encoder]
         self._stopping: Sheet | None = None
-        self.update_url = update.LATEST_URL     # tests point it at a local server
+        self.update_url = update.LATEST_URL  # tests point it at a local server
         self._checker: update.Checker | None = None
-        self._check_manual = False                  # the running check was asked for: show its answer
+        self._check_manual = False  # the running check was asked for: show its answer
         self._check_busy: Sheet | None = None
         self._downloader: update.Downloader | None = None
-        self._install: tuple[update.Release, update.Ready] | None = None    # handed over as the window closes
-        self._being_updated = False                 # an update installs: this older copy only closes
-        self._stopping_update: Sheet | None = None  # quitting waits, with the window alive, for a download to stop
+        self._install: tuple[update.Release, update.Ready] | None = None  # handed over as the window closes
+        self._being_updated = False  # an update installs: this older copy only closes
+        self._stopping_update: Sheet | None = (
+            None  # quitting waits, with the window alive, for a download to stop
+        )
         self._stop_by = 0.0
-        self._running = update.register_running(self.running_folder)       # other copies see this one
-        try:        # a film's reference left unencrypted by a run that was killed or crashed: removed now
+        self._running = update.register_running(self.running_folder)  # other copies see this one
+        try:  # a film's reference left unencrypted by a run that was killed or crashed: removed now
             sweep()
         except OSError:
             pass
-        self.setWindowTitle(app_title())       # which version this is, where it is always in sight
+        self.setWindowTitle(app_title())  # which version this is, where it is always in sight
         self.setWindowIcon(theme.app_icon())
         self.setMinimumSize(1100, 700)
 
@@ -82,7 +89,9 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(p)
         gear = tool_button("", "gear", f"Preferences ({shortcut('Ctrl+,')})", "flat", self.open_prefs)
         gear.setIcon(theme.icon("gear", C["dim"], C["text"], px=18))
-        self.page_bar = PageBar([("Mark", "page-mark"), ("Trace", "page-trace"), ("Jobs", "page-jobs")], [gear])
+        self.page_bar = PageBar(
+            [("Mark", "page-mark"), ("Trace", "page-trace"), ("Jobs", "page-jobs")], [gear]
+        )
         self.page_bar.page_changed.connect(self.show_page)
         central = QWidget()
         lay = QVBoxLayout(central)
@@ -107,7 +116,9 @@ class MainWindow(QMainWindow):
 
     # ---------- menus and shortcuts ----------
 
-    def _act(self, menu, text: str, slot, shortcut=None, page: int | tuple[int, ...] | None = None) -> QAction:
+    def _act(
+        self, menu, text: str, slot, shortcut=None, page: int | tuple[int, ...] | None = None
+    ) -> QAction:
         a = QAction(text, self)
         if shortcut is not None:
             a.setShortcut(QKeySequence(shortcut))
@@ -141,8 +152,12 @@ class MainWindow(QMainWindow):
 
         pb = mb.addMenu("&Playback")
         v = self.mark.viewer
-        for text, slot, key in (("Play / Pause", v.toggle, "Space"), ("Play Backward", lambda: v.shuttle(-1), "J"),
-                                ("Stop", lambda: v.shuttle(0), "K"), ("Play Forward", lambda: v.shuttle(1), "L")):
+        for text, slot, key in (
+            ("Play / Pause", v.toggle, "Space"),
+            ("Play Backward", lambda: v.shuttle(-1), "J"),
+            ("Stop", lambda: v.shuttle(0), "K"),
+            ("Play Forward", lambda: v.shuttle(1), "L"),
+        ):
             self._act(pb, text, slot, key, MARK)
         for text, n, key in (("Previous Frame", -1, "Left"), ("Next Frame", 1, "Right")):
             self._act(pb, text, lambda _=False, n=n: self._step(n), key, (MARK, TRACE))
@@ -248,12 +263,16 @@ class MainWindow(QMainWindow):
         self.store.save_prefs(p)
 
     def _about(self) -> Sheet:
-        return Sheet(self, f"SELAMARK {engine.ENGINE_VERSION}",
-                     "SELA Studios' forensic watermark.<br><br>One copy per recipient, each with their name on "
-                     "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
-                     "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
-                     "SIL Open Font License. ffmpeg: GPL v3, bundled. Every licence is listed in THIRD-PARTY-NOTICES.md, "
-                     "inside the app.", [("OK", None)])
+        return Sheet(
+            self,
+            f"SELAMARK {engine.ENGINE_VERSION}",
+            "SELA Studios' forensic watermark.<br><br>One copy per recipient, each with their name on "
+            "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
+            "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
+            "SIL Open Font License. ffmpeg: GPL v3, bundled. Every licence is listed in THIRD-PARTY-NOTICES.md, "
+            "inside the app.",
+            [("OK", None)],
+        )
 
     # ---------- updates (selamark_app/update.py) ----------
 
@@ -261,7 +280,11 @@ class MainWindow(QMainWindow):
         """Ask GitHub for the latest release, if Preferences allow it and the last time was a day ago
         or more. Silent unless a newer release is found. True when a check was started."""
         now = update.now_utc()
-        if self._being_updated or not self.prefs.check_updates or not update.due(self.store.last_update_check(), now):
+        if (
+            self._being_updated
+            or not self.prefs.check_updates
+            or not update.due(self.store.last_update_check(), now)
+        ):
             return False
         self.store.save_last_update_check(now)
         self._check(manual=False)
@@ -275,7 +298,9 @@ class MainWindow(QMainWindow):
         """One check at a time. A check asked for while the launch check runs waits for the same answer
         and shows it, whatever it is."""
         if manual and self._check_busy is None:
-            self._check_busy = Sheet(self, "Checking for updates…", "Asking GitHub for the latest release of SELAMARK.")
+            self._check_busy = Sheet(
+                self, "Checking for updates…", "Asking GitHub for the latest release of SELAMARK."
+            )
         self._check_manual = self._check_manual or manual
         if self._checker is not None:
             return
@@ -299,8 +324,11 @@ class MainWindow(QMainWindow):
         if update.is_newer(rel):
             self._offer(rel)
         elif manual:
-            self._plain_sheet("SELAMARK is up to date", f"You have {engine.ENGINE_VERSION}. The latest release "
-                              f"is {rel.version}.", [("OK", None)])
+            self._plain_sheet(
+                "SELAMARK is up to date",
+                f"You have {engine.ENGINE_VERSION}. The latest release is {rel.version}.",
+                [("OK", None)],
+            )
 
     def _plain_sheet(self, title: str, text: str, buttons) -> Sheet:
         """A sheet whose text is shown as written (release notes may hold < and &)."""
@@ -327,11 +355,13 @@ class MainWindow(QMainWindow):
         as such, without its notes, and nothing leads to it: anyone holding the repository could
         have published it."""
         if not rel.signed():
-            return self._plain_sheet(f"SELAMARK {rel.version} is not signed",
-                                     f"GitHub's latest release is SELAMARK {rel.version}, but it is not signed with "
-                                     "SELAMARK's release key, so SELAMARK cannot tell that it is genuine and does not "
-                                     f"offer it. Do not install it by hand. You have {engine.ENGINE_VERSION}.",
-                                     [("OK", None)])
+            return self._plain_sheet(
+                f"SELAMARK {rel.version} is not signed",
+                f"GitHub's latest release is SELAMARK {rel.version}, but it is not signed with "
+                "SELAMARK's release key, so SELAMARK cannot tell that it is genuine and does not "
+                f"offer it. Do not install it by hand. You have {engine.ENGINE_VERSION}.",
+                [("OK", None)],
+            )
         when = f" Released {rel.published:%d %b %Y}." if rel.published else ""
         head = f"You have {engine.ENGINE_VERSION}.{when}\n\n"
         notes = rel.short_notes()
@@ -340,36 +370,50 @@ class MainWindow(QMainWindow):
         page = ("Release Page", lambda: self._get(rel))
         why = update.cannot_install_here()
         if why is None and rel.installable():
-            return self._plain_sheet(title, head + "Update Now downloads it, checks it is signed with SELAMARK's "
-                                     "release key, then closes SELAMARK, installs it and opens it again. Your jobs, "
-                                     "keys and settings stay as they are." + notes,
-                                     [("Later", None), page, ("Update Now", lambda: self.update_now(rel))])
+            return self._plain_sheet(
+                title,
+                head + "Update Now downloads it, checks it is signed with SELAMARK's "
+                "release key, then closes SELAMARK, installs it and opens it again. Your jobs, "
+                "keys and settings stay as they are." + notes,
+                [("Later", None), page, ("Update Now", lambda: self.update_now(rel))],
+            )
         if rel.installable():
-            return self._plain_sheet(title, head + "Download saves its installer in your Downloads folder once it is "
-                                     "checked against SELAMARK's release key. Then close SELAMARK and install it from "
-                                     "there. Your jobs, keys and settings stay as they are."
-                                     f"\n\n(Update Now is not available: {why})" + notes,
-                                     [("Later", None), page, ("Download", lambda: self.download_update(rel))])
+            return self._plain_sheet(
+                title,
+                head + "Download saves its installer in your Downloads folder once it is "
+                "checked against SELAMARK's release key. Then close SELAMARK and install it from "
+                "there. Your jobs, keys and settings stay as they are."
+                f"\n\n(Update Now is not available: {why})" + notes,
+                [("Later", None), page, ("Download", lambda: self.download_update(rel))],
+            )
         why = why or "This release has no installer for this computer."
-        return self._plain_sheet(title, head + f"Update Now is not available: {why}" + notes, [("Later", None), page])
+        return self._plain_sheet(
+            title, head + f"Update Now is not available: {why}" + notes, [("Later", None), page]
+        )
 
     def _get(self, rel: update.Release) -> None:
         try:
             update.open_page(rel.page)
-        except ValueError:                  # never a page off the repository's releases
+        except ValueError:  # never a page off the repository's releases
             self._plain_sheet("Could not open the release", f"See {update.RELEASES_PAGE}.", [("OK", None)])
 
     def _wait_for_work(self) -> Sheet:
         what = "render" if self.mark.driver.busy else "trace"
-        return self._plain_sheet(f"Update when the {what} has finished",
-                                 f"A {what} is running, and SELAMARK closes to install an update. Choose Update Now "
-                                 "again when it has finished.", [("OK", None)])
+        return self._plain_sheet(
+            f"Update when the {what} has finished",
+            f"A {what} is running, and SELAMARK closes to install an update. Choose Update Now "
+            "again when it has finished.",
+            [("OK", None)],
+        )
 
     def _close_the_others(self) -> Sheet:
-        return self._plain_sheet("Close the other SELAMARK first",
-                                 "Another SELAMARK is open on this computer, and the update replaces the app it runs "
-                                 "from. Close it (finish or stop its render or trace first), then choose Update Now "
-                                 "again.", [("OK", None)])
+        return self._plain_sheet(
+            "Close the other SELAMARK first",
+            "Another SELAMARK is open on this computer, and the update replaces the app it runs "
+            "from. Close it (finish or stop its render or trace first), then choose Update Now "
+            "again.",
+            [("OK", None)],
+        )
 
     def update_now(self, rel: update.Release) -> Sheet | None:
         """Download and check the release's installer on a thread, with a sheet to follow it."""
@@ -378,27 +422,49 @@ class MainWindow(QMainWindow):
         if update.others_running(self.running_folder):
             return self._close_the_others()
         installing = update.install_running(self.update_folder)
-        if installing is not None:          # one update at a time: never a second note over the first
-            return self._plain_sheet("An update is being installed",
-                                     f"SELAMARK {installing} is being installed. Try again when it has finished, in "
-                                     "a minute or two.", [("OK", None)])
-        return self._download(rel, self.update_folder, False, "SELAMARK could not update",
-                              lambda ready, sheet, stop: self._downloaded(rel, ready, sheet, stop))
+        if installing is not None:  # one update at a time: never a second note over the first
+            return self._plain_sheet(
+                "An update is being installed",
+                f"SELAMARK {installing} is being installed. Try again when it has finished, in "
+                "a minute or two.",
+                [("OK", None)],
+            )
+        return self._download(
+            rel,
+            self.update_folder,
+            False,
+            "SELAMARK could not update",
+            lambda ready, sheet, stop: self._downloaded(rel, ready, sheet, stop),
+        )
 
     def download_update(self, rel: update.Release) -> Sheet | None:
         """Download: the release's installer, checked as Update Now checks it, saved in the Downloads
         folder for this copy's user to install."""
-        return self._download(rel, update.downloads_folder(), True, "SELAMARK could not download the update",
-                              lambda path, sheet, stop: self._saved(rel, path, sheet, stop))
+        return self._download(
+            rel,
+            update.downloads_folder(),
+            True,
+            "SELAMARK could not download the update",
+            lambda path, sheet, stop: self._saved(rel, path, sheet, stop),
+        )
 
     def _download(self, rel: update.Release, folder: Path, save: bool, failed: str, done) -> Sheet | None:
         if self._downloader is not None:
             return None
         d = self._downloader = update.Downloader(rel, folder, self, save=save)
-        sheet = self._plain_sheet(f"Downloading SELAMARK {rel.version}…",
-                                  "Reading the release's signed list of files from GitHub.", [("Stop", d.stop.set)])
-        d.progress.connect(lambda got, total: _alive(sheet) and sheet.set_text(
-            f"{got / 1e6:.0f} of {total / 1e6:.0f} MB. It is checked against the release's signed list when it is in."))
+        sheet = self._plain_sheet(
+            f"Downloading SELAMARK {rel.version}…",
+            "Reading the release's signed list of files from GitHub.",
+            [("Stop", d.stop.set)],
+        )
+        d.progress.connect(
+            lambda got, total: (
+                _alive(sheet)
+                and sheet.set_text(
+                    f"{got / 1e6:.0f} of {total / 1e6:.0f} MB. It is checked against the release's signed list when it is in."
+                )
+            )
+        )
         d.done.connect(lambda got: done(got, sheet, d.stop))
         d.failed.connect(lambda err: self._not_downloaded(rel, err, sheet, failed))
         d.start()
@@ -406,13 +472,16 @@ class MainWindow(QMainWindow):
 
     def _saved(self, rel: update.Release, path: Path, sheet: Sheet, stop) -> Sheet | None:
         self._download_ended(sheet)
-        if stop.is_set():                   # Stop pressed after it was saved, before this heard of it
+        if stop.is_set():  # Stop pressed after it was saved, before this heard of it
             path.unlink(missing_ok=True)
             return None
-        return self._plain_sheet(f"SELAMARK {rel.version} is downloaded",
-                                 f"It is signed with SELAMARK's release key, and saved as:\n\n{path}\n\nClose SELAMARK, "
-                                 "then open it to install the new version. Your jobs, keys and settings stay as "
-                                 "they are.", [("OK", None), ("Show", lambda: reveal(path))])
+        return self._plain_sheet(
+            f"SELAMARK {rel.version} is downloaded",
+            f"It is signed with SELAMARK's release key, and saved as:\n\n{path}\n\nClose SELAMARK, "
+            "then open it to install the new version. Your jobs, keys and settings stay as "
+            "they are.",
+            [("OK", None), ("Show", lambda: reveal(path))],
+        )
 
     def _download_ended(self, sheet: Sheet) -> None:
         if self._downloader is not None:
@@ -423,28 +492,37 @@ class MainWindow(QMainWindow):
 
     def _downloaded(self, rel: update.Release, ready: update.Ready, sheet: Sheet, stop) -> Sheet | None:
         self._download_ended(sheet)
-        if stop.is_set():                   # Stop pressed after it was ready, before this heard of it
+        if stop.is_set():  # Stop pressed after it was ready, before this heard of it
             update.discard(ready.attempt)
             return None
-        return self._plain_sheet(f"SELAMARK {rel.version} is ready to install",
-                                 "It is signed with SELAMARK's release key. SELAMARK will close, install it and open "
-                                 "again; this takes about a minute. Your jobs, keys and settings stay as they are.",
-                                 [("Not Now", lambda: update.discard(ready.attempt)),
-                                  ("Restart and Install", lambda: self.install_update(rel, ready))])
+        return self._plain_sheet(
+            f"SELAMARK {rel.version} is ready to install",
+            "It is signed with SELAMARK's release key. SELAMARK will close, install it and open "
+            "again; this takes about a minute. Your jobs, keys and settings stay as they are.",
+            [
+                ("Not Now", lambda: update.discard(ready.attempt)),
+                ("Restart and Install", lambda: self.install_update(rel, ready)),
+            ],
+        )
 
-    def _not_downloaded(self, rel: update.Release, err: update.UpdateError, sheet: Sheet,
-                        title: str) -> Sheet | None:
+    def _not_downloaded(
+        self, rel: update.Release, err: update.UpdateError, sheet: Sheet, title: str
+    ) -> Sheet | None:
         self._download_ended(sheet)
-        if err.problem is update.Problem.CANCELLED:     # the person stopped it
+        if err.problem is update.Problem.CANCELLED:  # the person stopped it
             return None
         return self._could_not_update(rel, err, title)
 
-    def _could_not_update(self, rel: update.Release, err: update.UpdateError,
-                          title: str = "SELAMARK could not update") -> Sheet:
+    def _could_not_update(
+        self, rel: update.Release, err: update.UpdateError, title: str = "SELAMARK could not update"
+    ) -> Sheet:
         """Why, in plain words. A release that failed its check may be someone else's: nothing then
         leads to its page."""
-        return self._plain_sheet(title, err.message, [("OK", None)] if err.doubtful else
-                                 [("OK", None), ("Release Page", lambda: self._get(rel))])
+        return self._plain_sheet(
+            title,
+            err.message,
+            [("OK", None)] if err.doubtful else [("OK", None), ("Release Page", lambda: self._get(rel))],
+        )
 
     def install_update(self, rel: update.Release, ready: update.Ready) -> Sheet | None:
         """Close; as the window closes, the installer (or the macOS helper) is started, and it waits
@@ -464,18 +542,22 @@ class MainWindow(QMainWindow):
         installing = update.install_running(self.update_folder)
         if installing is not None and installing != engine.ENGINE_VERSION:
             self._being_updated = True
-            return self._plain_sheet("SELAMARK is being updated",
-                                     f"SELAMARK {installing} is being installed. Quit this copy: the new version opens "
-                                     "by itself when it is ready, or open SELAMARK again in a minute.",
-                                     [("Quit", self.close)])
+            return self._plain_sheet(
+                "SELAMARK is being updated",
+                f"SELAMARK {installing} is being installed. Quit this copy: the new version opens "
+                "by itself when it is ready, or open SELAMARK again in a minute.",
+                [("Quit", self.close)],
+            )
         noted = (self.update_folder / update.PENDING).exists()
         got = update.outcome(self.update_folder)
         if not noted and not update.others_running(self.running_folder):
-            update.clear_leftovers(self.update_folder)      # never at the start that reads a note
+            update.clear_leftovers(self.update_folder)  # never at the start that reads a note
         if got is None:
             return None
         ok, text = got
-        return self._plain_sheet("SELAMARK is updated" if ok else "The update was not installed", text, [("OK", None)])
+        return self._plain_sheet(
+            "SELAMARK is updated" if ok else "The update was not installed", text, [("OK", None)]
+        )
 
     # ---------- files a stopped render could not remove ----------
 
@@ -485,16 +567,27 @@ class MainWindow(QMainWindow):
         found, records, empty = interrupted_renders(self.store.renders_dir)
         left = [(p, run) for p, run in dict.fromkeys(self.store.leftovers() + found) if owned(p, run)]
         self.store.save_leftovers(left)
-        for r in records:           # their files are in the leftovers list now
+        for r in records:  # their files are in the leftovers list now
             r.unlink(missing_ok=True)
         paths = [p for p, _ in left]
         if left:
-            Sheet(self, "Files left from a stopped render", self._leftovers_text(paths) + unproven_words(empty),
-                  [("Not Now", None), ("Show", lambda: (reveal(paths[0]), self._name_leftovers())),
-                   ("Remove Them", self._remove_leftovers)])
-        elif empty:                 # named once, with its record; never removed
-            Sheet(self, "An empty file from a stopped render", unproven_words(empty).strip(),
-                  [("OK", None), ("Show", lambda: reveal(empty[0]))])
+            Sheet(
+                self,
+                "Files left from a stopped render",
+                self._leftovers_text(paths) + unproven_words(empty),
+                [
+                    ("Not Now", None),
+                    ("Show", lambda: (reveal(paths[0]), self._name_leftovers())),
+                    ("Remove Them", self._remove_leftovers),
+                ],
+            )
+        elif empty:  # named once, with its record; never removed
+            Sheet(
+                self,
+                "An empty file from a stopped render",
+                unproven_words(empty).strip(),
+                [("OK", None), ("Show", lambda: reveal(empty[0]))],
+            )
 
     @staticmethod
     def _leftovers_text(left: list[Path]) -> str:
@@ -502,10 +595,15 @@ class MainWindow(QMainWindow):
         by_folder: dict[Path, list[str]] = {}
         for p in left:
             by_folder.setdefault(p.parent, []).append(p.name)
-        listing = "\n".join(f"{folder}\n" + "\n".join(f"    {n}" for n in names) for folder, names in by_folder.items())
-        return ("A render stopped before it could clean up (the system held its files, or SELAMARK or the "
-                "computer quit while it ran). Its partial files are still on disk:\n\n" + listing +
-                "\n\nThey are not finished copies. Remove them now, or delete them yourself later.")
+        listing = "\n".join(
+            f"{folder}\n" + "\n".join(f"    {n}" for n in names) for folder, names in by_folder.items()
+        )
+        return (
+            "A render stopped before it could clean up (the system held its files, or SELAMARK or the "
+            "computer quit while it ran). Its partial files are still on disk:\n\n"
+            + listing
+            + "\n\nThey are not finished copies. Remove them now, or delete them yourself later."
+        )
 
     def _remove_leftovers(self) -> None:
         """Remove what was offered, each file proved the render's own again right before: one that
@@ -520,13 +618,21 @@ class MainWindow(QMainWindow):
                 left.append((p, run))
         self.store.save_leftovers(left)
         if left:
-            Sheet(self, "Some files are still in use", self._leftovers_text([p for p, _ in left]),
-                  [("Not Now", None), ("Try Again", self._remove_leftovers)])
+            Sheet(
+                self,
+                "Some files are still in use",
+                self._leftovers_text([p for p, _ in left]),
+                [("Not Now", None), ("Try Again", self._remove_leftovers)],
+            )
 
     def _record_leftovers(self) -> None:
         """Files the last render's hard stop could not remove, with its run id. (A search writes nothing.)"""
         job = self.mark.job
-        left = [(p, job.run_id) for p in self.mark.driver.run.leftovers if job is not None and owned(p, job.run_id)]
+        left = [
+            (p, job.run_id)
+            for p in self.mark.driver.run.leftovers
+            if job is not None and owned(p, job.run_id)
+        ]
         if left:
             self.store.save_leftovers(self.store.leftovers() + left)
 
@@ -556,19 +662,26 @@ class MainWindow(QMainWindow):
             e.ignore()
             if self._stopping is None:
                 what = "A render" if self.mark.driver.busy else "A trace"
-                Sheet(self, "Quit SELAMARK?", f"{what} is running. Stop it and quit? A stopped render keeps "
-                      "no copies.", [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")])
+                Sheet(
+                    self,
+                    "Quit SELAMARK?",
+                    f"{what} is running. Stop it and quit? A stopped render keeps no copies.",
+                    [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")],
+                )
             return
         if self._downloader is not None and self._downloader.running():
-            e.ignore()                      # the event loop runs on while the download stops and clears its files
+            e.ignore()  # the event loop runs on while the download stops and clears its files
             if self._stopping_update is None:
                 self._downloader.stop.set()
-                self._stopping_update = Sheet(self, "Stopping the update…", "SELAMARK closes when the download has "
-                                              "stopped and its files are removed.")
+                self._stopping_update = Sheet(
+                    self,
+                    "Stopping the update…",
+                    "SELAMARK closes when the download has stopped and its files are removed.",
+                )
                 self._stop_by = time.monotonic() + STOP_UPDATE_S
                 QTimer.singleShot(100, self._close_when_update_stopped)
             return
-        if install is not None:             # Restart and Install: the installer waits for this process to end
+        if install is not None:  # Restart and Install: the installer waits for this process to end
             try:
                 update.hand_over(*install, self.update_folder)
             except update.UpdateError as err:
@@ -583,7 +696,7 @@ class MainWindow(QMainWindow):
         if d is not None and d.running() and time.monotonic() < self._stop_by:
             QTimer.singleShot(100, self._close_when_update_stopped)
             return
-        self._downloader = None             # stopped; or, past STOP_UPDATE_S, left (the next start clears its files)
+        self._downloader = None  # stopped; or, past STOP_UPDATE_S, left (the next start clears its files)
         if self._stopping_update is not None and _alive(self._stopping_update):
             self._stopping_update.dismiss()
         self._stopping_update = None
@@ -591,8 +704,11 @@ class MainWindow(QMainWindow):
 
     def _stop_and_quit(self) -> None:
         """Cancel, and keep the event loop running while the engine stops and its files go."""
-        self._stopping = Sheet(self, "Stopping…", "Stopping the engine and removing its partial files. "
-                               "This can take up to 20 seconds.")
+        self._stopping = Sheet(
+            self,
+            "Stopping…",
+            "Stopping the engine and removing its partial files. This can take up to 20 seconds.",
+        )
         for d in (self.mark.driver, self.trace.driver):
             d.changed.connect(self._quit_when_stopped)
             d.cancel()
@@ -606,17 +722,17 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self.close)
 
     def shutdown(self) -> None:
-        if self._downloader is not None:            # stopped, and given time to clear its attempt
+        if self._downloader is not None:  # stopped, and given time to clear its attempt
             self._downloader.stop.set()
             self._downloader.wait(15)
         if self._running is not None:
             self._running.unlock()
             self._running = None
         self.save_state()
-        self.mark.stop_queue()          # no queued job starts in a window that is closing
+        self.mark.stop_queue()  # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
         self.trace.driver.stop_now()
-        self.jobs.ref_driver.stop_now()     # a reference being made: its key file is not changed
+        self.jobs.ref_driver.stop_now()  # a reference being made: its key file is not changed
         self._record_leftovers()
         self.mark.viewer.shutdown()
         self.trace.shutdown()

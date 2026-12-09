@@ -2,6 +2,7 @@
 trace can run after the original film was moved. These tests use bytes, not films: the format must
 give back exactly what went in, and refuse (by name) anything changed, cut short, reordered or opened
 with another job's key. Nothing unencrypted may outlive the trace that needed it."""
+
 import io
 import json
 import os
@@ -21,7 +22,7 @@ OTHER = bytes(range(1, 33))
 
 def seal(data: bytes, key: bytes = KEY) -> bytes:
     out = io.BytesIO()
-    ref.seal(iter([data[i:i + 300_000] for i in range(0, len(data), 300_000)] or [b""]), out, key)
+    ref.seal(iter([data[i : i + 300_000] for i in range(0, len(data), 300_000)] or [b""]), out, key)
     return out.getvalue()
 
 
@@ -29,7 +30,9 @@ def unseal(blob: bytes, key: bytes = KEY) -> bytes:
     return b"".join(ref.unseal(io.BytesIO(blob), key))
 
 
-@pytest.mark.parametrize("size", [0, 1, ref.CHUNK - 1, ref.CHUNK, ref.CHUNK + 1, 3 * ref.CHUNK, 2 * ref.CHUNK + 12345])
+@pytest.mark.parametrize(
+    "size", [0, 1, ref.CHUNK - 1, ref.CHUNK, ref.CHUNK + 1, 3 * ref.CHUNK, 2 * ref.CHUNK + 12345]
+)
 def test_what_is_sealed_opens_to_the_very_same_bytes(size):
     data = os.urandom(size)
     blob = seal(data)
@@ -44,9 +47,9 @@ def test_two_seals_of_the_same_film_differ_salt_and_nonces_are_fresh():
 
 
 def records(blob: bytes) -> tuple[bytes, list[bytes]]:
-    head, rest = blob[:ref.HEADER_LEN], blob[ref.HEADER_LEN:]
+    head, rest = blob[: ref.HEADER_LEN], blob[ref.HEADER_LEN :]
     step = ref.NONCE + ref.CHUNK + ref.TAG
-    return head, [rest[i:i + step] for i in range(0, len(rest), step)]
+    return head, [rest[i : i + step] for i in range(0, len(rest), step)]
 
 
 def test_a_flipped_byte_anywhere_fails_closed():
@@ -64,9 +67,9 @@ def test_a_missing_last_chunk_fails_closed():
     with pytest.raises(ReferenceDamaged):
         unseal(head + b"".join(recs[:2]))
     with pytest.raises(ReferenceDamaged):
-        unseal(head + b"".join(recs[:-1]) + recs[-1][:100])      # the last cut short
+        unseal(head + b"".join(recs[:-1]) + recs[-1][:100])  # the last cut short
     with pytest.raises(ReferenceDamaged):
-        unseal(head)                                              # no chunk at all
+        unseal(head)  # no chunk at all
 
 
 def test_swapped_or_repeated_chunks_fail_closed():
@@ -105,21 +108,41 @@ def test_the_damage_is_found_before_anything_after_it_is_given_out():
     with pytest.raises(ReferenceDamaged):
         for part in ref.unseal(io.BytesIO(bytes(blob)), KEY):
             got.append(part)
-    assert b"".join(got) == data[:ref.CHUNK]
+    assert b"".join(got) == data[: ref.CHUNK]
 
 
 # ---------- the key file's reference field ----------
 
-OLD_KEY_FILE = {   # a job made before the saved reference (0.13, the phone-fit engine): no "reference"
-    "version": 2, "job": "oldjob", "key_hex": KEY.hex(), "source": "C:/films/somewhere/film.mov",
-    "source_sha256": "ab" * 32, "width": 1920, "height": 1080, "fps": "24/1", "n_frames": 240, "seg_frames": 24,
-    "n_bits": 40, "exclude": [[0.1, 0.4, 0.2, 0.2]], "settings": {"alpha": 1.2, "tiles_x": 2, "tiles_y": 2},
-    "recipients": [{"id": "r001", "name": "Name One", "file": "oldjob_r001_NameOne.mp4", "sha256": "cd" * 32}],
-    "scheme": Manifest.__dataclass_fields__["scheme"].default, "chain": "fps=24/1",
+OLD_KEY_FILE = {  # a job made before the saved reference (0.13, the phone-fit engine): no "reference"
+    "version": 2,
+    "job": "oldjob",
+    "key_hex": KEY.hex(),
+    "source": "C:/films/somewhere/film.mov",
+    "source_sha256": "ab" * 32,
+    "width": 1920,
+    "height": 1080,
+    "fps": "24/1",
+    "n_frames": 240,
+    "seg_frames": 24,
+    "n_bits": 40,
+    "exclude": [[0.1, 0.4, 0.2, 0.2]],
+    "settings": {"alpha": 1.2, "tiles_x": 2, "tiles_y": 2},
+    "recipients": [
+        {"id": "r001", "name": "Name One", "file": "oldjob_r001_NameOne.mp4", "sha256": "cd" * 32}
+    ],
+    "scheme": Manifest.__dataclass_fields__["scheme"].default,
+    "chain": "fps=24/1",
 }
 
-GOOD = {"file": "job.reference", "sha256": "ef" * 32, "size": 1234, "plain_sha256": "01" * 32,
-        "chain": "fps=24/1", "width": 640, "height": 360}
+GOOD = {
+    "file": "job.reference",
+    "sha256": "ef" * 32,
+    "size": 1234,
+    "plain_sha256": "01" * 32,
+    "chain": "fps=24/1",
+    "width": 640,
+    "height": 360,
+}
 
 
 def write_key(tmp_path, d) -> Path:
@@ -142,22 +165,25 @@ def test_a_key_file_with_a_reference_loads_and_saves_it(tmp_path):
     assert Manifest.load(out).reference == GOOD
 
 
-@pytest.mark.parametrize("bad", [
-    "job.reference",
-    {**GOOD, "file": "../job.reference"},
-    {**GOOD, "file": "sub/job.reference"},
-    {**GOOD, "file": "sub\\job.reference"},
-    {**GOOD, "file": ""},
-    {**GOOD, "file": ".."},
-    {**GOOD, "sha256": "xyz"},
-    {**GOOD, "plain_sha256": 5},
-    {**GOOD, "size": -1},
-    {**GOOD, "size": True},
-    {**GOOD, "width": 0},
-    {**GOOD, "height": "360"},
-    {**GOOD, "chain": 3},
-    {k: v for k, v in GOOD.items() if k != "chain"},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "job.reference",
+        {**GOOD, "file": "../job.reference"},
+        {**GOOD, "file": "sub/job.reference"},
+        {**GOOD, "file": "sub\\job.reference"},
+        {**GOOD, "file": ""},
+        {**GOOD, "file": ".."},
+        {**GOOD, "sha256": "xyz"},
+        {**GOOD, "plain_sha256": 5},
+        {**GOOD, "size": -1},
+        {**GOOD, "size": True},
+        {**GOOD, "width": 0},
+        {**GOOD, "height": "360"},
+        {**GOOD, "chain": 3},
+        {k: v for k, v in GOOD.items() if k != "chain"},
+    ],
+)
 def test_a_reference_field_that_is_not_well_formed_is_refused(tmp_path, bad):
     with pytest.raises(DamagedKeyFile, match="reference"):
         Manifest.load(write_key(tmp_path, {**OLD_KEY_FILE, "reference": bad}))
@@ -173,8 +199,16 @@ def make_job(tmp_path, data: bytes, key: bytes = KEY) -> Path:
     blob = seal(data, key)
     (keys / "job.reference").write_bytes(blob)
     import hashlib
-    field = {"file": "job.reference", "sha256": hashlib.sha256(blob).hexdigest(), "size": len(blob),
-             "plain_sha256": hashlib.sha256(data).hexdigest(), "chain": "fps=24/1", "width": 640, "height": 360}
+
+    field = {
+        "file": "job.reference",
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "size": len(blob),
+        "plain_sha256": hashlib.sha256(data).hexdigest(),
+        "chain": "fps=24/1",
+        "width": 640,
+        "height": 360,
+    }
     p = keys / "job.manifest.json"
     p.write_text(json.dumps({**OLD_KEY_FILE, "key_hex": key.hex(), "reference": field}), encoding="utf-8")
     return p
@@ -212,7 +246,7 @@ def test_a_damaged_reference_leaves_nothing_behind_and_says_so(tmp_path, temp_ro
     blob = bytearray(f.read_bytes())
     blob[-3] ^= 1
     f.write_bytes(bytes(blob))
-    assert ref.status(m) is ref.Status.SAVED       # a quick look: there, of the right size
+    assert ref.status(m) is ref.Status.SAVED  # a quick look: there, of the right size
     with pytest.raises(ReferenceDamaged):
         with ref.opened(m):
             pass
@@ -246,7 +280,7 @@ def test_sweep_removes_what_a_crashed_run_left_and_keeps_a_live_one(tmp_path, te
     no_owner = temp_root / f"{ref.PREFIX}none"
     no_owner.mkdir()
     (no_owner / "reference.mkv").write_bytes(b"film")
-    os.utime(no_owner, (1e9, 1e9))                   # long ago: one opening this moment is kept
+    os.utime(no_owner, (1e9, 1e9))  # long ago: one opening this moment is kept
     young = temp_root / f"{ref.PREFIX}young"
     young.mkdir()
     other = temp_root / "someone-elses"
@@ -268,7 +302,7 @@ def test_the_header_names_the_format_and_its_version():
 
 # ---------- making one: a small script stands in for ffmpeg ----------
 
-FAKE = r'''
+FAKE = r"""
 import sys, time
 n, rc = int(sys.argv[1]), int(sys.argv[2])
 block = bytes(range(256)) * 256                      # 64 KiB
@@ -280,7 +314,7 @@ for i in range(n):
 if rc:
     sys.stderr.write("Could not write header (incorrect codec parameters ?): Invalid argument\n")
 sys.exit(rc)
-'''
+"""
 
 
 @pytest.fixture
@@ -289,6 +323,7 @@ def fake_encoder(tmp_path, monkeypatch):
 
     from sela_mark import video
     from sela_mark.video import Info
+
     script = tmp_path / "fake_ffmpeg.py"
     script.write_text(FAKE, encoding="utf-8")
     started = []
@@ -297,11 +332,14 @@ def fake_encoder(tmp_path, monkeypatch):
         def popen(cmd, **kw):
             import subprocess
             import sys
+
             started.append(cmd)
             return subprocess.Popen([sys.executable, str(script), str(blocks), str(rc)], **video._SPAWN, **kw)
+
         monkeypatch.setattr(video, "_popen", popen)
         monkeypatch.setattr(video, "ffmpeg_paths", lambda: ("ffmpeg", "ffprobe"))
         return Info(1920, 1080, Fraction(24), 10.0, True, "aac", False, {})
+
     yield use, started
 
 
@@ -311,7 +349,7 @@ def expected(blocks: int) -> bytes:
 
 def test_write_seals_what_the_encoder_gives_and_leaves_only_the_reference(tmp_path, temp_root, fake_encoder):
     use, started = fake_encoder
-    info = use(40)                                  # 2.5 MiB: three chunks
+    info = use(40)  # 2.5 MiB: three chunks
     keys = tmp_path / "keys"
     keys.mkdir()
     heard = []
@@ -320,11 +358,17 @@ def test_write_seals_what_the_encoder_gives_and_leaves_only_the_reference(tmp_pa
     blob = (keys / "job.reference").read_bytes()
     assert unseal(blob) == expected(40)
     import hashlib
-    assert field == {"file": "job.reference", "sha256": hashlib.sha256(blob).hexdigest(), "size": len(blob),
-                     "plain_sha256": hashlib.sha256(expected(40)).hexdigest(),
-                     "chain": "setpts=PTS-STARTPTS,fps=24/1",
-                     "width": 640, "height": 360}
-    assert sum(heard) == pytest.approx(4.0, abs=0.11)          # seconds of film, as ffmpeg said them
+
+    assert field == {
+        "file": "job.reference",
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "size": len(blob),
+        "plain_sha256": hashlib.sha256(expected(40)).hexdigest(),
+        "chain": "setpts=PTS-STARTPTS,fps=24/1",
+        "width": 640,
+        "height": 360,
+    }
+    assert sum(heard) == pytest.approx(4.0, abs=0.11)  # seconds of film, as ffmpeg said them
     cmd = started[0]
     vf = cmd[cmd.index("-vf") + 1]
     assert vf == "fps=24/1,scale=640:360:flags=area,format=yuv420p", "the job's chain, then the working size"
@@ -343,6 +387,7 @@ def test_an_encoder_that_fails_is_quoted_and_leaves_nothing(tmp_path, fake_encod
 
 def test_cancel_stops_the_reference_and_leaves_nothing(tmp_path, fake_encoder):
     from sela_mark.progress import Cancelled
+
     use, _ = fake_encoder
     info = use(400)
 
@@ -353,6 +398,7 @@ def test_cancel_stops_the_reference_and_leaves_nothing(tmp_path, fake_encoder):
         def is_set(self):
             self.n -= 1
             return self.n < 0
+
     with pytest.raises(Cancelled):
         ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY, cancel=After(10))
     assert [p.name for p in tmp_path.iterdir()] == ["fake_ffmpeg.py"]
@@ -362,6 +408,7 @@ def test_a_full_drive_while_saving_it_is_named_and_leaves_nothing(tmp_path, fake
     import errno
 
     from sela_mark.errors import DiskFull
+
     use, _ = fake_encoder
     info = use(40)
     real = ref.seal
@@ -375,7 +422,9 @@ def test_a_full_drive_while_saving_it_is_named_and_leaves_nothing(tmp_path, fake
 
             def tell(self):
                 return out.tell()
+
         return real(parts, Out(), key, between)
+
     monkeypatch.setattr(ref, "seal", full)
     with pytest.raises(DiskFull) as got:
         ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY)
@@ -394,15 +443,26 @@ def made_job(tmp_path, monkeypatch, save=True):
     from sela_mark.video import Info
 
     def made(source, out_dir, names, job, s, files, manifest_path, *rest):
-        Manifest(**{**OLD_KEY_FILE, "job": job}, ).save(manifest_path)
+        Manifest(
+            **{**OLD_KEY_FILE, "job": job},
+        ).save(manifest_path)
         return manifest_path
+
     monkeypatch.setattr(em, "_embed_locked", made)
     monkeypatch.setattr(em, "probe", lambda p: Info(1920, 1080, Fraction(24), 10.0, False, None, False, {}))
     src = tmp_path / "film.mov"
     src.write_bytes(b"stands in for a film")
     heard = []
-    path = em.embed(src, tmp_path / "copies", ["Name One"], "job", em.Settings(save_reference=save), tmp_path / "keys",
-                    key=KEY, progress=heard.append)
+    path = em.embed(
+        src,
+        tmp_path / "copies",
+        ["Name One"],
+        "job",
+        em.Settings(save_reference=save),
+        tmp_path / "keys",
+        key=KEY,
+        progress=heard.append,
+    )
     return path, heard
 
 
@@ -412,12 +472,18 @@ def test_a_full_drive_while_saving_the_reference_keeps_the_job_and_says_why(tmp_
 
     def full(source, chain, info, out, key, tick=None, cancel=None, run_id=None, before_naming=None):
         raise DiskFull(out.parent, 3_000_000)
+
     monkeypatch.setattr(ref, "write", full)
     path, heard = made_job(tmp_path, monkeypatch)
     m = Manifest.load(path)
     assert m.reference is None and m.job == "job"
     said = [p.message for p in heard if p.stage == "reference" and p.message]
-    assert len(said) == 1 and said[0].startswith(em.REFERENCE_NOT_SAVED) and "full" in said[0] and "3 MB" in said[0]
+    assert (
+        len(said) == 1
+        and said[0].startswith(em.REFERENCE_NOT_SAVED)
+        and "full" in said[0]
+        and "3 MB" in said[0]
+    )
     assert heard[-1].done == 1.0
     assert sorted(p.name for p in (tmp_path / "keys").iterdir()) == ["job.manifest.json"]
 
@@ -426,6 +492,7 @@ def test_a_reference_saved_with_the_job_is_named_in_its_key_file(tmp_path, monke
     def fake(source, chain, info, out, key, tick=None, cancel=None, run_id=None, before_naming=None):
         out.write_bytes(b"sealed")
         return {**GOOD, "file": out.name}
+
     monkeypatch.setattr(ref, "write", fake)
     path, heard = made_job(tmp_path, monkeypatch)
     assert Manifest.load(path).reference == {**GOOD, "file": "job.reference"}
@@ -435,11 +502,14 @@ def test_a_reference_saved_with_the_job_is_named_in_its_key_file(tmp_path, monke
 def test_the_switch_off_makes_no_reference(tmp_path, monkeypatch):
     def fail(*a, **k):
         raise AssertionError("no reference is made")
+
     monkeypatch.setattr(ref, "write", fail)
     path, heard = made_job(tmp_path, monkeypatch, save=False)
     assert Manifest.load(path).reference is None
     assert "reference" not in {p.stage for p in heard}
-    assert "reference" not in json.loads(path.read_text(encoding="utf-8")), "written as a job without one always was"
+    assert "reference" not in json.loads(path.read_text(encoding="utf-8")), (
+        "written as a job without one always was"
+    )
 
 
 # ---------- the reference is of the film that was checked ----------
@@ -448,18 +518,22 @@ def test_the_switch_off_makes_no_reference(tmp_path, monkeypatch):
 def old_job(tmp_path, film_bytes: bytes = b"the film the copies were made from"):
     """A job made before the reference, its film at hand: (the film, its key file)."""
     import hashlib
+
     film = tmp_path / "film.mov"
     film.write_bytes(film_bytes)
     keys = tmp_path / "keys"
     keys.mkdir()
     man = keys / "oldjob.manifest.json"
-    Manifest(**{**OLD_KEY_FILE, "source": str(film), "source_sha256": hashlib.sha256(film_bytes).hexdigest()}).save(man)
+    Manifest(
+        **{**OLD_KEY_FILE, "source": str(film), "source_sha256": hashlib.sha256(film_bytes).hexdigest()}
+    ).save(man)
     return film, man
 
 
 def encoder_that(monkeypatch, fake_encoder, does):
     """The stand-in encoder, with `does()` run as each encode starts (while the film is being read)."""
     from sela_mark import video
+
     use, _ = fake_encoder
     info = use(2)
     started = video._popen
@@ -467,6 +541,7 @@ def encoder_that(monkeypatch, fake_encoder, does):
     def popen(cmd, **kw):
         does()
         return started(cmd, **kw)
+
     monkeypatch.setattr(video, "_popen", popen)
     monkeypatch.setattr(video, "probe", lambda p: info)
 
@@ -479,10 +554,13 @@ def test_make_names_the_reference_of_the_film_that_was_checked(tmp_path, monkeyp
     assert sorted(q.name for q in man.parent.iterdir()) == ["oldjob.manifest.json", "oldjob.reference"]
 
 
-def test_a_film_replaced_while_its_reference_is_made_is_not_saved_as_the_jobs(tmp_path, monkeypatch, fake_encoder):
+def test_a_film_replaced_while_its_reference_is_made_is_not_saved_as_the_jobs(
+    tmp_path, monkeypatch, fake_encoder
+):
     """The film was checked by its SHA-256, then opened again to be encoded: a file put at its path
     in between was sealed as this job's reference, and would later stand in for its original."""
     from sela_mark.errors import ReferenceNotMade
+
     film, man = old_job(tmp_path)
     before = man.read_bytes()
     encoder_that(monkeypatch, fake_encoder, lambda: film.write_bytes(b"another film, put there by an editor"))
@@ -496,6 +574,7 @@ def test_a_film_replaced_after_its_copies_were_made_gets_no_reference(tmp_path, 
     """embed checks the film before it publishes the copies, then reads the film's path again for the
     reference. A file put there in between is another film: the job is made, with no reference."""
     import sela_mark.embed as em
+
     use, started = fake_encoder
     use(2)
 
@@ -503,13 +582,22 @@ def test_a_film_replaced_after_its_copies_were_made_gets_no_reference(tmp_path, 
         Manifest(**{**OLD_KEY_FILE, "job": job}).save(manifest_path)
         source.write_bytes(b"another film, put there once the copies were made")
         return manifest_path
+
     monkeypatch.setattr(em, "_embed_locked", made)
     monkeypatch.setattr(em, "probe", lambda q: pytest.fail("the other film is not even opened"))
     src = tmp_path / "film.mov"
     src.write_bytes(b"stands in for a film")
     heard = []
-    path = em.embed(src, tmp_path / "copies", ["Name One"], "job", em.Settings(), tmp_path / "keys", key=KEY,
-                    progress=heard.append)
+    path = em.embed(
+        src,
+        tmp_path / "copies",
+        ["Name One"],
+        "job",
+        em.Settings(),
+        tmp_path / "keys",
+        key=KEY,
+        progress=heard.append,
+    )
     said = [q.message for q in heard if q.stage == "reference" and q.message]
     assert Manifest.load(path).reference is None and started == []
     assert len(said) == 1 and said[0].startswith(em.REFERENCE_NOT_SAVED) and "changed or replaced" in said[0]

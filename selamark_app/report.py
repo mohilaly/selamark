@@ -2,6 +2,7 @@
 every job searched and what was found there, the pictures of the evidence (the two files side by
 side, the hidden mark, the evidence along the film, every recipient against the bar), and every
 score of the job that answered."""
+
 from __future__ import annotations
 
 import errno
@@ -12,43 +13,73 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
-from PySide6.QtGui import (QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QTextBlockFormat,
-                           QTextCursor, QTextDocument)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QPageLayout,
+    QPageSize,
+    QPainter,
+    QPdfWriter,
+    QTextBlockFormat,
+    QTextCursor,
+    QTextDocument,
+)
 
 from sela_mark.checks import checks_log
 
 from . import engine
 from .answer import copy_files, earlier_text, shared_text, sound_detail, tried_text, words
 from .evidence import counted
-from .model import (BOUND_HEAD, PHONE_NOTE, Answer, ClipFacts, LibraryEntry, SearchOutcome, Verdict,
-                    breaks_at_separators, odds_text)
+from .model import (
+    BOUND_HEAD,
+    PHONE_NOTE,
+    Answer,
+    ClipFacts,
+    LibraryEntry,
+    SearchOutcome,
+    Verdict,
+    breaks_at_separators,
+    odds_text,
+)
 from .theme import TONE, UI_FONT, ARABIC_FALLBACK
 
 
-PAGE_W = 640                # the text width at 96 dpi: A4 less 2 cm each side
-DPI = 96                    # the document's own units
-PAGE = QSizeF(210 / 25.4 * DPI, 297 / 25.4 * DPI)      # A4
-MARGIN = 2 / 2.54 * DPI     # 2 cm, as Qt keeps when it prints a document
-MARK_NOTE = ("What the suspect file holds beyond the original at this moment, lined up and amplified 100 times "
-             "so the invisible mark can be seen: warm where the file is brighter, cool where it is darker. "
-             "It includes compression noise; the verdict rests on the statistics, not on this picture.")
-GIVEN_NOTE = ("The picture on the right is made from the job's key and the original alone: it is the mark that copy "
-              "was given at this moment. At any one moment other copies can carry the same mark: the verdict rests on "
-              "the statistics over the whole file, not on these pictures.")
-CODE_NOTE = ("A column for each step of the code around the moment shown above, a row for each part of the picture: "
-             "the bit the copy was given (top), the bit read from the file (middle, fainter where it was read less "
-             "clearly) and whether the two are the same (bottom: green the same, red not). Orange is 1, blue is 0. "
-             "The orange frame marks the moment shown above.")
-CODE_NOTE_EXACT = ("A column for each step of the code around the moment shown above, a row for each part of the "
-                   "picture. Orange is 1, blue is 0. The orange frame marks the moment shown above.")
-DIFF_NOTE = ("What the suspect file holds beyond the original at this moment, lined up and amplified 100 times: "
-             "warm where the file is brighter, cool where it is darker. It is mostly compression noise: no mark "
-             "of ours was found in this file.")
+PAGE_W = 640  # the text width at 96 dpi: A4 less 2 cm each side
+DPI = 96  # the document's own units
+PAGE = QSizeF(210 / 25.4 * DPI, 297 / 25.4 * DPI)  # A4
+MARGIN = 2 / 2.54 * DPI  # 2 cm, as Qt keeps when it prints a document
+MARK_NOTE = (
+    "What the suspect file holds beyond the original at this moment, lined up and amplified 100 times "
+    "so the invisible mark can be seen: warm where the file is brighter, cool where it is darker. "
+    "It includes compression noise; the verdict rests on the statistics, not on this picture."
+)
+GIVEN_NOTE = (
+    "The picture on the right is made from the job's key and the original alone: it is the mark that copy "
+    "was given at this moment. At any one moment other copies can carry the same mark: the verdict rests on "
+    "the statistics over the whole file, not on these pictures."
+)
+CODE_NOTE = (
+    "A column for each step of the code around the moment shown above, a row for each part of the picture: "
+    "the bit the copy was given (top), the bit read from the file (middle, fainter where it was read less "
+    "clearly) and whether the two are the same (bottom: green the same, red not). Orange is 1, blue is 0. "
+    "The orange frame marks the moment shown above."
+)
+CODE_NOTE_EXACT = (
+    "A column for each step of the code around the moment shown above, a row for each part of the "
+    "picture. Orange is 1, blue is 0. The orange frame marks the moment shown above."
+)
+DIFF_NOTE = (
+    "What the suspect file holds beyond the original at this moment, lined up and amplified 100 times: "
+    "warm where the file is brighter, cool where it is darker. It is mostly compression noise: no mark "
+    "of ours was found in this file."
+)
 
 
 @dataclass(frozen=True)
 class Pictures:
     """The trace's evidence as images, drawn by the Trace page for paper."""
+
     suspect: QImage | None
     original: QImage | None
     suspect_tc: str
@@ -56,17 +87,17 @@ class Pictures:
     mark: QImage | None
     timeline: QImage | None
     standings: QImage | None
-    who: str                        # whose agreement the timeline shows
-    given: QImage | None = None     # the mark painted into the shown recipient's copy at the same moment
-    code: QImage | None = None      # the code that copy was given, beside the bits read from the file
+    who: str  # whose agreement the timeline shows
+    given: QImage | None = None  # the mark painted into the shown recipient's copy at the same moment
+    code: QImage | None = None  # the code that copy was given, beside the bits read from the file
     code_words: str = ""
-    code_who: str = ""              # whose copy `given` and `code` are of
+    code_who: str = ""  # whose copy `given` and `code` are of
 
 
 @dataclass(frozen=True)
 class Report:
     outcome: SearchOutcome
-    job: LibraryEntry | None        # the job the answer comes from
+    job: LibraryEntry | None  # the job the answer comes from
     suspect: ClipFacts
     pictures: Pictures | None = None
 
@@ -75,68 +106,111 @@ def pictures_html(r: Report) -> str:
     pics = r.pictures
     if pics is None:
         return ""
-    exact = r.outcome.trace.verdict is Verdict.EXACT        # rests on the file's SHA-256 alone: no mark shown
+    exact = r.outcome.trace.verdict is Verdict.EXACT  # rests on the file's SHA-256 alone: no mark shown
     half = (PAGE_W - 12) // 2
     out = []
     if pics.suspect is not None or pics.original is not None:
         cells = []
-        for img, name, title, tc in ((pics.suspect, "suspect.png", "Suspect file", pics.suspect_tc),
-                                     (pics.original, "original.png",
-                                      "Saved reference (low resolution)" if r.outcome.trace.used_reference
-                                      else "Original", pics.original_tc)):
-            body = (f"<img src='{name}' width='{half}'>" if img is not None else
-                    "<p class='sub'>Not in this file at this moment.</p>")
-            cells.append(f"<td width='{half}' valign='top'>{body}<br><span class='cap'>{title}"
-                         f"&nbsp;&nbsp;<span class='mono'>{html.escape(tc)}</span></span></td>")
-        out.append("<h3>The same moment in both files</h3><table cellspacing='0' cellpadding='0'><tr>"
-                   + "<td width='12'></td>".join(cells) + "</tr></table>")
+        for img, name, title, tc in (
+            (pics.suspect, "suspect.png", "Suspect file", pics.suspect_tc),
+            (
+                pics.original,
+                "original.png",
+                "Saved reference (low resolution)" if r.outcome.trace.used_reference else "Original",
+                pics.original_tc,
+            ),
+        ):
+            body = (
+                f"<img src='{name}' width='{half}'>"
+                if img is not None
+                else "<p class='sub'>Not in this file at this moment.</p>"
+            )
+            cells.append(
+                f"<td width='{half}' valign='top'>{body}<br><span class='cap'>{title}"
+                f"&nbsp;&nbsp;<span class='mono'>{html.escape(tc)}</span></span></td>"
+            )
+        out.append(
+            "<h3>The same moment in both files</h3><table cellspacing='0' cellpadding='0'><tr>"
+            + "<td width='12'></td>".join(cells)
+            + "</tr></table>"
+        )
     if pics.mark is not None and not exact:
-        marked = r.outcome.trace.verdict in (Verdict.MATCH, Verdict.NO_MATCH)       # our mark is there
-        title, note = ("The hidden mark", MARK_NOTE) if marked else ("Difference from the original", DIFF_NOTE)
+        marked = r.outcome.trace.verdict in (Verdict.MATCH, Verdict.NO_MATCH)  # our mark is there
+        title, note = (
+            ("The hidden mark", MARK_NOTE) if marked else ("Difference from the original", DIFF_NOTE)
+        )
         if pics.given is not None:
-            out.append(f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}' valign='top'>"
-                       f"<img src='mark.png' width='{half}'><br><span class='cap'>Found in the suspect file</span></td>"
-                       f"<td width='12'></td><td width='{half}' valign='top'><img src='given.png' width='{half}'><br>"
-                       f"<span class='cap'>Painted into the copy made for {html.escape(pics.code_who)}</span></td>"
-                       f"</tr></table><p class='cap'>{note} {GIVEN_NOTE}</p>")
+            out.append(
+                f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}' valign='top'>"
+                f"<img src='mark.png' width='{half}'><br><span class='cap'>Found in the suspect file</span></td>"
+                f"<td width='12'></td><td width='{half}' valign='top'><img src='given.png' width='{half}'><br>"
+                f"<span class='cap'>Painted into the copy made for {html.escape(pics.code_who)}</span></td>"
+                f"</tr></table><p class='cap'>{note} {GIVEN_NOTE}</p>"
+            )
         else:
-            out.append(f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}'>"
-                       f"<img src='mark.png' width='{half}'></td><td width='12'></td><td valign='top' class='cap'>"
-                       f"{note}</td></tr></table>")
+            out.append(
+                f"<h3>{title}</h3><table cellspacing='0' cellpadding='0'><tr><td width='{half}'>"
+                f"<img src='mark.png' width='{half}'></td><td width='12'></td><td valign='top' class='cap'>"
+                f"{note}</td></tr></table>"
+            )
     if pics.code is not None:
-        out.append(f"<h3>The hidden code</h3><p><img src='code.png' width='{PAGE_W}'></p>"
-                   f"<p class='cap'>{html.escape(pics.code_words)} {CODE_NOTE if not exact else CODE_NOTE_EXACT}</p>")
+        out.append(
+            f"<h3>The hidden code</h3><p><img src='code.png' width='{PAGE_W}'></p>"
+            f"<p class='cap'>{html.escape(pics.code_words)} {CODE_NOTE if not exact else CODE_NOTE_EXACT}</p>"
+        )
     if pics.timeline is not None:
         if exact:
-            words = ("Every frame of the suspect file is the issued copy's own: the file is byte for byte the copy. "
-                     "The orange line marks the moment shown above.")
+            words = (
+                "Every frame of the suspect file is the issued copy's own: the file is byte for byte the copy. "
+                "The orange line marks the moment shown above."
+            )
         else:
             who = f" with the copy issued to {html.escape(pics.who)}" if pics.who else ""
-            words = (f"Where the suspect file sits in the film, and how each second of it agrees{who}: green agrees, "
-                     "red goes against, grey says little, hatched could not be read, empty is not in the suspect. "
-                     "The running total ends at the recipient's overall score. The orange line marks the moment "
-                     "shown above.")
-        out.append(f"<h3>Evidence along the film</h3><p><img src='timeline.png' width='{PAGE_W}'></p>"
-                   f"<p class='cap'>{words}</p>")
+            words = (
+                f"Where the suspect file sits in the film, and how each second of it agrees{who}: green agrees, "
+                "red goes against, grey says little, hatched could not be read, empty is not in the suspect. "
+                "The running total ends at the recipient's overall score. The orange line marks the moment "
+                "shown above."
+            )
+        out.append(
+            f"<h3>Evidence along the film</h3><p><img src='timeline.png' width='{PAGE_W}'></p>"
+            f"<p class='cap'>{words}</p>"
+        )
     if pics.standings is not None:
-        title, words = (("Which issued copy this file is", "Only one issued copy has this file's SHA-256 fingerprint; "
-                         "every other copy is a different file.") if exact else
-                        ("Every recipient against the bar for naming", "Each bar: someone who never had that "
-                         "person's copy would score this high at most this often, counted over every recipient and "
-                         "every job the file could be" + (", as How sure gives it" if r.outcome.answer is Answer.MATCH
-                                                          else "") +
-                         ". A recipient is named only past the dashed bar: the error chance set for this file."))
-        out.append(f"<h3>{title}</h3><p><img src='standings.png' "
-                   f"width='{PAGE_W}'></p><p class='cap'>{words}</p>")
+        title, words = (
+            (
+                "Which issued copy this file is",
+                "Only one issued copy has this file's SHA-256 fingerprint; "
+                "every other copy is a different file.",
+            )
+            if exact
+            else (
+                "Every recipient against the bar for naming",
+                "Each bar: someone who never had that "
+                "person's copy would score this high at most this often, counted over every recipient and "
+                "every job the file could be"
+                + (", as How sure gives it" if r.outcome.answer is Answer.MATCH else "")
+                + ". A recipient is named only past the dashed bar: the error chance set for this file.",
+            )
+        )
+        out.append(
+            f"<h3>{title}</h3><p><img src='standings.png' width='{PAGE_W}'></p><p class='cap'>{words}</p>"
+        )
     return "".join(out)
 
 
 def add_pictures(doc: QTextDocument, pics: Pictures | None) -> None:
     if pics is None:
         return
-    for name, img in (("suspect.png", pics.suspect), ("original.png", pics.original),
-                      ("mark.png", pics.mark), ("given.png", pics.given), ("code.png", pics.code),
-                      ("timeline.png", pics.timeline), ("standings.png", pics.standings)):
+    for name, img in (
+        ("suspect.png", pics.suspect),
+        ("original.png", pics.original),
+        ("mark.png", pics.mark),
+        ("given.png", pics.given),
+        ("code.png", pics.code),
+        ("timeline.png", pics.timeline),
+        ("standings.png", pics.standings),
+    ):
         if img is not None:
             doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(name), img)
 
@@ -147,56 +221,98 @@ def report_html(r: Report) -> str:
     def esc(text: str) -> str:
         """Escape, and let long paths break at their separators."""
         return breaks_at_separators(html.escape(text))
+
     w = words(o, e, copy_files(o))
     col = TONE[w.tone.value]
     rec = t.record if t else {}
     digest = o.suspect_sha256 or str(rec.get("suspect_sha256", ""))
-    facts = [("Suspect file", esc(str(r.suspect.path)) + (f"<br><span class='mono'>SHA-256 {esc(digest)}</span>"
-                                                          if digest else ""))]
+    facts = [
+        (
+            "Suspect file",
+            esc(str(r.suspect.path))
+            + (f"<br><span class='mono'>SHA-256 {esc(digest)}</span>" if digest else ""),
+        )
+    ]
     if e:
-        facts += [("Job", f"{esc(e.job)} (made {esc(e.created[:10])}, {len(e.recipients)} recipients)"),
-                  ("Original", esc(str(e.original_path)) + (" (not found: the job's saved reference was read in its "
-                                                               "place)" if t is not None and t.used_reference else ""))]
+        facts += [
+            ("Job", f"{esc(e.job)} (made {esc(e.created[:10])}, {len(e.recipients)} recipients)"),
+            (
+                "Original",
+                esc(str(e.original_path))
+                + (
+                    " (not found: the job's saved reference was read in its place)"
+                    if t is not None and t.used_reference
+                    else ""
+                ),
+            ),
+        ]
     if rec:
-        facts += [("Manifest", f"<span class='mono'>SHA-256 {esc(str(rec.get('manifest_sha256', '')))}</span>"),
-                  ("Check record", f"check {t.checks_recorded} in {esc(checks_log(o.manifest).name)}, "
-                                   f"dated {esc(str(rec.get('date', '')))}" +
-                   (f"<br>{esc(earlier_text(t))}" if earlier_text(t) else ""))]
+        facts += [
+            ("Manifest", f"<span class='mono'>SHA-256 {esc(str(rec.get('manifest_sha256', '')))}</span>"),
+            (
+                "Check record",
+                f"check {t.checks_recorded} in {esc(checks_log(o.manifest).name)}, "
+                f"dated {esc(str(rec.get('date', '')))}"
+                + (f"<br>{esc(earlier_text(t))}" if earlier_text(t) else ""),
+            ),
+        ]
     elif t is not None and earlier_text(t):
         facts += [("Check record", esc(earlier_text(t)))]
     if t is not None and t.verdict is not Verdict.EXACT:
-        facts += [("Error chance", f"Set to {engine.epsilon_words(o.epsilon)} for this file{shared_text(o.tests)}: "
-                                   "someone is named only if a person who never had their copy would score as high "
-                                   "at most this often." + (" How sure gives this answer's own figure."
-                                                            if t.verdict is Verdict.MATCH else "")),
-                  ("Hidden bits read", f"{t.usable_bits:,} of {t.total_bits:,}"),
-                  ("Mark presence", f"{t.presence:.1f} (found above 5)"),
-                  ("Lined up", f"{t.mapped_frames:,} frames at {t.speed:.3f}× speed")]
+        facts += [
+            (
+                "Error chance",
+                f"Set to {engine.epsilon_words(o.epsilon)} for this file{shared_text(o.tests)}: "
+                "someone is named only if a person who never had their copy would score as high "
+                "at most this often."
+                + (" How sure gives this answer's own figure." if t.verdict is Verdict.MATCH else ""),
+            ),
+            ("Hidden bits read", f"{t.usable_bits:,} of {t.total_bits:,}"),
+            ("Mark presence", f"{t.presence:.1f} (found above 5)"),
+            ("Lined up", f"{t.mapped_frames:,} frames at {t.speed:.3f}× speed"),
+        ]
         if (sound := sound_detail(t)) is not None:
             facts += [("Sound", esc(sound))]
     fact_rows = "".join(f"<tr><td class='k'>{k}</td><td>{v}</td></tr>" for k, v in facts)
-    searched = "".join(f"<tr><td class='k'>{esc(x.job)}</td><td>{esc(tried_text(x))}</td></tr>" for x in o.tried)
+    searched = "".join(
+        f"<tr><td class='k'>{esc(x.job)}</td><td>{esc(tried_text(x))}</td></tr>" for x in o.tried
+    )
     rows = []
-    for i, s in enumerate(t.rows if t and t.verdict is not Verdict.EXACT else (), 1):     # an exact copy: no statistics
+    for i, s in enumerate(
+        t.rows if t and t.verdict is not Verdict.EXACT else (), 1
+    ):  # an exact copy: no statistics
         if s.exact:
-            rows.append(f"<tr><td>{i}</td><td>{esc(s.name)}</td><td colspan='3'>byte-for-byte the issued file</td>"
-                        f"<td class='tag' style='color:#2f6fb8'>EXACT COPY</td></tr>")
+            rows.append(
+                f"<tr><td>{i}</td><td>{esc(s.name)}</td><td colspan='3'>byte-for-byte the issued file</td>"
+                f"<td class='tag' style='color:#2f6fb8'>EXACT COPY</td></tr>"
+            )
         else:
-            rows.append(f"<tr><td>{i}</td><td>{esc(s.name)}</td><td class='n'>{s.z:.2f}</td>"
-                        f"<td class='n'>{s.bit_agreement:.1%}</td><td class='n'>{odds_text(counted(t, s.log10_bound))}</td>"
-                        f"<td class='tag' style='color:#2e8b57'>{'MATCH' if s.accused else ''}</td></tr>")
-    scores = ("<h3>All recipients of this job, strongest evidence first</h3><table class='scores' width='100%'>"
-              f"<tr><th>#</th><th>Recipient</th><th>z</th><th>Bits agree</th><th>{BOUND_HEAD}</th><th></th>"
-              "</tr>" + "".join(rows) + "</table>") if rows else ""     # the chart's caption says what the figure is
+            rows.append(
+                f"<tr><td>{i}</td><td>{esc(s.name)}</td><td class='n'>{s.z:.2f}</td>"
+                f"<td class='n'>{s.bit_agreement:.1%}</td><td class='n'>{odds_text(counted(t, s.log10_bound))}</td>"
+                f"<td class='tag' style='color:#2e8b57'>{'MATCH' if s.accused else ''}</td></tr>"
+            )
+    scores = (
+        (
+            "<h3>All recipients of this job, strongest evidence first</h3><table class='scores' width='100%'>"
+            f"<tr><th>#</th><th>Recipient</th><th>z</th><th>Bits agree</th><th>{BOUND_HEAD}</th><th></th>"
+            "</tr>" + "".join(rows) + "</table>"
+        )
+        if rows
+        else ""
+    )  # the chart's caption says what the figure is
     note = f"<p class='note'>{esc(PHONE_NOTE)}</p>" if w.phone else ""
     warned = "".join(f"<p class='warn'>{esc(x)}</p>" for x in o.warnings)
     pictures = pictures_html(r) if t else ""
     exact = t is not None and t.verdict is Verdict.EXACT
-    how = ("An exact copy is named by its SHA-256 fingerprint alone: the file is byte for byte the one recorded when "
-           "that copy was made." if exact else
-           "A recipient is named only when the chance that someone whose copy was not used scores as high is below "
-           "the error chance, divided between all recipients of the job and all jobs the file could be. The bound "
-           "needs no model of the video or of what was done to it.")
+    how = (
+        "An exact copy is named by its SHA-256 fingerprint alone: the file is byte for byte the one recorded when "
+        "that copy was made."
+        if exact
+        else "A recipient is named only when the chance that someone whose copy was not used scores as high is below "
+        "the error chance, divided between all recipients of the job and all jobs the file could be. The bound "
+        "needs no model of the video or of what was done to it."
+    )
     return f"""<html><head><style>
 body {{ color: #1d1d20; font-size: 10pt; }}
 h1 {{ font-size: 18pt; font-weight: 600; margin: 0; }}
@@ -220,7 +336,7 @@ td.tag {{ font-weight: 700; font-size: 8pt; }}
 h3 {{ font-size: 11pt; font-weight: 600; margin-top: 14px; }}
 </style></head><body>
 <h1>SELAMARK trace report</h1>
-<p class='sub'>Made {datetime.now().strftime('%d %b %Y, %H:%M')} with SELAMARK {engine.ENGINE_VERSION}</p>
+<p class='sub'>Made {datetime.now().strftime("%d %b %Y, %H:%M")} with SELAMARK {engine.ENGINE_VERSION}</p>
 <p><span class='badge'>{w.badge}</span><br><span class='head'>{esc(w.headline)}</span></p>
 <p>{esc(w.line)}</p>
 {warned}
@@ -263,7 +379,8 @@ def keep_sections_together(doc: QTextDocument) -> None:
 
     def page(y: float) -> int:
         return int(y // h)
-    for _ in range(64):         # each move lays out the rest again; a heading moves at most once
+
+    for _ in range(64):  # each move lays out the rest again; a heading moves at most once
         b = doc.begin()
         while b.isValid():
             f = b.blockFormat()
@@ -308,8 +425,14 @@ def write_pdf(path: Path, r: Report) -> Path:
     doc = document(r)
     tmp = path.with_name(f".{path.stem}.{os.getpid()}.{os.urandom(3).hex()}.tmp")
     w = QPdfWriter(str(tmp))
-    w.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
-                                QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter))
+    w.setPageLayout(
+        QPageLayout(
+            QPageSize(QPageSize.PageSizeId.A4),
+            QPageLayout.Orientation.Portrait,
+            QMarginsF(0, 0, 0, 0),
+            QPageLayout.Unit.Millimeter,
+        )
+    )
     w.setResolution(300)
     w.setTitle(f"SELAMARK trace report: {r.suspect.path.name}")
     w.setCreator(f"SELAMARK {engine.ENGINE_VERSION}")
@@ -327,14 +450,17 @@ def write_pdf(path: Path, r: Report) -> Path:
             p.translate(0, -i * page.height())
             doc.drawContents(p, QRectF(0, i * page.height(), page.width(), page.height()))
             p.restore()
-            p.save()                # the page number, where Qt prints it
+            p.save()  # the page number, where Qt prints it
             p.scale(scale, scale)
             number = QFont(doc.defaultFont())
-            number.setPixelSize(11)             # 8 pt on the page
+            number.setPixelSize(11)  # 8 pt on the page
             p.setFont(number)
             p.setPen(QColor("#8b8b93"))
-            p.drawText(QRectF(0, page.height() - MARGIN, page.width() - MARGIN, MARGIN / 2),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), str(i + 1))
+            p.drawText(
+                QRectF(0, page.height() - MARGIN, page.width() - MARGIN, MARGIN / 2),
+                int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+                str(i + 1),
+            )
             p.restore()
         p.end()
         del w

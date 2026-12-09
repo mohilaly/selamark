@@ -8,6 +8,7 @@ Makes a 1080p source, a job of two copies (NVENC if present, else x264), a re-en
 a bitrate that makes it about --gb gigabytes, and another film of the same size. Writes
 WORKDIR/search-timing.json.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -47,9 +48,28 @@ def main() -> int:
     d.mkdir(parents=True, exist_ok=True)
     src = d / "Feature.mp4"
     if not src.exists():
-        ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=1920x1080:r=24:d={SECONDS}", "-f", "lavfi", "-i",
-               f"sine=frequency=440:duration={SECONDS}", "-vf", "noise=alls=4:allf=t", "-c:v", "libx264", "-crf", "16",
-               "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src))
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=s=1920x1080:r=24:d={SECONDS}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={SECONDS}",
+            "-vf",
+            "noise=alls=4:allf=t",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(src),
+        )
     rate = f"{round(a.gb * 8e3 / SECONDS)}M"
 
     QCoreApplication.setOrganizationName("SELA")
@@ -76,7 +96,9 @@ def main() -> int:
     if not w.library.entries:
         m.load_source(src)
         m.add_names(["Name One", "Name Two"])
-        m.encoder.setCurrentIndex(max(0, m.encoder.findData("nvenc" if "nvenc" in available_encoders() else "x264")))
+        m.encoder.setCurrentIndex(
+            max(0, m.encoder.findData("nvenc" if "nvenc" in available_encoders() else "x264"))
+        )
         t0 = time.monotonic()
         m.render()
         wait(lambda: not m.driver.busy)
@@ -86,12 +108,44 @@ def main() -> int:
         copy = sorted((d / "copies").glob("*_r002_*.mp4"))[0]
     leak, other = d / "leak_big.mp4", d / "other_big.mp4"
     if not leak.exists():
-        ffmpeg("-i", str(copy), "-c:v", "libx264", "-preset", "veryfast", "-b:v", rate, "-maxrate", rate,
-               "-bufsize", rate, "-an", str(leak))
+        ffmpeg(
+            "-i",
+            str(copy),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-b:v",
+            rate,
+            "-maxrate",
+            rate,
+            "-bufsize",
+            rate,
+            "-an",
+            str(leak),
+        )
     if not other.exists():
-        ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=1920x1080:r=24", "-t", str(SECONDS), "-vf", "noise=alls=8:allf=t",
-               "-c:v", "libx264", "-preset", "veryfast", "-b:v", rate, "-maxrate", rate, "-bufsize", rate,
-               str(other))
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "mandelbrot=s=1920x1080:r=24",
+            "-t",
+            str(SECONDS),
+            "-vf",
+            "noise=alls=8:allf=t",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-b:v",
+            rate,
+            "-maxrate",
+            rate,
+            "-bufsize",
+            rate,
+            str(other),
+        )
     w.show_page(1)
     t = w.trace
 
@@ -104,12 +158,15 @@ def main() -> int:
 
         def beat() -> None:
             gaps.append(clock.restart() / 1000)
+
         timer = QTimer()
         timer.setInterval(20)
         timer.timeout.connect(beat)
         timer.start()
         seen = {}
-        t.driver.changed.connect(lambda run, ev: seen.setdefault(run.stage, time.monotonic()) if run.stage else None)
+        t.driver.changed.connect(
+            lambda run, ev: seen.setdefault(run.stage, time.monotonic()) if run.stage else None
+        )
         t.load_suspect(path)
         wait(lambda: not t.driver.busy)
         timer.stop()
@@ -118,9 +175,15 @@ def main() -> int:
         for i, s in enumerate(order):
             steps[s] = round((seen[order[i + 1]] if i + 1 < len(order) else end) - seen[s], 1)
         o = t.outcome
-        return dict(file=path.name, gb=round(path.stat().st_size / 1e9, 2), total_s=round(end - t0, 1), steps_s=steps,
-                    answer=o.answer.value if o else None, accused=list(o.trace.accused) if o and o.trace else [],
-                    longest_ui_wait_ms=round(max(gaps) * 1000))
+        return dict(
+            file=path.name,
+            gb=round(path.stat().st_size / 1e9, 2),
+            total_s=round(end - t0, 1),
+            steps_s=steps,
+            answer=o.answer.value if o else None,
+            accused=list(o.trace.accused) if o and o.trace else [],
+            longest_ui_wait_ms=round(max(gaps) * 1000),
+        )
 
     for name, path in (("leak", leak), ("other", other)):
         report[f"{name}_first"] = timed(path)

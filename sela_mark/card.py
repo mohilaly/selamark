@@ -4,6 +4,7 @@ Windows and macOS (Qt's own HarfBuzz) from the bundled IBM Plex Sans Arabic.
 Glyph outlines, unhinted and placed with design metrics, are filled by Qt's own raster engine,
 so the pixels do not depend on the platform's font rasteriser.
 """
+
 from __future__ import annotations
 
 import os
@@ -14,8 +15,17 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 from PySide6.QtCore import QCoreApplication, QPointF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QImage, QPainter, QPainterPath, QPen, QTextLayout,
-                           QTextOption)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QTextLayout,
+    QTextOption,
+)
 
 from .errors import TextDoesNotFit
 
@@ -25,8 +35,8 @@ if TYPE_CHECKING:
 FONTS = Path(__file__).resolve().parent / "fonts"
 BOLD = FONTS / "IBMPlexSansArabic-Bold.ttf"
 REGULAR = FONTS / "IBMPlexSansArabic-Medium.ttf"
-MIN_TEXT_PX = 7             # smallest visible text; a line that still does not fit is refused
-EDGE_PX = 3                 # the name and its header keep this far from the top and the bottom
+MIN_TEXT_PX = 7  # smallest visible text; a line that still does not fit is refused
+EDGE_PX = 3  # the name and its header keep this far from the top and the bottom
 _app = None
 
 
@@ -36,13 +46,14 @@ def _ensure_app() -> None:
     global _app
     if QCoreApplication.instance() is None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtWidgets import QApplication     # a QApplication, so a later widget test can share it
+        from PySide6.QtWidgets import QApplication  # a QApplication, so a later widget test can share it
+
         _app = QApplication(["selamark"])
 
 
 def _weight_class(data: bytes) -> int:
     """usWeightClass from the font's OS/2 table (400 regular, 500 medium, 700 bold)."""
-    base = struct.unpack_from(">I", data, 12)[0] if data[:4] == b"ttcf" else 0   # a collection: its first font
+    base = struct.unpack_from(">I", data, 12)[0] if data[:4] == b"ttcf" else 0  # a collection: its first font
     for i in range(struct.unpack_from(">H", data, base + 4)[0]):
         tag, _, offset, _ = struct.unpack_from(">4sIII", data, base + 12 + 16 * i)
         if tag == b"OS/2":
@@ -62,8 +73,10 @@ def _face(path: str) -> tuple[str, QFont.Weight]:
     if fid < 0:
         raise ValueError(f"cannot load the font {path}")
     weight = _weight_class(Path(path).read_bytes())
-    return (QFontDatabase.applicationFontFamilies(fid)[0],
-            min(QFont.Weight, key=lambda w: abs(w.value - weight)))
+    return (
+        QFontDatabase.applicationFontFamilies(fid)[0],
+        min(QFont.Weight, key=lambda w: abs(w.value - weight)),
+    )
 
 
 def _text(text: str, path: str, px: int) -> QPainterPath:
@@ -99,10 +112,10 @@ def _fit(text: str, path: str, px: float, max_w: float, size: tuple[int, int]) -
     px = max(MIN_TEXT_PX, round(px))
     while True:
         outline = _text(text, path, px)
-        width = outline.boundingRect().width() + 2      # with its 1 px outline
+        width = outline.boundingRect().width() + 2  # with its 1 px outline
         if width <= max_w:
             return outline
-        if px <= MIN_TEXT_PX:     # never draw text off the picture
+        if px <= MIN_TEXT_PX:  # never draw text off the picture
             raise TextDoesNotFit(text.translate({0x2068: None, 0x2069: None}), size)
         px = max(MIN_TEXT_PX, int(px * max_w / width * 0.98))
 
@@ -115,6 +128,7 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
     Size scales every line, opacity is the name's own (header and footer stay a little stronger).
     """
     from .embed import CARD_MEET, check_card
+
     check_card(s)
     w, h = size
     bold, regular = s.font_bold or str(BOLD), s.font_regular or str(REGULAR)
@@ -124,14 +138,14 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     boxes = []
     scale = s.card_size / 100
-    strength = round(s.card_opacity * 255 / 100)       # the name's alpha: 105 as it comes
+    strength = round(s.card_opacity * 255 / 100)  # the name's alpha: 105 as it comes
 
     def alpha(of_105: int) -> int:
         return min(255, round(strength * of_105 / 105))
 
     def put(outline: QPainterPath, x: float, y: float, alpha_: int, edge: bool) -> None:
         outline = outline.translated(QPointF(x, y))
-        if edge:                  # a faint dark edge, outside the letters only
+        if edge:  # a faint dark edge, outside the letters only
             p.strokePath(outline, QPen(QColor(0, 0, 0, alpha(70)), 2.0))
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         p.fillPath(outline, QColor(255, 255, 255, alpha_))
@@ -143,9 +157,9 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
         # Each name keeps a margin from the edge it is nearest (as it comes, it stays inside its
         # third); two names keep clear of each other.
         x = s.card_x
-        twice = s.card_both and round(abs(x - 0.5), 6) >= CARD_MEET     # rounded: the same either side
+        twice = s.card_both and round(abs(x - 0.5), 6) >= CARD_MEET  # rounded: the same either side
         if s.card_both and not twice:
-            x = 0.5               # two names brought together have no room side by side: they are one
+            x = 0.5  # two names brought together have no room side by side: they are one
         side = round(2 * (min(x, 1 - x) - 0.026), 6) * w
         if twice:
             side = min(side, round(2 * abs(0.5 - x) - 0.02, 6) * w)
@@ -154,7 +168,9 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
         # The name and its header stay on the picture: set past the top or the bottom, they are
         # moved in just far enough (as they come, nowhere near either).
         y_name, y_header = s.card_y * h, round(s.card_y - 0.0895 * scale, 6) * h
-        top = min([y_name + big.boundingRect().top()] + ([y_header + small.boundingRect().top()] if small else []))
+        top = min(
+            [y_name + big.boundingRect().top()] + ([y_header + small.boundingRect().top()] if small else [])
+        )
         bottom = y_name + big.boundingRect().bottom()
         if bottom - top > h - 2 * EDGE_PX:
             raise TextDoesNotFit(name, size)
@@ -168,13 +184,22 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
             # words, not the name, set the line's direction. Only "{name}" is replaced: any other
             # brace (a year in braces, a half-typed field) is drawn as typed.
             text = s.footer.replace("{name}", f"⁨{name}⁩")
-            put(_fit(text, regular, min(h * 0.044, w * 0.044) * scale, 0.94 * w, size), w / 2, 0.9 * h, alpha(150),
-                False)
+            put(
+                _fit(text, regular, min(h * 0.044, w * 0.044) * scale, 0.94 * w, size),
+                w / 2,
+                0.9 * h,
+                alpha(150),
+                False,
+            )
     finally:
         p.end()
     rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)
     im = Image.frombuffer("RGBA", (w, h), bytes(rgba.constBits()), "raw", "RGBA", rgba.bytesPerLine(), 1)
     pad = 0.01
-    inside = [[max(0, x0 / w - pad), max(0, y0 / h - pad), min(1, x1 / w + pad), min(1, y1 / h + pad)]
-              for x0, y0, x1, y1 in boxes]
-    return im, [b for b in inside if b[0] < b[2] and b[1] < b[3]]     # a rectangle off the picture covers nothing
+    inside = [
+        [max(0, x0 / w - pad), max(0, y0 / h - pad), min(1, x1 / w + pad), min(1, y1 / h + pad)]
+        for x0, y0, x1, y1 in boxes
+    ]
+    return im, [
+        b for b in inside if b[0] < b[2] and b[1] < b[3]
+    ]  # a rectangle off the picture covers nothing

@@ -5,6 +5,7 @@ exactly that on every run: the Windows programs rebuilt from the archives are th
 for byte, the macOS ones the same in every segment and section (only the code signature may
 differ), and the Windows toolchain's own runtime (compiler-rt, libunwind, libc++) builds from its
 archive too."""
+
 import gzip
 import hashlib
 import importlib.util
@@ -45,10 +46,23 @@ def release(tmp_path, monkeypatch):
     tar = tar_of("tool-2", b"the source\n")
     (folder / "tool-2.tar.gz").write_bytes(gzip.compress(tar, mtime=0))
     sources = {
-        "lib": fetch_ffmpeg.Source("lib", "lib-1.tar.bz2", "x", "x", "https://example.invalid/lib-1.tar.bz2",
-                                   sha256=hashlib.sha256(tarball).hexdigest()),
-        "tool": fetch_ffmpeg.Source("tool", "tool-2.tar.gz", "x", "x", "https://example.invalid/tool.git",
-                                    commit="1" * 40, tar_sha256=hashlib.sha256(tar).hexdigest()),
+        "lib": fetch_ffmpeg.Source(
+            "lib",
+            "lib-1.tar.bz2",
+            "x",
+            "x",
+            "https://example.invalid/lib-1.tar.bz2",
+            sha256=hashlib.sha256(tarball).hexdigest(),
+        ),
+        "tool": fetch_ffmpeg.Source(
+            "tool",
+            "tool-2.tar.gz",
+            "x",
+            "x",
+            "https://example.invalid/tool.git",
+            commit="1" * 40,
+            tar_sha256=hashlib.sha256(tar).hexdigest(),
+        ),
     }
     monkeypatch.setattr(fetch_ffmpeg, "SOURCES", sources)
     monkeypatch.setattr(fetch_ffmpeg, "BUILT", {"windows": ("tool", "lib")})
@@ -57,13 +71,17 @@ def release(tmp_path, monkeypatch):
 
     def nothing_may_be_built(*a, **k):
         raise AssertionError("the build started before every archive was checked")
+
     monkeypatch.setattr(fetch_ffmpeg, "_tools", nothing_may_be_built)
     return folder, tar
 
 
 def test_every_archive_that_is_the_pinned_one_is_taken(release):
     folder, _ = release
-    assert fetch_ffmpeg.check_archives("windows", folder) == [folder / "tool-2.tar.gz", folder / "lib-1.tar.bz2"]
+    assert fetch_ffmpeg.check_archives("windows", folder) == [
+        folder / "tool-2.tar.gz",
+        folder / "lib-1.tar.bz2",
+    ]
 
 
 def test_a_git_archive_is_the_pinned_one_whichever_gzip_packed_it(release):
@@ -72,9 +90,12 @@ def test_a_git_archive_is_the_pinned_one_whichever_gzip_packed_it(release):
     assert fetch_ffmpeg.archive_problem(fetch_ffmpeg.SOURCES["tool"], folder) is None
 
 
-@pytest.mark.parametrize("case", ["missing tarball", "missing git archive", "other tarball", "other git archive",
-                                  "not gzip"])
-def test_a_build_from_archives_stops_before_building_on_a_missing_or_different_archive(release, tmp_path, case):
+@pytest.mark.parametrize(
+    "case", ["missing tarball", "missing git archive", "other tarball", "other git archive", "not gzip"]
+)
+def test_a_build_from_archives_stops_before_building_on_a_missing_or_different_archive(
+    release, tmp_path, case
+):
     folder, tar = release
     if case == "missing tarball":
         (folder / "lib-1.tar.bz2").unlink()
@@ -86,7 +107,9 @@ def test_a_build_from_archives_stops_before_building_on_a_missing_or_different_a
         (folder / "lib-1.tar.bz2").write_bytes(b"a release tarball, changed")
         said = "lib-1.tar.bz2: its SHA-256 is"
     elif case == "other git archive":
-        (folder / "tool-2.tar.gz").write_bytes(gzip.compress(tar_of("tool-2", b"the source, changed\n"), mtime=0))
+        (folder / "tool-2.tar.gz").write_bytes(
+            gzip.compress(tar_of("tool-2", b"the source, changed\n"), mtime=0)
+        )
         said = "tool-2.tar.gz: the SHA-256 of its tar is"
     else:
         (folder / "tool-2.tar.gz").write_bytes(tar)
@@ -103,13 +126,13 @@ def test_a_build_from_archives_uses_no_network(release, tmp_path, monkeypatch):
     folder, _ = release
     monkeypatch.setattr(fetch_ffmpeg, "_build_root", lambda: tmp_path / "root")
     with pytest.raises(AssertionError, match="before every archive"):
-        fetch_ffmpeg.build("windows", tmp_path / "out", archives=folder)       # checked, then on to the tools
+        fetch_ffmpeg.build("windows", tmp_path / "out", archives=folder)  # checked, then on to the tools
     assert fetch_ffmpeg.OFFLINE
     with pytest.raises(SystemExit, match="uses no network"):
         fetch_ffmpeg._get("https://example.invalid/anything")
     with pytest.raises(SystemExit, match="fetches no source"):
         fetch_ffmpeg.fetch_source(fetch_ffmpeg.SOURCES["tool"], tmp_path / "src")
-    with pytest.raises(SystemExit, match="uses no network"):     # a tool not in the tool cache
+    with pytest.raises(SystemExit, match="uses no network"):  # a tool not in the tool cache
         fetch_ffmpeg._cached("https://example.invalid/tool.tar.xz", "0" * 64)
 
 
@@ -135,13 +158,27 @@ def test_the_llvm_archive_carries_what_the_runtime_build_reads():
     (cmake/Modules/CMakePolicy.cmake among them) and the runtimes build; libc++ is built through
     runtimes/ too. The release job builds all three from the archive (--runtime)."""
     paths = fetch_ffmpeg.SOURCES["llvm-runtime"].paths
-    for part in ("cmake", "runtimes", "compiler-rt", "libunwind", "libcxx", "libcxxabi", "llvm/cmake", "LICENSE.TXT"):
+    for part in (
+        "cmake",
+        "runtimes",
+        "compiler-rt",
+        "libunwind",
+        "libcxx",
+        "libcxxabi",
+        "llvm/cmake",
+        "LICENSE.TXT",
+    ):
         assert part in paths, part
 
 
 def test_the_notices_carry_the_licences_of_the_toolchains_runtime():
     files = fetch_ffmpeg.LICENCE_FILES["llvm-runtime"]
-    for f in ("compiler-rt/LICENSE.TXT", "libunwind/LICENSE.TXT", "libcxx/LICENSE.TXT", "libcxxabi/LICENSE.TXT"):
+    for f in (
+        "compiler-rt/LICENSE.TXT",
+        "libunwind/LICENSE.TXT",
+        "libcxx/LICENSE.TXT",
+        "libcxxabi/LICENSE.TXT",
+    ):
         assert f in files, f
     text = fetch_ffmpeg.LIBRARY_NOTICES.read_text(encoding="utf-8")
     s = fetch_ffmpeg.SOURCES["llvm-runtime"]
@@ -150,6 +187,7 @@ def test_the_notices_carry_the_licences_of_the_toolchains_runtime():
 
 
 # -- the macOS programs: the same code, whatever signed them ----------------------------------------
+
 
 def macho(text: bytes, sig: bytes, symbols: bytes = b"symbols", uuid: bytes = bytes(range(16))) -> bytes:
     """A small 64-bit Mach-O program: __TEXT with one __text section, an LC_UUID, __LINKEDIT, and a
@@ -160,24 +198,67 @@ def macho(text: bytes, sig: bytes, symbols: bytes = b"symbols", uuid: bytes = by
     sig_off = linkedit_off + len(symbols)
     data = bytearray(sig_off + len(sig))
     struct.pack_into("<IiiIIIII", data, 0, 0xFEEDFACF, 0x0100000C, 0, 2, 4, sizeofcmds, 0, 0)
-    struct.pack_into("<II16sQQQQiiII", data, 32, 0x19, seg + sect, b"__TEXT", 0x100000000, 0x4000, 0, linkedit_off,
-                     5, 5, 1, 0)
-    struct.pack_into("<16s16sQQIIIIIIII", data, 32 + seg, b"__text", b"__TEXT", 0x100000200, len(text), text_off,
-                     0, 0, 0, 0, 0, 0, 0)
+    struct.pack_into(
+        "<II16sQQQQiiII",
+        data,
+        32,
+        0x19,
+        seg + sect,
+        b"__TEXT",
+        0x100000000,
+        0x4000,
+        0,
+        linkedit_off,
+        5,
+        5,
+        1,
+        0,
+    )
+    struct.pack_into(
+        "<16s16sQQIIIIIIII",
+        data,
+        32 + seg,
+        b"__text",
+        b"__TEXT",
+        0x100000200,
+        len(text),
+        text_off,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
     o = 32 + seg + sect
     struct.pack_into("<II16s", data, o, 0x1B, uu, uuid)
     o += uu
-    struct.pack_into("<II16sQQQQiiII", data, o, 0x19, seg, b"__LINKEDIT", 0x100004000, 0x4000 + len(sig),
-                     linkedit_off, len(data) - linkedit_off, 1, 1, 0, 0)
+    struct.pack_into(
+        "<II16sQQQQiiII",
+        data,
+        o,
+        0x19,
+        seg,
+        b"__LINKEDIT",
+        0x100004000,
+        0x4000 + len(sig),
+        linkedit_off,
+        len(data) - linkedit_off,
+        1,
+        1,
+        0,
+        0,
+    )
     struct.pack_into("<IIII", data, o + seg, 0x1D, cs, sig_off, len(sig))
-    data[text_off:text_off + len(text)] = text
+    data[text_off : text_off + len(text)] = text
     data[linkedit_off:sig_off] = symbols
     data[sig_off:] = sig
     return bytes(data)
 
 
 def uuid_of(data: bytes) -> bytes:
-    return data[32 + 72 + 80 + 8:32 + 72 + 80 + 24]
+    return data[32 + 72 + 80 + 8 : 32 + 72 + 80 + 24]
 
 
 def test_a_program_gets_its_uuid_from_its_own_content():
@@ -192,7 +273,9 @@ def test_a_program_gets_its_uuid_from_its_own_content():
     assert uuid_of(ua) == uuid_of(ub) != uuid_of(a)
     assert fetch_ffmpeg.compare_macho(ua, ub) == []
     assert uuid_of(fetch_ffmpeg.set_content_uuid(ua)) == uuid_of(ua), "the same whatever UUID it had"
-    assert uuid_of(ua)[6] >> 4 == 5 and uuid_of(ua)[8] >> 6 == 2, "a name-based UUID (RFC 9562, version 5 layout)"
+    assert uuid_of(ua)[6] >> 4 == 5 and uuid_of(ua)[8] >> 6 == 2, (
+        "a name-based UUID (RFC 9562, version 5 layout)"
+    )
     other = fetch_ffmpeg.set_content_uuid(macho(code[:-4] + b"\xc0\x03\x5f\xd6", b"linker signature"))
     assert uuid_of(other) != uuid_of(ua), "other code, another UUID"
     with pytest.raises(ValueError, match="LC_UUID"):
@@ -226,6 +309,7 @@ def test_the_command_line_compares_two_programs(tmp_path):
 
 # -- the release workflow rebuilds both from the archives it attaches -------------------------------
 
+
 def jobs() -> dict:
     return yaml.safe_load(FLOW.read_text(encoding="utf-8"))["jobs"]
 
@@ -235,21 +319,31 @@ def runs(job: dict) -> str:
 
 
 def downloads(job: dict) -> set[str]:
-    return {s["with"].get("name") or s["with"].get("pattern") for s in job["steps"]
-            if s.get("uses", "").startswith("actions/download-artifact@")}
+    return {
+        s["with"].get("name") or s["with"].get("pattern")
+        for s in job["steps"]
+        if s.get("uses", "").startswith("actions/download-artifact@")
+    }
 
 
 def test_the_release_rebuilds_the_windows_programs_from_its_archives_alone():
     j = jobs()["rebuild-windows"]
     assert j["runs-on"].startswith("ubuntu")
-    assert not any(s.get("uses", "").startswith("actions/checkout@") for s in j["steps"]), \
+    assert not any(s.get("uses", "").startswith("actions/checkout@") for s in j["steps"]), (
         "the release's own build script and archives, not the repository"
-    assert {"ffmpeg-source", "ffmpeg-windows"} <= downloads(j) and {"ffmpeg-source", "ffmpeg-windows"} <= set(j["needs"])
+    )
+    assert {"ffmpeg-source", "ffmpeg-windows"} <= downloads(j) and {"ffmpeg-source", "ffmpeg-windows"} <= set(
+        j["needs"]
+    )
     script = runs(j)
     assert "selamark-ffmpeg-build.py --fetch-tools windows" in script
-    build = next(s["run"] for s in j["steps"] if "--archives" in s.get("run", "") and "--build windows" in s["run"])
+    build = next(
+        s["run"] for s in j["steps"] if "--archives" in s.get("run", "") and "--build windows" in s["run"]
+    )
     assert "unshare --net" in build, "the build runs with no network"
-    assert "cmp" in script and "ffmpeg.exe" in script and "ffprobe.exe" in script, "byte for byte, the shipped ones"
+    assert "cmp" in script and "ffmpeg.exe" in script and "ffprobe.exe" in script, (
+        "byte for byte, the shipped ones"
+    )
     runtime = next(s["run"] for s in j["steps"] if "--runtime" in s.get("run", ""))
     assert "unshare --net" in runtime
 
@@ -261,9 +355,13 @@ def test_the_release_rebuilds_the_macos_programs_and_compares_their_code_with_th
     assert "ffmpeg-source" in downloads(j) and {"ffmpeg-source", "macos"} <= set(j["needs"])
     script = runs(j)
     assert "selamark-ffmpeg-build.py --fetch-tools macos" in script
-    build = next(s["run"] for s in j["steps"] if "--archives" in s.get("run", "") and "--build macos" in s["run"])
-    assert 'sandbox-exec -p "$NO_NETWORK"' in build and "(deny network-outbound (remote ip))" in j["env"]["NO_NETWORK"], \
-        "the build runs with no network"
+    build = next(
+        s["run"] for s in j["steps"] if "--archives" in s.get("run", "") and "--build macos" in s["run"]
+    )
+    assert (
+        'sandbox-exec -p "$NO_NETWORK"' in build
+        and "(deny network-outbound (remote ip))" in j["env"]["NO_NETWORK"]
+    ), "the build runs with no network"
     assert "--compare-macho" in script and "hdiutil attach" in script, "against the programs inside the dmg"
 
 

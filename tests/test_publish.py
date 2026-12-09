@@ -6,6 +6,7 @@ run's staged file, named with its run id, so a stop at any point leaves only fil
 provably the run's, or a published one. Only where a drive offers neither is the name reserved by
 creating it first; a stop in that window leaves an empty file that proves nothing, which is left
 alone and named (tests/app/test_reserved_key.py)."""
+
 import errno
 import os
 
@@ -30,6 +31,7 @@ def rename_replaces(monkeypatch):
 def no_links(monkeypatch):
     def no_links(src, dst):
         raise OSError(errno.EPERM, "Operation not permitted")
+
     monkeypatch.setattr(os, "link", no_links)
 
 
@@ -83,12 +85,16 @@ def test_without_hard_links_the_name_is_taken_in_one_step(tmp_path, monkeypatch,
         if os.path.basename(path) == "a.mp4" and flags & os.O_EXCL:
             seen.append("created the name empty")
         return real_open(path, flags, *more)
+
     monkeypatch.setattr(os, "open", watch)
     src, dst = tmp_path / "a.mp4.deadbeef.partial", tmp_path / "a.mp4"
     src.write_text("the copy", encoding="utf-8")
     publish(src, dst, claim=b"deadbeef")
     assert seen == []
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.mp4"] and dst.read_text(encoding="utf-8") == "the copy"
+    assert (
+        sorted(p.name for p in tmp_path.iterdir()) == ["a.mp4"]
+        and dst.read_text(encoding="utf-8") == "the copy"
+    )
 
 
 def test_the_exclusive_rename_is_the_systems_own(tmp_path):
@@ -120,14 +126,17 @@ def test_the_staged_key_file_is_named_with_the_run_id_and_created_exclusively(tm
 
 def test_embed_publishes_the_key_file_with_its_run_id():
     import inspect
-    src = inspect.getsource(em._embed_locked)     # embed holds the locks; this makes and publishes
-    assert "m.save(manifest_path, exclusive=True, claim=token.encode(\"ascii\"))" in src
+
+    src = inspect.getsource(em._embed_locked)  # embed holds the locks; this makes and publishes
+    assert 'm.save(manifest_path, exclusive=True, claim=token.encode("ascii"))' in src
 
 
 # -- a drive with neither hard links nor an exclusive rename ---------------------------------------
 
-def test_without_either_the_name_is_reserved_holding_the_run_id_until_filled(tmp_path, monkeypatch, no_links,
-                                                                             no_exclusive_rename):
+
+def test_without_either_the_name_is_reserved_holding_the_run_id_until_filled(
+    tmp_path, monkeypatch, no_links, no_exclusive_rename
+):
     """The name is created exclusively and the run id written in it before the copy is renamed over
     it: a stop after the write leaves a file that says whose it is."""
     seen, real_replace = [], os.replace
@@ -135,6 +144,7 @@ def test_without_either_the_name_is_reserved_holding_the_run_id_until_filled(tmp
     def replace(src, dst):
         seen.append(open(dst, "rb").read())
         real_replace(src, dst)
+
     monkeypatch.setattr(os, "replace", replace)
     src, dst = tmp_path / "a.mp4.deadbeef.partial", tmp_path / "a.mp4"
     src.write_text("the copy", encoding="utf-8")
@@ -155,8 +165,10 @@ def test_without_either_a_taken_name_is_refused(tmp_path, no_links, no_exclusive
 def test_a_reservation_that_cannot_be_filled_is_removed(tmp_path, monkeypatch, no_links, no_exclusive_rename):
     """Writing the run id in a reserved name failed (a full drive): the name is given back, not left
     empty to block the next run of the job."""
+
     def full(fd, data):
         raise OSError(errno.ENOSPC, "No space left on device")
+
     monkeypatch.setattr(os, "write", full)
     src, dst = tmp_path / "a.mp4.deadbeef.partial", tmp_path / "a.mp4"
     src.write_text("the copy", encoding="utf-8")
@@ -166,13 +178,15 @@ def test_a_reservation_that_cannot_be_filled_is_removed(tmp_path, monkeypatch, n
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.mp4.deadbeef.partial"]
 
 
-def test_a_key_file_reserved_without_either_holds_the_runs_id_until_filled(tmp_path, monkeypatch, no_links,
-                                                                          no_exclusive_rename):
+def test_a_key_file_reserved_without_either_holds_the_runs_id_until_filled(
+    tmp_path, monkeypatch, no_links, no_exclusive_rename
+):
     seen, real_replace = [], os.replace
 
     def replace(src, dst):
         seen.append(open(dst, "rb").read())
         real_replace(src, dst)
+
     monkeypatch.setattr(os, "replace", replace)
     path = tmp_path / "j.manifest.json"
     manifest().save(path, exclusive=True, claim=b"deadbeef")

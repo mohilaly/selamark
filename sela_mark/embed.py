@@ -5,6 +5,7 @@ decodes and N encodes. Copies are written as .partial files and renamed only whe
 of the job has been encoded and checked; the manifest (which holds the secret key) goes to a
 separate keys folder, never next to the copies.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -33,54 +34,85 @@ from PIL import Image
 
 from . import audio
 from . import pattern as pt
-from .errors import (BadJobName, DamagedKeyFile, DiskFull, EncoderFailed, JobLocked, KeysInsideCopies, OtherScheme,
-                     SourceChanged, Unmarkable, WouldOverwrite, WrongDuration)
+from .errors import (
+    BadJobName,
+    DamagedKeyFile,
+    DiskFull,
+    EncoderFailed,
+    JobLocked,
+    KeysInsideCopies,
+    OtherScheme,
+    SourceChanged,
+    Unmarkable,
+    WouldOverwrite,
+    WrongDuration,
+)
 from .keys import SCHEME, biases, codeword
 from .progress import CancelToken, Meter, Reporter
-from .video import (ENCODERS, SOUND_RATE, Sound, StderrTail, check_filters, even_size, frame_count, open_encoder,
-                    open_sound_encoder, probe, probe_sound, read_yuv, sound_reader, source_chain)
+from .video import (
+    ENCODERS,
+    SOUND_RATE,
+    Sound,
+    StderrTail,
+    check_filters,
+    even_size,
+    frame_count,
+    open_encoder,
+    open_sound_encoder,
+    probe,
+    probe_sound,
+    read_yuv,
+    sound_reader,
+    source_chain,
+)
 
 MANIFEST_VERSION = 2
-MIN_MARK_RMS = 0.25         # grey levels: a second below this carries almost no hidden mark
-MIN_MARKABLE_SEGS = 8      # and at least this many seconds (or 25%, or all of a short clip) must carry it
-STAGES = {"prepare": 1, "encode": 92, "verify": 6, "publish": 1, "reference": 4}   # rough share of the time each takes
-LOW_SPACE = 256 << 20      # bytes: an encoder that stops with less than this free most likely ran out of room
+MIN_MARK_RMS = 0.25  # grey levels: a second below this carries almost no hidden mark
+MIN_MARKABLE_SEGS = 8  # and at least this many seconds (or 25%, or all of a short clip) must carry it
+STAGES = {
+    "prepare": 1,
+    "encode": 92,
+    "verify": 6,
+    "publish": 1,
+    "reference": 4,
+}  # rough share of the time each takes
+LOW_SPACE = 256 << 20  # bytes: an encoder that stops with less than this free most likely ran out of room
 NO_SPACE = ("no space left", "not enough space", "enospc", "disk quota exceeded")
-SOUND_VERSION = 1           # how a marked sound is described in the key file (settings["audio"])
-SOUND_SHARE = 0.1           # of a batch's encode, the share its sound takes, when the sound is marked
+SOUND_VERSION = 1  # how a marked sound is described in the key file (settings["audio"])
+SOUND_SHARE = 0.1  # of a batch's encode, the share its sound takes, when the sound is marked
 
 
 @dataclass
 class Settings:
     seg_seconds: float = 1.0
-    alpha: float = 1.2          # mark strength, in 8-bit luma levels (RMS before masking)
+    alpha: float = 1.2  # mark strength, in 8-bit luma levels (RMS before masking)
     ramp_frames: int = 3
     tardos_cutoff: float = 0.05
-    tiles_x: int = 2               # each tile carries its own bit per segment
+    tiles_x: int = 2  # each tile carries its own bit per segment
     tiles_y: int = 2
-    pre_filter: str | None = None   # ffmpeg filter applied to the source first, e.g. delogo=...
-    header: str | None = None       # small line above the name
-    footer: str | None = None       # line in the bottom bar; {name} is replaced
-    encoder: str = "x264"           # a key of video.ENCODERS: x264, nvenc, videotoolbox
+    pre_filter: str | None = None  # ffmpeg filter applied to the source first, e.g. delogo=...
+    header: str | None = None  # small line above the name
+    footer: str | None = None  # line in the bottom bar; {name} is replaced
+    encoder: str = "x264"  # a key of video.ENCODERS: x264, nvenc, videotoolbox
     crf: int = 17
-    parallel: int = 8               # encoders fed by one decode
-    font_bold: str | None = None    # font files for the name, and for header and footer;
+    parallel: int = 8  # encoders fed by one decode
+    font_bold: str | None = None  # font files for the name, and for header and footer;
     font_regular: str | None = None  # None: the bundled IBM Plex Sans Arabic
     # The visible card: where the name sits, how big, how strong, and when it shows.
-    card_x: float = 0.176           # the name's centre, as a share of the width (0 left, 1 right)
-    card_y: float = 0.5125          # and of the height (0 top, 1 bottom); the header sits above it
-    card_both: bool = True          # a second name, mirrored on the opposite side
-    card_size: int = 100            # percent: at 100 the name is 11% of the picture's height
-    card_opacity: int = 41          # percent, the name's; header and footer stay a little stronger
-    card_show_s: float = 0.0        # 0: all the time. Else it shows for this long ...
-    card_every_s: float = 0.0       # ... at the start of every stretch this long,
-    card_fade_s: float = 0.5        # fading in and out over this long (0: it cuts)
-    save_reference: bool = True     # save a small encrypted reference of the film beside the key file
-    audio: bool = False             # also mark the first sound track (re-encoded as AAC); off: copied as it is
+    card_x: float = 0.176  # the name's centre, as a share of the width (0 left, 1 right)
+    card_y: float = 0.5125  # and of the height (0 top, 1 bottom); the header sits above it
+    card_both: bool = True  # a second name, mirrored on the opposite side
+    card_size: int = 100  # percent: at 100 the name is 11% of the picture's height
+    card_opacity: int = 41  # percent, the name's; header and footer stay a little stronger
+    card_show_s: float = 0.0  # 0: all the time. Else it shows for this long ...
+    card_every_s: float = 0.0  # ... at the start of every stretch this long,
+    card_fade_s: float = 0.5  # fading in and out over this long (0: it cuts)
+    save_reference: bool = True  # save a small encrypted reference of the film beside the key file
+    audio: bool = False  # also mark the first sound track (re-encoded as AAC); off: copied as it is
 
 
-CARD_SIZES, CARD_OPACITIES = (25, 400), (5, 100)       # percent
-CARD_MEET = 0.05            # two names nearer the middle than this are drawn as one, in the middle
+CARD_SIZES, CARD_OPACITIES = (25, 400), (5, 100)  # percent
+CARD_MEET = 0.05  # two names nearer the middle than this are drawn as one, in the middle
 
 
 def check_card(s: Settings) -> None:
@@ -89,7 +121,7 @@ def check_card(s: Settings) -> None:
     numbers = (s.card_x, s.card_y, s.card_size, s.card_opacity, s.card_show_s, s.card_every_s, s.card_fade_s)
     try:
         fine = all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers)
-    except OverflowError:           # a whole number too large to be a float
+    except OverflowError:  # a whole number too large to be a float
         fine = False
     if not fine:
         raise ValueError("the visible card's settings: every card_ value must be a finite number")
@@ -149,7 +181,7 @@ class Manifest:
     settings: dict
     recipients: list[Recipient] = field(default_factory=list)
     scheme: str = SCHEME
-    chain: str = ""                 # ffmpeg normalisation applied to the source (see video.py)
+    chain: str = ""  # ffmpeg normalisation applied to the source (see video.py)
     # The film's saved reference beside the key file (sela_mark/reference.py): its file name, SHA-256 and
     # size as saved, the SHA-256 of what it holds, the chain to read it with, and its picture size. None:
     # the job has none (made before it, or with it switched off); such a key file is written as before.
@@ -163,8 +195,8 @@ class Manifest:
         tmp = path.with_name(f"{path.name}.{run}.tmp")
         d = asdict(self)
         if d["reference"] is None:
-            del d["reference"]                         # a job without one reads exactly as before
-        with open(tmp, "x", encoding="utf-8") as f:       # only a file this run made carries its name
+            del d["reference"]  # a job without one reads exactly as before
+        with open(tmp, "x", encoding="utf-8") as f:  # only a file this run made carries its name
             f.write(json.dumps(d, ensure_ascii=False, indent=2))
         try:
             if exclusive:
@@ -194,21 +226,28 @@ class Manifest:
             raise
         except OtherScheme:
             raise
-        except (ValueError, TypeError, KeyError) as e:      # not JSON, not text, or not a job's fields
+        except (ValueError, TypeError, KeyError) as e:  # not JSON, not text, or not a job's fields
             raise DamagedKeyFile(f"it can't be read ({type(e).__name__}: {e}).", Path(path)) from e
         return m
 
     def check(self) -> None:
         """Every field a search or a read relies on, so a damaged key file is refused when it is
         loaded (one job's problem), never half way through a search."""
-        bad = [k for k in ("width", "height", "n_frames", "seg_frames", "n_bits")
-               if not isinstance(getattr(self, k), int) or isinstance(getattr(self, k), bool) or getattr(self, k) <= 0]
+        bad = [
+            k
+            for k in ("width", "height", "n_frames", "seg_frames", "n_bits")
+            if not isinstance(getattr(self, k), int)
+            or isinstance(getattr(self, k), bool)
+            or getattr(self, k) <= 0
+        ]
         try:
             if not isinstance(self.fps, str) or not Fraction(self.fps) > 0:
                 bad.append("fps")
         except (ValueError, ZeroDivisionError):
             bad.append("fps")
-        if not isinstance(self.source_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", self.source_sha256):
+        if not isinstance(self.source_sha256, str) or not re.fullmatch(
+            r"[0-9a-fA-F]{64}", self.source_sha256
+        ):
             bad.append("source_sha256")
         try:
             if not bytes.fromhex(self.key_hex):
@@ -220,20 +259,32 @@ class Manifest:
         if not isinstance(self.source, str) or not self.source:
             bad.append("source")
         if not isinstance(self.recipients, list) or not all(
-                isinstance(r, Recipient) and all(isinstance(v, str) for v in (r.id, r.name, r.file, r.sha256)) and r.id
-                for r in self.recipients):
+            isinstance(r, Recipient)
+            and all(isinstance(v, str) for v in (r.id, r.name, r.file, r.sha256))
+            and r.id
+            for r in self.recipients
+        ):
             bad.append("recipients")
         if not isinstance(self.exclude, list) or not all(
-                isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                            for v in b) for b in self.exclude):
+            isinstance(b, list)
+            and len(b) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in b)
+            for b in self.exclude
+        ):
             bad.append("exclude")
-        if not (isinstance(self.settings, dict) and isinstance(self.chain, str) and isinstance(self.job, str)
-                and self.job and isinstance(self.scheme, str)):
+        if not (
+            isinstance(self.settings, dict)
+            and isinstance(self.chain, str)
+            and isinstance(self.job, str)
+            and self.job
+            and isinstance(self.scheme, str)
+        ):
             bad.append("job, settings or chain")
         elif not sound_described(self.settings.get("audio")):
             bad.append("the marked sound")
         if self.reference is not None:
             from .reference import check_field
+
             bad += check_field(self.reference)
         if bad:
             raise DamagedKeyFile(f"{', '.join(bad)} can't be read.")
@@ -266,12 +317,25 @@ def sound_described(a: object) -> bool:
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
     band = a.get("band")
-    return (whole("version") and whole("rate") and whole("channels") and a["channels"] <= 64
-            and whole("samples", 0) and whole("bits", 0) and whole("frame") and whole("bits_per_second")
-            and whole("track", 0) and number("level_db") and number("cutoff") and 0 < a["cutoff"] < 0.5
-            and isinstance(band, list) and len(band) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                                   for v in band)
-            and isinstance(a.get("layout", ""), str) and isinstance(a.get("bitrate", ""), str))
+    return (
+        whole("version")
+        and whole("rate")
+        and whole("channels")
+        and a["channels"] <= 64
+        and whole("samples", 0)
+        and whole("bits", 0)
+        and whole("frame")
+        and whole("bits_per_second")
+        and whole("track", 0)
+        and number("level_db")
+        and number("cutoff")
+        and 0 < a["cutoff"] < 0.5
+        and isinstance(band, list)
+        and len(band) == 2
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in band)
+        and isinstance(a.get("layout", ""), str)
+        and isinstance(a.get("bitrate", ""), str)
+    )
 
 
 def sha256(path: Path, tick: Callable[[float], None] | None = None) -> str:
@@ -328,6 +392,7 @@ def _move_no_replace(src: Path, dst: Path) -> bool:
     renameat2 with RENAME_NOREPLACE on Linux. False, with nothing moved, where this system or drive
     has no such rename."""
     import ctypes
+
     s, d = os.fspath(src), os.fspath(dst)
     if os.name == "nt":
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -335,16 +400,16 @@ def _move_no_replace(src: Path, dst: Path) -> bool:
         if k32.MoveFileExW(s, d, 0):
             return True
         err = ctypes.get_last_error()
-        if err in (80, 183):                          # ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS
+        if err in (80, 183):  # ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS
             raise FileExistsError(errno.EEXIST, "File exists", d)
         raise ctypes.WinError(err)
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "darwin":
         fn = getattr(libc, "renamex_np", None)
-        args = (os.fsencode(s), os.fsencode(d), ctypes.c_uint(0x4))                   # RENAME_EXCL
+        args = (os.fsencode(s), os.fsencode(d), ctypes.c_uint(0x4))  # RENAME_EXCL
     else:
         fn = getattr(libc, "renameat2", None)
-        args = (-100, os.fsencode(s), -100, os.fsencode(d), ctypes.c_uint(1))         # AT_FDCWD, RENAME_NOREPLACE
+        args = (-100, os.fsencode(s), -100, os.fsencode(d), ctypes.c_uint(1))  # AT_FDCWD, RENAME_NOREPLACE
     if fn is None:
         return False
     if fn(*args) == 0:
@@ -365,14 +430,14 @@ def _reserve(src: Path, dst: Path, claim: bytes) -> None:
     error on the way gives the name back."""
     made = False
     try:
-        fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY)       # FileExistsError if taken
+        fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY)  # FileExistsError if taken
         made = True
         try:
             os.write(fd, claim)
         finally:
             os.close(fd)
         os.replace(src, dst)
-        made = False                       # it is the file now
+        made = False  # it is the file now
     except BaseException:
         if made:
             with contextlib.suppress(OSError):
@@ -393,7 +458,7 @@ def identity(path: Path) -> tuple[int, int, int]:
 
 
 def slug(name: str) -> str:
-    s = re.sub(r"[^\w]+|_", "", unicodedata.normalize("NFC", name))   # letters and digits of any script
+    s = re.sub(r"[^\w]+|_", "", unicodedata.normalize("NFC", name))  # letters and digits of any script
     return s[:40] or hashlib.sha1(name.encode()).hexdigest()[:8]
 
 
@@ -407,12 +472,14 @@ def output_names(job: str, names: list[str]) -> list[tuple[str, str]]:
 def preview_card(name: str, size: tuple[int, int], s: Settings) -> Image.Image:
     """The RGBA overlay embed puts on this recipient's copy, at the source's even size."""
     from .card import draw
+
     return draw(name, size, s)[0]
 
 
 def render_visible(name: str, size: tuple[int, int], s: Settings, out: Path) -> list[list[float]]:
     """Write the visible name card to `out` (PNG); return the rectangles it covers (normalised)."""
     from .card import draw
+
     im, boxes = draw(name, size, s)
     im.save(out)
     return boxes
@@ -458,8 +525,8 @@ class _Stamp:
             part = y[y0:y1, x0:x1]
             part[...] = np.rint(part + (luma - part) * (ay * level))
             for plane in (u, v):
-                part = plane[y0 // 2:y1 // 2, x0 // 2:x1 // 2]
-                was = part.astype(np.float32)           # not uint8: 128 less a bigger value would wrap
+                part = plane[y0 // 2 : y1 // 2, x0 // 2 : x1 // 2]
+                was = part.astype(np.float32)  # not uint8: 128 less a bigger value would wrap
                 part[...] = np.rint(was + (128 - was) * (ac * level))
         return y, u, v
 
@@ -474,7 +541,7 @@ class _Feed:
 
     def __init__(self, proc, stamp: _Stamp | None = None):
         self.proc, self.failed, self.stamp = proc, None, stamp
-        self.err = StderrTail(proc.stderr)     # drained as it comes, so a chatty encoder never stalls
+        self.err = StderrTail(proc.stderr)  # drained as it comes, so a chatty encoder never stalls
         self._q: queue.Queue = queue.Queue(maxsize=4)
         self._thread = threading.Thread(target=self._write, daemon=True)
         self._thread.start()
@@ -489,7 +556,7 @@ class _Feed:
                     for p in planes:
                         self.proc.stdin.write(p)
                 except OSError as e:
-                    self.failed = e           # keep taking frames, so the decode never waits on a dead encoder
+                    self.failed = e  # keep taking frames, so the decode never waits on a dead encoder
 
     def put(self, planes: tuple, level: float = 0.0) -> None:
         """One frame; `level` is how strongly this copy's own card (if the engine lays it) shows on it."""
@@ -503,7 +570,7 @@ class _Feed:
         self._q.put(None)
         self._thread.join()
         try:
-            self.proc.stdin.close()            # after a kill, the unwritten frames cannot be flushed
+            self.proc.stdin.close()  # after a kill, the unwritten frames cannot be flushed
         except OSError:
             pass
 
@@ -514,13 +581,16 @@ def _mark_frame(y, gain, keep, pat, windows, size):
     gh, gw = keep.shape
     base_g = gain * pt.visibility_mask(pt.to_grid(y, gw, gh)) * keep * pat
     # cv2.add rounds half to even and saturates: exactly clip(rint(y + field), 0, 255).
-    marked = [cv2.add(y, cv2.resize(base_g * win, size, interpolation=cv2.INTER_CUBIC), dtype=cv2.CV_8U)
-              for win in windows]
+    marked = [
+        cv2.add(y, cv2.resize(base_g * win, size, interpolation=cv2.INTER_CUBIC), dtype=cv2.CV_8U)
+        for win in windows
+    ]
     return float(np.mean(base_g * base_g)), marked
 
 
-def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, seg_frames, max_segs, tick,
-                  sounds=None):
+def _encode_batch(
+    source, chain, size, info, batch, codes, key, s, keep, tiles, seg_frames, max_segs, tick, sounds=None
+):
     """One decode of the source feeding this batch's encoders; `codes` holds the batch's
     codewords (recipients, segments, tiles) and `tick` runs once per frame. `sounds`, if given,
     holds each copy's own marked sound track (else the source's is copied).
@@ -556,8 +626,14 @@ def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, 
         try:
             for k, (part, png, stamp) in enumerate(batch):
                 kw = {"sound": sounds[k]} if sounds else {}
-                feeds.append(_Feed(open_encoder(part, size, info, source if info.has_audio else None, png,
-                                                s.encoder, s.crf, **kw), stamp))
+                feeds.append(
+                    _Feed(
+                        open_encoder(
+                            part, size, info, source if info.has_audio else None, png, s.encoder, s.crf, **kw
+                        ),
+                        stamp,
+                    )
+                )
             cur_seg = -1
             for y, u, v in frames:
                 tick()
@@ -572,18 +648,26 @@ def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, 
                     windows = [np.tensordot(sg, tiles, axes=1) for sg in signs]
                     which = which.reshape(-1)
                 gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames)
-                pending.append((seg, which, pool.submit(_mark_frame, y, gain, keep, pat, windows, size), u, v,
-                                card_level(n / fps, s) if timed else 0.0))
+                pending.append(
+                    (
+                        seg,
+                        which,
+                        pool.submit(_mark_frame, y, gain, keep, pat, windows, size),
+                        u,
+                        v,
+                        card_level(n / fps, s) if timed else 0.0,
+                    )
+                )
                 if len(pending) > workers + 2:
                     hand_over()
                 n += 1
             while pending:
                 hand_over()
             ok = True
-        except _Stopped as e:       # an encoder stopped taking frames: its own words (below) say why
+        except _Stopped as e:  # an encoder stopped taking frames: its own words (below) say why
             broken = e
     finally:
-        frames.close()            # stops the decoder now, not when the generator is collected
+        frames.close()  # stops the decoder now, not when the generator is collected
         pool.shutdown(cancel_futures=True)
         cv2.setNumThreads(threads)
         errs = []
@@ -593,7 +677,9 @@ def _encode_batch(source, chain, size, info, batch, codes, key, s, keep, tiles, 
             if rc := feed.proc.wait():
                 errs.append(feed.err.text()[-300:] or f"exit code {rc}")
     if errs:
-        said = [e for e in errs if not e.startswith("exit code")] or errs     # the one that stopped, not those stopped after
+        said = [
+            e for e in errs if not e.startswith("exit code")
+        ] or errs  # the one that stopped, not those stopped after
         raise EncoderFailed(said, s.encoder) from broken
     if broken is not None:
         raise broken.__cause__
@@ -606,8 +692,14 @@ def sound_bitrate(channels: int) -> str:
     return "256k" if channels <= 2 else "512k"
 
 
-def _mark_sound(source: Path, sound: Sound, key: bytes, codes: list[np.ndarray], outs: list[Path],
-                tick: Callable[[float], None]) -> int:
+def _mark_sound(
+    source: Path,
+    sound: Sound,
+    key: bytes,
+    codes: list[np.ndarray],
+    outs: list[Path],
+    tick: Callable[[float], None],
+) -> int:
     """Decode the source's first sound track once, mark it for each of this batch's recipients
     (`codes`: their audio codewords) and encode each into its own file in `outs`. Returns the
     samples the track holds. The per-film work is done once per stretch (`audio.Marker`); per
@@ -628,8 +720,9 @@ def _mark_sound(source: Path, sound: Sound, key: bytes, codes: list[np.ndarray],
             for f in [pool.submit(feed, e, st, c) for (e, _), c in zip(encs, codes)]:
                 try:
                     f.result()
-                except OSError as e:         # an encoder stopped taking samples: its own words say why
+                except OSError as e:  # an encoder stopped taking samples: its own words say why
                     raise _Stopped() from e
+
     broken = None
     try:
         try:
@@ -669,15 +762,37 @@ def _mark_sound(source: Path, sound: Sound, key: bytes, codes: list[np.ndarray],
 def sound_settings(sound: Sound, samples: int) -> dict:
     """How a job's marked sound is described in its key file (settings["audio"]): what a trace
     needs to read it."""
-    return dict(version=SOUND_VERSION, track=0, rate=SOUND_RATE, channels=sound.channels, layout=sound.layout,
-                samples=samples, bits=audio.n_bits(samples, SOUND_RATE), bits_per_second=audio.BITS_PER_SECOND,
-                band=list(audio.BAND), level_db=audio.LEVEL_DB, frame=audio.FRAME_48K, cutoff=audio.CUTOFF,
-                codec="aac", bitrate=sound_bitrate(sound.channels))
+    return dict(
+        version=SOUND_VERSION,
+        track=0,
+        rate=SOUND_RATE,
+        channels=sound.channels,
+        layout=sound.layout,
+        samples=samples,
+        bits=audio.n_bits(samples, SOUND_RATE),
+        bits_per_second=audio.BITS_PER_SECOND,
+        band=list(audio.BAND),
+        level_db=audio.LEVEL_DB,
+        frame=audio.FRAME_48K,
+        cutoff=audio.CUTOFF,
+        codec="aac",
+        bitrate=sound_bitrate(sound.channels),
+    )
 
 
-def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, keys_dir: Path,
-          visible: bool = True, key: bytes | None = None, progress: Reporter | None = None,
-          cancel: CancelToken | None = None, run_id: str | None = None) -> Path:
+def embed(
+    source: Path,
+    out_dir: Path,
+    names: list[str],
+    job: str,
+    s: Settings,
+    keys_dir: Path,
+    visible: bool = True,
+    key: bytes | None = None,
+    progress: Reporter | None = None,
+    cancel: CancelToken | None = None,
+    run_id: str | None = None,
+) -> Path:
     """Make the copies; return the manifest's path. `progress` hears the stages (prepare, encode,
     verify, publish) and the share of the whole job done. Setting `cancel` stops the job at the
     next frame with `Cancelled`, leaving no copies, partial files, manifest or locks. `run_id`
@@ -696,8 +811,11 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
     manifest_path = keys_dir / f"{job}.manifest.json"
     # One run per job at a time, in both folders: a second run with another keys folder
     # (or another output folder) stops here too.
-    meter = Meter(STAGES if s.save_reference else {k: v for k, v in STAGES.items() if k != "reference"},
-                  progress, cancel)
+    meter = Meter(
+        STAGES if s.save_reference else {k: v for k, v in STAGES.items() if k != "reference"},
+        progress,
+        cancel,
+    )
     token = run_id if run_id and re.fullmatch(r"[0-9a-f]{8}", run_id) else os.urandom(4).hex()
     held: list[Path] = []
     try:
@@ -712,11 +830,12 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
             finally:
                 os.close(fd)
         try:
-            film = identity(source)         # the film as it is before a frame of it is read
+            film = identity(source)  # the film as it is before a frame of it is read
         except OSError:
-            film = None                     # not there: refused below, in the words it always had
-        manifest_path = _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter,
-                                      token)
+            film = None  # not there: refused below, in the words it always had
+        manifest_path = _embed_locked(
+            source, out_dir, names, job, s, files, manifest_path, visible, key, meter, token
+        )
         if s.save_reference:
             _save_reference(source, film, manifest_path, meter, cancel, token)
     finally:
@@ -729,8 +848,14 @@ def embed(source: Path, out_dir: Path, names: list[str], job: str, s: Settings, 
 REFERENCE_NOT_SAVED = "The small reference of the film could not be saved"
 
 
-def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter: Meter, cancel: CancelToken | None,
-                    token: str) -> None:
+def _save_reference(
+    source: Path,
+    film: tuple | None,
+    manifest_path: Path,
+    meter: Meter,
+    cancel: CancelToken | None,
+    token: str,
+) -> None:
     """The job is made: its copies and key file are published. Now its reference is saved and named in
     the key file. A failure here never undoes the job: it is reported (the "reference" stage's message,
     starting REFERENCE_NOT_SAVED, says why) and the key file is left without one, as an older job's.
@@ -742,6 +867,7 @@ def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter
     from .errors import ReferenceNotMade
     from .progress import Cancelled
     from .reference import FILM_CHANGED, file_name, write
+
     meter.at("reference")
     out = manifest_path.parent / file_name(manifest_path)
     try:
@@ -757,22 +883,25 @@ def _save_reference(source: Path, film: tuple | None, manifest_path: Path, meter
 
         m.reference = write(source, m.chain, info, out, m.key, tick, cancel, token, before_naming=still)
         try:
-            m.save(manifest_path)          # a new file put in place of the old in one step
+            m.save(manifest_path)  # a new file put in place of the old in one step
         except OSError as e:
             out.unlink(missing_ok=True)
             if (full := _disk_full(manifest_path.parent, str(e))) is not None:
                 raise full from e
             raise
     except Cancelled:
-        meter.note("reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key "
-                                "are made.")
-    except Exception as e:      # noqa: BLE001 - the job is made; only its reference is missing
+        meter.note(
+            "reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key are made."
+        )
+    except Exception as e:  # noqa: BLE001 - the job is made; only its reference is missing
         meter.note("reference", f"{REFERENCE_NOT_SAVED}: {e}. The copies and the key are made.")
 
 
 def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible, key, meter, token) -> Path:
     meter.at("prepare")
-    clash = [f for _, f in files if (out_dir / f).exists()] + ([manifest_path.name] if manifest_path.exists() else [])
+    clash = [f for _, f in files if (out_dir / f).exists()] + (
+        [manifest_path.name] if manifest_path.exists() else []
+    )
     if clash:
         raise WouldOverwrite(clash)
 
@@ -782,8 +911,8 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     made_from = identity(source)
     source_hash = sha256(source, meter.counter("prepare", source.stat().st_size, 0, 0.8))
     chain = source_chain(info, s.pre_filter)
-    check_filters(chain)            # before any work: a filter this ffmpeg lacks stops here, by its name
-    check_card(s)                   # and a card setting out of range, by its own
+    check_filters(chain)  # before any work: a filter this ffmpeg lacks stops here, by its name
+    check_card(s)  # and a card setting out of range, by its own
     w, h = even_size(info)
     seg_frames = max(2 * s.ramp_frames + 2, round(s.seg_seconds * float(info.fps)))
     key = key or new_key()
@@ -796,7 +925,11 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     p = biases(key, max_segs * n_tiles, s.tardos_cutoff)
     # The sound: marked only when asked and there is one; else copied as it always was.
     sound = probe_sound(source) if s.audio and info.has_audio else None
-    sound_bits = audio.n_bits(round((max(info.duration, sound.duration) + 10) * SOUND_RATE), SOUND_RATE) if sound else 0
+    sound_bits = (
+        audio.n_bits(round((max(info.duration, sound.duration) + 10) * SOUND_RATE), SOUND_RATE)
+        if sound
+        else 0
+    )
     p_sound = audio.biases(key, sound_bits) if sound else None
 
     parts: list[Path] = []
@@ -809,6 +942,7 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
             if visible and s.card_show_s > 0:
                 # A card that comes and goes: the engine lays it on each frame at that moment's strength.
                 from .card import draw
+
                 card, boxes = draw(name, (w, h), s)
                 stamp, exclude = _Stamp(card), exclude + boxes
             elif visible:
@@ -817,7 +951,9 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
             part = out_dir / f"{fname}.{token}.partial"
             parts.append(part)
             recipients.append(Recipient(rid, name, fname))
-            codes.append(np.where(codeword(key, rid, p), 1.0, -1.0).astype(np.float32).reshape(max_segs, n_tiles))
+            codes.append(
+                np.where(codeword(key, rid, p), 1.0, -1.0).astype(np.float32).reshape(max_segs, n_tiles)
+            )
             jobs.append((part, png, stamp))
             if sound:
                 sound_codes.append(audio.codeword(key, rid, p_sound))
@@ -843,19 +979,39 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
                         sounds = [out_dir / f"{recipients[j].file}.sound.{token}.partial" for j in which]
                         sound_parts += sounds
                         mid = lo + SOUND_SHARE * (hi - lo)
-                        sound_counts.add(_mark_sound(
-                            source, sound, key, sound_codes[i:i + b], sounds,
-                            meter.counter("encode", max(1, sound.duration * SOUND_RATE), lo, mid, which)))
+                        sound_counts.add(
+                            _mark_sound(
+                                source,
+                                sound,
+                                key,
+                                sound_codes[i : i + b],
+                                sounds,
+                                meter.counter("encode", max(1, sound.duration * SOUND_RATE), lo, mid, which),
+                            )
+                        )
                         lo = mid
-                    cnt, rms = _encode_batch(source, chain, (w, h), info, jobs[i:i + b], np.stack(codes[i:i + b]),
-                                             key, s, keep, tiles, seg_frames, max_segs,
-                                             meter.counter("encode", frames_guess, lo, hi, which), sounds)
+                    cnt, rms = _encode_batch(
+                        source,
+                        chain,
+                        (w, h),
+                        info,
+                        jobs[i : i + b],
+                        np.stack(codes[i : i + b]),
+                        key,
+                        s,
+                        keep,
+                        tiles,
+                        seg_frames,
+                        max_segs,
+                        meter.counter("encode", frames_guess, lo, hi, which),
+                        sounds,
+                    )
                 except (EncoderFailed, OSError) as e:
                     if (full := _disk_full(out_dir, str(e))) is None:
                         raise
                     raise full from e
                 finally:
-                    for f in sounds or []:          # in the copies now, or not needed: never left behind
+                    for f in sounds or []:  # in the copies now, or not needed: never left behind
                         f.unlink(missing_ok=True)
                 counts.add(cnt)
                 if i == 0:
@@ -864,7 +1020,10 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
                     if markable < need:
                         raise Unmarkable(
                             f"source leaves no room for the hidden mark: {markable} of {len(rms)} seconds "
-                            f"can carry it, {need} needed (black, flat or almost white picture)", markable, len(rms))
+                            f"can carry it, {need} needed (black, flat or almost white picture)",
+                            markable,
+                            len(rms),
+                        )
             if len(counts) != 1:
                 raise RuntimeError(f"source decoded to different lengths: {sorted(counts)}")
             if len(sound_counts) > 1:
@@ -881,18 +1040,35 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
             for r, part in zip(recipients, parts):
                 r.sha256 = sha256(part, tick)
             if len({r.sha256 for r in recipients}) != len(recipients):
-                raise Unmarkable("two copies came out byte-identical (the picture leaves no room for the "
-                                 "hidden mark, e.g. black or flat); they could not be told apart")
+                raise Unmarkable(
+                    "two copies came out byte-identical (the picture leaves no room for the "
+                    "hidden mark, e.g. black or flat); they could not be told apart"
+                )
             if identity(source) != made_from:
                 raise SourceChanged(source)
             meter.at("publish")
             settings = asdict(s)
-            del settings["audio"]           # a job whose sound was not marked: its key file as it always was
+            del settings["audio"]  # a job whose sound was not marked: its key file as it always was
             if sound:
                 settings["audio"] = sound_settings(sound, sound_counts.pop())
-            m = Manifest(MANIFEST_VERSION, job, key.hex(), str(source.resolve()), source_hash, w, h,
-                         f"{info.fps.numerator}/{info.fps.denominator}", n, seg_frames,
-                         math.ceil(n / seg_frames) * n_tiles, exclude, settings, recipients, SCHEME, chain)
+            m = Manifest(
+                MANIFEST_VERSION,
+                job,
+                key.hex(),
+                str(source.resolve()),
+                source_hash,
+                w,
+                h,
+                f"{info.fps.numerator}/{info.fps.denominator}",
+                n,
+                seg_frames,
+                math.ceil(n / seg_frames) * n_tiles,
+                exclude,
+                settings,
+                recipients,
+                SCHEME,
+                chain,
+            )
             # Key first: a copy never exists without its manifest. Like a copy, it is staged under the
             # run id and takes its name in one step (`publish`), so a stop leaves the run's own file or
             # a whole key file, never one that only looks like a key.
@@ -900,7 +1076,7 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
             wrote_manifest = True
             for r, part in zip(recipients, parts):
                 final = out_dir / r.file
-                publish(part, final, token.encode("ascii"))     # fails rather than overwrite
+                publish(part, final, token.encode("ascii"))  # fails rather than overwrite
                 published.append(final)
         except BaseException:
             # Leave nothing half done: no stray parts, no copies without a manifest, and no

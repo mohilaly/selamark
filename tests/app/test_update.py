@@ -3,6 +3,7 @@ opens the release's page on github.com in the browser, and only a page under the
 repository's releases;
 Update Now (test_update_install.py) installs only what the release key signed. Every case runs
 against a local HTTP server that answers as GitHub would; nothing here reaches the internet."""
+
 import json
 import socket
 import threading
@@ -27,7 +28,7 @@ class GitHub:
     def __init__(self):
         self.routes: dict[str, tuple[int, dict, bytes]] = {}
         self.hits: list[str] = []
-        self.gate = threading.Event()       # cleared: the answer waits until the test sets it
+        self.gate = threading.Event()  # cleared: the answer waits until the test sets it
         self.gate.set()
         gh = self
 
@@ -56,14 +57,32 @@ class GitHub:
 
     def publish(self, tag: str, body: str = "## Notes\n\n- One thing", page: str | None = None, **more):
         ver = tag.lstrip("v")
-        raw = dict(tag_name=tag, name=f"selamark {ver}", draft=False, prerelease=False,
-                   published_at="2026-12-20T09:30:00Z", body=body, html_url=PAGE + tag if page is None else page,
-                   assets=[dict(name=f"selamark-{ver}-win64-setup.exe", size=1,
-                                browser_download_url=f"https://github.com/mohilaly/selamark/releases/download/{tag}/x")],
-                   **more)
+        raw = dict(
+            tag_name=tag,
+            name=f"selamark {ver}",
+            draft=False,
+            prerelease=False,
+            published_at="2026-12-20T09:30:00Z",
+            body=body,
+            html_url=PAGE + tag if page is None else page,
+            assets=[
+                dict(
+                    name=f"selamark-{ver}-win64-setup.exe",
+                    size=1,
+                    browser_download_url=f"https://github.com/mohilaly/selamark/releases/download/{tag}/x",
+                )
+            ],
+            **more,
+        )
         self.answer(200, json.dumps(raw).encode())
 
-    def answer(self, code: int, body: bytes, headers: dict | None = None, path: str = "/repos/owner/selamark/releases/latest"):
+    def answer(
+        self,
+        code: int,
+        body: bytes,
+        headers: dict | None = None,
+        path: str = "/repos/owner/selamark/releases/latest",
+    ):
         self.routes[path] = (code, headers or {"Content-Type": "application/json"}, body)
 
     def close(self):
@@ -89,8 +108,10 @@ def closed_port_url() -> str:
 
 # ---------- reading a release ----------
 
-@pytest.mark.parametrize("tag, newer", [("v99.0.0", True), ("v0.8.2", False), ("v0.1.0", False),
-                                        ("v0.8.10", True)])
+
+@pytest.mark.parametrize(
+    "tag, newer", [("v99.0.0", True), ("v0.8.2", False), ("v0.1.0", False), ("v0.8.10", True)]
+)
 def test_newer_same_and_older_releases(github, tag, newer):
     github.publish(tag)
     rel = update.fetch_latest(github.latest)
@@ -104,21 +125,36 @@ def test_a_release_carries_its_files_and_the_app_installs_only_what_the_release_
     """Until Update Now this test held that the app downloads nothing: with unsigned builds it had no
     way to tell who made an installer. Now each release's SHA256SUMS.txt is signed with a key kept off
     GitHub, and the app installs only a file that list gives (tests in test_update_install.py)."""
-    assert [f.name for f in __import__("dataclasses").fields(Release)] == \
-        ["version", "published", "notes", "page", "tag", "assets"]
+    assert [f.name for f in __import__("dataclasses").fields(Release)] == [
+        "version",
+        "published",
+        "notes",
+        "page",
+        "tag",
+        "assets",
+    ]
     assert update.SUMS_SIG == "SHA256SUMS.txt.sig"
     assert update.RELEASE_KEYS, "the release key's public half is built in"
     for k in update.RELEASE_KEYS:
         point = update.signature._decompress(bytes.fromhex(k))
         assert point is not None, "a point on the curve"
-        assert not update.signature._equal(update.signature._mul(8, point), (0, 1, 1, 0)), \
+        assert not update.signature._equal(update.signature._mul(8, point), (0, 1, 1, 0)), (
             "not a point of small order, which would take forged signatures"
+        )
 
 
-@pytest.mark.parametrize("body", [b"<html>not json</html>", b"[]", b'{"name": "no tag"}',
-                                  b'{"tag_name": "latest"}', b'{"tag_name": "v1.2"}',
-                                  b'{"tag_name": "v1.0.0", "draft": true}',
-                                  b'{"tag_name": "v1.0.0", "prerelease": true}'])
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<html>not json</html>",
+        b"[]",
+        b'{"name": "no tag"}',
+        b'{"tag_name": "latest"}',
+        b'{"tag_name": "v1.2"}',
+        b'{"tag_name": "v1.0.0", "draft": true}',
+        b'{"tag_name": "v1.0.0", "prerelease": true}',
+    ],
+)
 def test_a_malformed_answer_is_not_a_release(github, body):
     github.answer(200, body)
     with pytest.raises(UpdateError) as e:
@@ -126,47 +162,50 @@ def test_a_malformed_answer_is_not_a_release(github, body):
     assert e.value.problem is Problem.BAD_RELEASE
 
 
-@pytest.mark.parametrize("page", [
-    "http://github.com/mohilaly/selamark/releases/tag/v99.0.0",          # not HTTPS
-    "https://evil.example/mohilaly/selamark/releases/tag/v99.0.0",
-    "https://github.com.evil.example/mohilaly/selamark/releases/tag/v99.0.0",
-    "https://github.com/mohilaly/selamark-tools/releases/tag/v99.0.0",
-    "https://github.com/someone/selamark/releases/tag/v99.0.0",
-    "https://github.com/mohilaly/selamark/releases/../../evil/x",
-    "https://github.com/mohilaly/selamark/releases/%2e%2e/%2e%2e/evil",
-    "https://user" + "@github.com/mohilaly/selamark/releases/tag/v99.0.0",
-    "https://github.com:8443/mohilaly/selamark/releases/tag/v99.0.0",
-    "https://github.com/mohilaly/selamark/releases/tag/v99.0.0?next=https://evil.example",
-    "https://github.com/mohilaly/selamark/releases/tag/v99.0.0#x",
-    "https://github.com/mohilaly/selamark/releases/tag/v99 .0.0",
-    "https://github.com/mohilaly/selamark/releases\\tag\\v99.0.0",
-    "file:///C:/Windows/System32/calc.exe",
-    "javascript:alert(1)",
-    "https://github.com/mohilaly/selamark/releases/",
-    "",
-    # Only a release's own page, or the latest: never a file to download, nor any other page.
-    "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-win64-setup.exe",
-    "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-macos-arm64.dmg",
-    "https://github.com/mohilaly/selamark/releases/download/v99.0.0/SHA256SUMS.txt",
-    "https://github.com/mohilaly/selamark/releases/latest/download/selamark-win64-setup.exe",
-    "https://github.com/mohilaly/selamark/releases/tag/v99.0.0/selamark-99.0.0-win64-setup.exe",
-    "https://github.com/mohilaly/selamark/releases/tag/v99.0.0/",
-    "https://github.com/mohilaly/selamark/releases/tag/",
-    "https://github.com/mohilaly/selamark/releases/tag",
-    "https://github.com/mohilaly/selamark/releases",
-    "https://github.com/mohilaly/selamark/releases/latest/",
-    "https://github.com/mohilaly/selamark/releases/latest?x=1",
-    "https://github.com/mohilaly/selamark/releases/latest#x",
-    "https://github.com/mohilaly/selamark/releases/edit/v99.0.0",
-    "https://github.com/mohilaly/selamark/releases/new",
-    "https://github.com/mohilaly/selamark/releases/v99.0.0",
-    "https://github.com/mohilaly/selamark/releases/tag/..",
-    "https://github.com/mohilaly/selamark/releases/tag/v99.0.0?download=1",
-    "http://github.com/mohilaly/selamark/releases/latest",
-    "https://objects.githubusercontent.com/github-production-release-asset/1/x?response-content-disposition=x",
-    "https://api.github.com/repos/mohilaly/selamark/releases/latest",
-    "https://GITHUB.com/mohilaly/selamark/releases/latest",
-])
+@pytest.mark.parametrize(
+    "page",
+    [
+        "http://github.com/mohilaly/selamark/releases/tag/v99.0.0",  # not HTTPS
+        "https://evil.example/mohilaly/selamark/releases/tag/v99.0.0",
+        "https://github.com.evil.example/mohilaly/selamark/releases/tag/v99.0.0",
+        "https://github.com/mohilaly/selamark-tools/releases/tag/v99.0.0",
+        "https://github.com/someone/selamark/releases/tag/v99.0.0",
+        "https://github.com/mohilaly/selamark/releases/../../evil/x",
+        "https://github.com/mohilaly/selamark/releases/%2e%2e/%2e%2e/evil",
+        "https://user" + "@github.com/mohilaly/selamark/releases/tag/v99.0.0",
+        "https://github.com:8443/mohilaly/selamark/releases/tag/v99.0.0",
+        "https://github.com/mohilaly/selamark/releases/tag/v99.0.0?next=https://evil.example",
+        "https://github.com/mohilaly/selamark/releases/tag/v99.0.0#x",
+        "https://github.com/mohilaly/selamark/releases/tag/v99 .0.0",
+        "https://github.com/mohilaly/selamark/releases\\tag\\v99.0.0",
+        "file:///C:/Windows/System32/calc.exe",
+        "javascript:alert(1)",
+        "https://github.com/mohilaly/selamark/releases/",
+        "",
+        # Only a release's own page, or the latest: never a file to download, nor any other page.
+        "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-win64-setup.exe",
+        "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-macos-arm64.dmg",
+        "https://github.com/mohilaly/selamark/releases/download/v99.0.0/SHA256SUMS.txt",
+        "https://github.com/mohilaly/selamark/releases/latest/download/selamark-win64-setup.exe",
+        "https://github.com/mohilaly/selamark/releases/tag/v99.0.0/selamark-99.0.0-win64-setup.exe",
+        "https://github.com/mohilaly/selamark/releases/tag/v99.0.0/",
+        "https://github.com/mohilaly/selamark/releases/tag/",
+        "https://github.com/mohilaly/selamark/releases/tag",
+        "https://github.com/mohilaly/selamark/releases",
+        "https://github.com/mohilaly/selamark/releases/latest/",
+        "https://github.com/mohilaly/selamark/releases/latest?x=1",
+        "https://github.com/mohilaly/selamark/releases/latest#x",
+        "https://github.com/mohilaly/selamark/releases/edit/v99.0.0",
+        "https://github.com/mohilaly/selamark/releases/new",
+        "https://github.com/mohilaly/selamark/releases/v99.0.0",
+        "https://github.com/mohilaly/selamark/releases/tag/..",
+        "https://github.com/mohilaly/selamark/releases/tag/v99.0.0?download=1",
+        "http://github.com/mohilaly/selamark/releases/latest",
+        "https://objects.githubusercontent.com/github-production-release-asset/1/x?response-content-disposition=x",
+        "https://api.github.com/repos/mohilaly/selamark/releases/latest",
+        "https://GITHUB.com/mohilaly/selamark/releases/latest",
+    ],
+)
 def test_a_release_whose_page_is_not_under_the_repositorys_releases_is_refused(github, page):
     github.publish("v99.0.0", page=page)
     with pytest.raises(UpdateError) as e:
@@ -177,8 +216,11 @@ def test_a_release_whose_page_is_not_under_the_repositorys_releases_is_refused(g
 
 
 def test_a_release_page_under_the_repositorys_releases_is_accepted():
-    for page in (PAGE + "v0.8.0", "https://github.com/mohilaly/selamark/releases/latest",
-                 "https://github.com/mohilaly/selamark/releases/tag/v1.2.3-rc.1"):
+    for page in (
+        PAGE + "v0.8.0",
+        "https://github.com/mohilaly/selamark/releases/latest",
+        "https://github.com/mohilaly/selamark/releases/tag/v1.2.3-rc.1",
+    ):
         assert update.checked_page(page) == page
 
 
@@ -192,9 +234,11 @@ def test_opening_a_page_refuses_anything_off_the_releases(monkeypatch):
     monkeypatch.setattr(update, "_browse", opened.append)
     update.open_page(PAGE + "v99.0.0")
     update.open_page("https://github.com/mohilaly/selamark/releases/latest")
-    for off in ("https://evil.example/selamark/releases/tag/v99.0.0",
-                "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-win64-setup.exe",
-                "https://github.com/mohilaly/selamark/releases/latest/download/SHA256SUMS.txt"):
+    for off in (
+        "https://evil.example/selamark/releases/tag/v99.0.0",
+        "https://github.com/mohilaly/selamark/releases/download/v99.0.0/selamark-99.0.0-win64-setup.exe",
+        "https://github.com/mohilaly/selamark/releases/latest/download/SHA256SUMS.txt",
+    ):
         with pytest.raises(ValueError):
             update.open_page(off)
     assert opened == [PAGE + "v99.0.0", "https://github.com/mohilaly/selamark/releases/latest"]
@@ -202,13 +246,17 @@ def test_opening_a_page_refuses_anything_off_the_releases(monkeypatch):
 
 # ---------- the request ----------
 
-@pytest.mark.parametrize("url", [
-    "http://api.github.com/repos/mohilaly/selamark/releases/latest",       # HTTPS only
-    "https://api.github.com.evil.example/repos/mohilaly/selamark/releases/latest",
-    "https://evil.example/repos/mohilaly/selamark/releases/latest",
-    "ftp://api.github.com/x",
-    "file:///etc/passwd",
-])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.github.com/repos/mohilaly/selamark/releases/latest",  # HTTPS only
+        "https://api.github.com.evil.example/repos/mohilaly/selamark/releases/latest",
+        "https://evil.example/repos/mohilaly/selamark/releases/latest",
+        "ftp://api.github.com/x",
+        "file:///etc/passwd",
+    ],
+)
 def test_the_request_goes_only_to_the_github_api_over_https(url):
     with pytest.raises(UpdateError) as e:
         update.fetch_latest(url, timeout=1)
@@ -220,8 +268,14 @@ def test_the_real_address_is_the_github_api_over_https():
     assert update.allowed_api_url(update.LATEST_URL)
 
 
-@pytest.mark.parametrize("target", ["https://evil.example/latest", "http://api.github.com/repos/x/releases/latest",
-                                    "https://api.github.com.evil.example/x"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://evil.example/latest",
+        "http://api.github.com/repos/x/releases/latest",
+        "https://api.github.com.evil.example/x",
+    ],
+)
 def test_a_redirect_off_the_github_api_is_refused(github, target):
     github.answer(302, b"", {"Location": target})
     with pytest.raises(UpdateError) as e:
@@ -234,17 +288,21 @@ def test_github_cannot_redirect_the_check_to_this_computer():
     """The local stand-in's address was allowed as a redirect target from anywhere, so an answer
     from api.github.com could have sent the check to a plain-HTTP port on this computer."""
     import urllib.request
+
     stay = update._StayOnTheApi()
     from_github = urllib.request.Request(update.LATEST_URL)
     with pytest.raises(UpdateError) as e:
         stay.redirect_request(from_github, None, 302, "Found", {}, "http://127.0.0.1:8080/latest")
     assert e.value.problem is Problem.SERVER and "redirected" in e.value.detail
-    moved = stay.redirect_request(from_github, None, 301, "Moved", {},
-                                  "https://api.github.com/repositories/1/releases/latest")
+    moved = stay.redirect_request(
+        from_github, None, 301, "Moved", {}, "https://api.github.com/repositories/1/releases/latest"
+    )
     assert moved.full_url == "https://api.github.com/repositories/1/releases/latest", "a renamed repository"
     from_stand_in = urllib.request.Request("http://127.0.0.1:8080/old")
-    assert stay.redirect_request(from_stand_in, None, 302, "Found", {}, "/latest").full_url == \
-        "http://127.0.0.1:8080/latest", "the stand-in may still redirect within itself"
+    assert (
+        stay.redirect_request(from_stand_in, None, 302, "Found", {}, "/latest").full_url
+        == "http://127.0.0.1:8080/latest"
+    ), "the stand-in may still redirect within itself"
 
 
 def test_a_redirect_that_stays_on_the_api_is_followed(github):
@@ -260,17 +318,42 @@ def test_offline_is_said_so():
     assert "internet connection" in e.value.message
 
 
-@pytest.mark.parametrize("code, headers, body, problem, words", [
-    (404, {}, b'{"message": "x"}', Problem.NOT_FOUND, "not public"),
-    (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "{reset}"}, b'{"message": "x"}',
-     Problem.RATE_LIMITED, "Try again in about 15 minutes"),
-    (403, {"Retry-After": "120"}, b'{"message": "x"}', Problem.RATE_LIMITED, "Try again in about 2 minutes"),
-    (403, {}, b'{"message": "You have exceeded a secondary rate limit."}', Problem.RATE_LIMITED, "Try again later"),
-    (429, {"Retry-After": "30"}, b"", Problem.RATE_LIMITED, "Try again in about 1 minute"),
-    (403, {"X-RateLimit-Remaining": "59", "X-RateLimit-Reset": "{reset}"}, b'{"message": "Forbidden"}',
-     Problem.SERVER, "GitHub answered with an error"),
-    (500, {}, b'{"message": "x"}', Problem.SERVER, "GitHub answered with an error"),
-])
+@pytest.mark.parametrize(
+    "code, headers, body, problem, words",
+    [
+        (404, {}, b'{"message": "x"}', Problem.NOT_FOUND, "not public"),
+        (
+            403,
+            {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "{reset}"},
+            b'{"message": "x"}',
+            Problem.RATE_LIMITED,
+            "Try again in about 15 minutes",
+        ),
+        (
+            403,
+            {"Retry-After": "120"},
+            b'{"message": "x"}',
+            Problem.RATE_LIMITED,
+            "Try again in about 2 minutes",
+        ),
+        (
+            403,
+            {},
+            b'{"message": "You have exceeded a secondary rate limit."}',
+            Problem.RATE_LIMITED,
+            "Try again later",
+        ),
+        (429, {"Retry-After": "30"}, b"", Problem.RATE_LIMITED, "Try again in about 1 minute"),
+        (
+            403,
+            {"X-RateLimit-Remaining": "59", "X-RateLimit-Reset": "{reset}"},
+            b'{"message": "Forbidden"}',
+            Problem.SERVER,
+            "GitHub answered with an error",
+        ),
+        (500, {}, b'{"message": "x"}', Problem.SERVER, "GitHub answered with an error"),
+    ],
+)
 def test_github_errors_are_named(github, code, headers, body, problem, words):
     reset = str(int(time.time()) + 15 * 60 - 5)
     github.answer(code, body, {k: v.replace("{reset}", reset) for k, v in headers.items()})
@@ -288,14 +371,19 @@ def test_the_check_runs_at_most_once_a_day():
 
 
 def test_notes_are_shortened_to_plain_lines():
-    rel = Release("1.0.0", None, "## What's new\r\n\r\n\r\n- **Faster** traces\n" + "".join(f"- line {i}\n" for i in range(30)),
-                  PAGE + "v1.0.0")
+    rel = Release(
+        "1.0.0",
+        None,
+        "## What's new\r\n\r\n\r\n- **Faster** traces\n" + "".join(f"- line {i}\n" for i in range(30)),
+        PAGE + "v1.0.0",
+    )
     short = rel.short_notes()
     assert short.startswith("What's new\n\n- Faster traces\n") and short.endswith("…")
     assert "\n\n\n" not in short
 
 
 # ---------- in the window ----------
+
 
 @pytest.fixture
 def updating(window, github, monkeypatch):
@@ -347,7 +435,7 @@ def test_check_for_updates_offline_says_so(updating, qtbot):
 
 
 def test_check_for_updates_while_the_repository_is_private(updating, github, qtbot):
-    w, _ = updating                     # GitHub answers 404 for a private repository's releases
+    w, _ = updating  # GitHub answers 404 for a private repository's releases
     w.check_for_updates()
     qtbot.waitUntil(lambda: sheet_title(w) == "Could not check for updates", timeout=10000)
     assert "not public" in open_sheet(w).text.text()
@@ -376,8 +464,9 @@ def test_the_launch_check_offers_a_newer_release(updating, github, qtbot):
     qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
 
 
-@pytest.mark.parametrize("answer, title", [("up to date", "SELAMARK is up to date"),
-                                           ("failure", "Could not check for updates")])
+@pytest.mark.parametrize(
+    "answer, title", [("up to date", "SELAMARK is up to date"), ("failure", "Could not check for updates")]
+)
 def test_a_manual_check_during_the_launch_check_shows_its_answer(updating, github, qtbot, answer, title):
     """The launch check is silent; Help > Check for Updates pressed while it runs waits for the same
     answer and shows it, without a second request."""
@@ -410,11 +499,13 @@ def test_the_launch_check_runs_once_a_day_and_never_when_turned_off(updating, gi
 
 def update_prefs(p, on: bool):
     from dataclasses import replace
+
     return replace(p, check_updates=on)
 
 
 def test_preferences_keep_the_update_setting(window, qtbot):
     from selamark_app.prefs import PrefsDialog
+
     w = window()
     assert w.prefs.check_updates, "on unless turned off"
     dlg = PrefsDialog(w.prefs, ["x264"], w)

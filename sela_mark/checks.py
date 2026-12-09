@@ -1,6 +1,7 @@
 """The record of every check made against a job: one JSON line per check in
 `<job>.checks.jsonl` beside its manifest. The error budget assumes the checks were planned, so
 every check is logged, by the command line and the app alike."""
+
 from __future__ import annotations
 
 import json
@@ -40,16 +41,35 @@ def checks_of(manifest: Path, suspect_sha256: str) -> list[dict]:
     return out
 
 
-def record_check(manifest: Path, suspect: Path, res: Result, original: Path | None, force: bool,
-                 frames_per_segment: int, suspect_sha256: str | None = None) -> tuple[dict, int]:
+def record_check(
+    manifest: Path,
+    suspect: Path,
+    res: Result,
+    original: Path | None,
+    force: bool,
+    frames_per_segment: int,
+    suspect_sha256: str | None = None,
+) -> tuple[dict, int]:
     """Append this check to the job's log; return its record and how many checks the log holds.
     `suspect_sha256`, when the caller already has it, saves reading the suspect again."""
-    rec = dict(date=datetime.now().astimezone().isoformat(timespec="seconds"), suspect=str(suspect),
-               suspect_sha256=suspect_sha256 or sha256(suspect), manifest_sha256=sha256(manifest), epsilon=res.epsilon,
-               tests=res.tests, verdict=res.verdict, accused=res.accused, tool=__version__,
-               original="saved reference" if getattr(res, "used_reference", False) else
-               str(original) if original else "as in manifest", force=force,
-               frames_per_segment=frames_per_segment)
+    rec = dict(
+        date=datetime.now().astimezone().isoformat(timespec="seconds"),
+        suspect=str(suspect),
+        suspect_sha256=suspect_sha256 or sha256(suspect),
+        manifest_sha256=sha256(manifest),
+        epsilon=res.epsilon,
+        tests=res.tests,
+        verdict=res.verdict,
+        accused=res.accused,
+        tool=__version__,
+        original="saved reference"
+        if getattr(res, "used_reference", False)
+        else str(original)
+        if original
+        else "as in manifest",
+        force=force,
+        frames_per_segment=frames_per_segment,
+    )
     with open(checks_log(manifest), "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     return rec, checks_made(manifest)

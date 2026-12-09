@@ -1,4 +1,5 @@
 """Drives an engine run from the Qt event loop: start it, poll its events on a timer, cancel it."""
+
 from __future__ import annotations
 
 import time
@@ -12,7 +13,7 @@ from .runner import EngineProcess
 class RunDriver(QObject):
     """Owns one `Run` state and the process behind it. `changed` fires after every event."""
 
-    changed = Signal(object, object)        # (Run, EngineEvent | None)
+    changed = Signal(object, object)  # (Run, EngineEvent | None)
 
     def __init__(self, parent: QObject | None = None, interval_ms: int = 50):
         super().__init__(parent)

@@ -1,4 +1,5 @@
 """Building blocks shared by the pages: panels, sections, messages, drop zones, path fields, bars."""
+
 from __future__ import annotations
 
 import html
@@ -9,19 +10,47 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QColor, QDragEnterEvent, QDropEvent, QKeySequence, QMouseEvent, QPainter, QPen,
-                           QValidator)
-from PySide6.QtGui import Qt as GuiQt      # QtGui's part of the Qt namespace: mightBeRichText
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
-                               QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
-                               QSlider, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QValidator,
+)
+from PySide6.QtGui import Qt as GuiQt  # QtGui's part of the Qt namespace: mightBeRichText
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
+    QApplication,
+    QButtonGroup,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QSlider,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from . import theme
 from .model import CRF_RANGE, app_title, native_shortcut, parse_seconds, quality_name, seconds_text
 from .theme import C
 
-REMOVE_KEY = Qt.Key.Key_Backspace if sys.platform == "darwin" else Qt.Key.Key_Delete   # what the keyboard calls Delete
+REMOVE_KEY = (
+    Qt.Key.Key_Backspace if sys.platform == "darwin" else Qt.Key.Key_Delete
+)  # what the keyboard calls Delete
 
 
 def _qt_native(seq) -> str:
@@ -59,26 +88,33 @@ def label(text: str = "", role: str | None = None, name: str | None = None, wrap
     return lb
 
 
-def tool_button(text: str, icon_name: str | None = None, tip: str = "", kind: str = "tool",
-                slot: Callable | None = None) -> QToolButton:
+def tool_button(
+    text: str, icon_name: str | None = None, tip: str = "", kind: str = "tool", slot: Callable | None = None
+) -> QToolButton:
     b = QToolButton()
     b.setText(text)
     b.setProperty("kind", kind)
     if icon_name:
         b.setIcon(theme.icon(icon_name))
         b.setIconSize(QSize(14, 14))
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text else
-                             Qt.ToolButtonStyle.ToolButtonIconOnly)
+        b.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text else Qt.ToolButtonStyle.ToolButtonIconOnly
+        )
     if tip:
         b.setToolTip(tip)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if slot:
-        b.clicked.connect(lambda _=False: slot())       # never the button's "checked" as the slot's first argument
+        b.clicked.connect(lambda _=False: slot())  # never the button's "checked" as the slot's first argument
     return b
 
 
-def button(text: str, kind: str | None = None, icon_name: str | None = None, slot: Callable | None = None,
-           icon_color: str | None = None) -> QPushButton:
+def button(
+    text: str,
+    kind: str | None = None,
+    icon_name: str | None = None,
+    slot: Callable | None = None,
+    icon_color: str | None = None,
+) -> QPushButton:
     b = QPushButton(text)
     if kind:
         b.setProperty("kind", kind)
@@ -87,13 +123,14 @@ def button(text: str, kind: str | None = None, icon_name: str | None = None, slo
         b.setIconSize(QSize(14, 14))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if slot:
-        b.clicked.connect(lambda _=False: slot())       # a click says "do it": `slot(False)` took False for a path
+        b.clicked.connect(lambda _=False: slot())  # a click says "do it": `slot(False)` took False for a path
     return b
 
 
 def reveal(path: Path) -> None:
     """Show a file in Explorer or Finder (a folder opens as itself)."""
     from .engine import reveal_target
+
     p = reveal_target(path)
     if sys.platform == "win32":
         if p.is_file():
@@ -109,7 +146,9 @@ def reveal(path: Path) -> None:
 class Panel(QFrame):
     """A titled panel: uppercase header with optional tools on the right, then the body."""
 
-    def __init__(self, title: str, body: QWidget | None = None, tools: list[QWidget] = (), step: int | None = None):
+    def __init__(
+        self, title: str, body: QWidget | None = None, tools: list[QWidget] = (), step: int | None = None
+    ):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -119,7 +158,7 @@ class Panel(QFrame):
         h = QHBoxLayout(head)
         h.setContentsMargins(10, 0, 6, 0)
         h.setSpacing(4)
-        if step is not None:        # where this panel comes in the order of work
+        if step is not None:  # where this panel comes in the order of work
             self.step = label(str(step), name="PanelStep")
             self.step.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.step.setFixedSize(16, 16)
@@ -180,8 +219,9 @@ class Section(QWidget):
         self.body.setVisible(on)
 
 
-def form(rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), label_w: int = 92,
-         gap: int = 7) -> QWidget:
+def form(
+    rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), label_w: int = 92, gap: int = 7
+) -> QWidget:
     """Label-left form rows, the way inspectors in NLEs line up."""
     w = QWidget()
     g = QGridLayout(w)
@@ -190,14 +230,14 @@ def form(rows: list[tuple[str, QWidget] | QWidget], margins=(12, 10, 12, 12), la
     g.setVerticalSpacing(gap)
     g.setColumnMinimumWidth(0, label_w)
     g.setColumnStretch(1, 1)
-    w.row_labels = {}           # each labelled row's field -> its label (show_row hides the two together)
+    w.row_labels = {}  # each labelled row's field -> its label (show_row hides the two together)
     for i, row in enumerate(rows):
         if isinstance(row, QWidget):
             g.addWidget(row, i, 0, 1, 2)
         else:
             k, v = row
             g.addWidget(v, i, 1)
-            if k:                   # ("", widget): under the fields, with no label of its own
+            if k:  # ("", widget): under the fields, with no label of its own
                 lb = label(k, "key")
                 lb.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 lb.setFixedHeight(24)
@@ -267,8 +307,10 @@ class HugLabel(QLabel):
 
     def sizeHint(self) -> QSize:
         m = self.contentsMargins()
-        return QSize(self.fontMetrics().horizontalAdvance(self._full) + m.left() + m.right() + 2,
-                     super().sizeHint().height())
+        return QSize(
+            self.fontMetrics().horizontalAdvance(self._full) + m.left() + m.right() + 2,
+            super().sizeHint().height(),
+        )
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, super().minimumSizeHint().height())
@@ -366,11 +408,14 @@ class InlineMessage(QFrame):
         self._slot = None
         self.hide()
 
-    def show_message(self, text: str, tone: str = "error", action: tuple[str, Callable] | None = None) -> None:
+    def show_message(
+        self, text: str, tone: str = "error", action: tuple[str, Callable] | None = None
+    ) -> None:
         set_prop(self, "tone", tone)
         color = {"error": "#f0a39c", "warning": "#f2c47c", "info": "#9cc2f0"}[tone]
-        self.icon.setPixmap(theme.icon({"error": "alert", "warning": "alert", "info": "info"}[tone], color)
-                            .pixmap(16, 16))
+        self.icon.setPixmap(
+            theme.icon({"error": "alert", "warning": "alert", "info": "info"}[tone], color).pixmap(16, 16)
+        )
         self.text.setText(text)
         if self._slot is not None:
             self.action.clicked.disconnect(self._slot)
@@ -433,7 +478,9 @@ class DropZone(QFrame):
     def _fit_title(self) -> None:
         """A long file name keeps its start and its end (the person and the extension)."""
         width = max(40, self.contentsRect().width() - 28)
-        self.title.setText(self.title.fontMetrics().elidedText(self.full_title, Qt.TextElideMode.ElideMiddle, width))
+        self.title.setText(
+            self.title.fontMetrics().elidedText(self.full_title, Qt.TextElideMode.ElideMiddle, width)
+        )
 
     def mouseReleaseEvent(self, e: QMouseEvent) -> None:
         if e.button() == Qt.MouseButton.LeftButton:
@@ -461,8 +508,7 @@ class PathField(QWidget):
 
     changed = Signal(Path)
 
-    def __init__(self, caption: str, directory: bool = True, file_filter: str = "",
-                 placeholder: str = ""):
+    def __init__(self, caption: str, directory: bool = True, file_filter: str = "", placeholder: str = ""):
         super().__init__()
         self.caption, self.directory, self.file_filter = caption, directory, file_filter
         lay = QHBoxLayout(self)
@@ -500,8 +546,9 @@ class PathField(QWidget):
 class ActionBar(QFrame):
     """The bar under a page's work: primary action, Cancel, progress, stage and time left."""
 
-    def __init__(self, primary: QPushButton, cancel: QPushButton, extra: list[QWidget] = (),
-                 beside: list[QWidget] = ()):
+    def __init__(
+        self, primary: QPushButton, cancel: QPushButton, extra: list[QWidget] = (), beside: list[QWidget] = ()
+    ):
         super().__init__()
         self.setObjectName("ActionBar")
         self.setFixedHeight(56)
@@ -512,7 +559,7 @@ class ActionBar(QFrame):
         primary.setMinimumHeight(28)
         cancel.setMinimumHeight(28)
         lay.addWidget(primary)
-        for w in beside:                # what goes with the main action: Add to Queue
+        for w in beside:  # what goes with the main action: Add to Queue
             w.setMinimumHeight(28)
             lay.addWidget(w)
         lay.addWidget(cancel)
@@ -541,7 +588,9 @@ class ActionBar(QFrame):
         for w in extra:
             lay.addWidget(w)
 
-    def show_progress(self, done: float, stage: str, eta: str = "", state: str = "", detail: str = "") -> None:
+    def show_progress(
+        self, done: float, stage: str, eta: str = "", state: str = "", detail: str = ""
+    ) -> None:
         """Progress and its stage; `detail` is a line under the bar (what is about to be made)."""
         self.bar.setValue(round(done * 1000))
         set_prop(self.bar, "state", state)
@@ -605,9 +654,14 @@ class Sheet(QWidget):
     pressed (the last is the main one: Enter; the first is the way out: Esc). With no buttons it
     is a busy notice that the caller closes."""
 
-    def __init__(self, host: QWidget, title: str, text: str = "",
-                 buttons: list[tuple[str, Callable | None] | tuple[str, Callable | None, str]] = (),
-                 body: QWidget | None = None):
+    def __init__(
+        self,
+        host: QWidget,
+        title: str,
+        text: str = "",
+        buttons: list[tuple[str, Callable | None] | tuple[str, Callable | None, str]] = (),
+        body: QWidget | None = None,
+    ):
         """`body`: a form shown under the text. It is the caller's: when the sheet closes it goes
         back, hidden, to the parent it had."""
         win = host.window()
@@ -623,7 +677,7 @@ class Sheet(QWidget):
         self.title = label(title, name="SheetTitle", wrap=True)
         self.text = label(text, name="SheetText", wrap=True)
         self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for lb in (self.title, self.text):          # a fixed width lets a wrapped label report its full height
+        for lb in (self.title, self.text):  # a fixed width lets a wrapped label report its full height
             lb.setFixedWidth(card.width() - 44)
         self.text.setVisible(bool(text))
         lay.addWidget(self.title)
@@ -653,8 +707,11 @@ class Sheet(QWidget):
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         self._fit()
         outer.addStretch(2)
-        self._covered = [w for w in win.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
-                         if w is not self and w.isEnabled() and not (isinstance(w, Sheet) and w.isHidden())]
+        self._covered = [
+            w
+            for w in win.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            if w is not self and w.isEnabled() and not (isinstance(w, Sheet) and w.isHidden())
+        ]
         for w in self._covered:
             w.setEnabled(False)
         win.installEventFilter(self)
@@ -684,8 +741,9 @@ class Sheet(QWidget):
         QApplication.instance().removeEventFilter(self)
         self.window().removeEventFilter(self)
         from shiboken6 import isValid
+
         for w in self._covered:
-            if isValid(w):                  # a sheet it covered may have closed meanwhile (a download that ended)
+            if isValid(w):  # a sheet it covered may have closed meanwhile (a download that ended)
                 w.setEnabled(True)
         self._covered = []
         self._give_back()
@@ -706,7 +764,7 @@ class Sheet(QWidget):
             self.body = None
 
     def closeEvent(self, e) -> None:
-        if self.body is not None or self._covered:      # closed some other way than by one of its buttons
+        if self.body is not None or self._covered:  # closed some other way than by one of its buttons
             self.dismiss()
         super().closeEvent(e)
 
@@ -741,7 +799,7 @@ class ChoiceBox(QComboBox):
     def __init__(self, choices: list[tuple[object, str]], other: Callable[[object], str] = "{:g}".format):
         super().__init__()
         self._n, self._other = len(choices), other
-        self._values = [v for v, _ in choices]      # kept here: Qt would hand a tuple back as a list
+        self._values = [v for v, _ in choices]  # kept here: Qt would hand a tuple back as a list
         for _, text in choices:
             self.addItem(text)
         self.currentIndexChanged.connect(self._picked)
@@ -756,13 +814,17 @@ class ChoiceBox(QComboBox):
     @staticmethod
     def _same(a, b) -> bool:
         if isinstance(a, tuple) or isinstance(b, tuple):
-            return (isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b)
-                    and all(abs(x - y) < 0.005 for x, y in zip(a, b)))
+            return (
+                isinstance(a, tuple)
+                and isinstance(b, tuple)
+                and len(a) == len(b)
+                and all(abs(x - y) < 0.005 for x, y in zip(a, b))
+            )
         return abs(a - b) < 0.005
 
     def setValue(self, v) -> None:
         i = next((k for k, own in enumerate(self._values) if self._same(own, v)), -1)
-        if i < 0:                       # not one of the choices: shown as it is
+        if i < 0:  # not one of the choices: shown as it is
             self.blockSignals(True)
             self._drop_other()
             self._values.append(v)
@@ -774,10 +836,10 @@ class ChoiceBox(QComboBox):
     def _drop_other(self) -> None:
         while self.count() > self._n:
             self.removeItem(self._n)
-        del self._values[self._n:]
+        del self._values[self._n :]
 
     def _picked(self, i: int) -> None:
-        if 0 <= i < self._n and self.count() > self._n:     # a listed one again: the odd one goes
+        if 0 <= i < self._n and self.count() > self._n:  # a listed one again: the odd one goes
             self.blockSignals(True)
             self._drop_other()
             self.blockSignals(False)
@@ -791,8 +853,16 @@ class SliderBox(QWidget):
 
     valueChanged = Signal(float)
 
-    def __init__(self, lo: float, hi: float, step: float = 1, suffix: str = "", decimals: int = 0, tip: str = "",
-                 box_w: int = 68):
+    def __init__(
+        self,
+        lo: float,
+        hi: float,
+        step: float = 1,
+        suffix: str = "",
+        decimals: int = 0,
+        tip: str = "",
+        box_w: int = 68,
+    ):
         super().__init__()
         self._step, self._decimals = step, decimals
         lay = QHBoxLayout(self)
@@ -808,7 +878,7 @@ class SliderBox(QWidget):
         self.box.setSingleStep(step)
         self.box.setSuffix(suffix)
         self.box.setFixedWidth(box_w)
-        self.box.setKeyboardTracking(False)     # taken when it is whole: "15" on the way to "150" is nothing yet
+        self.box.setKeyboardTracking(False)  # taken when it is whole: "15" on the way to "150" is nothing yet
         for w in (self.slider, self.box):
             w.setToolTip(tip)
         self.slider.valueChanged.connect(lambda n: self._set(n * self._step))
@@ -880,10 +950,12 @@ class QualityBox(QWidget):
             return
         self._crf = crf
         self.slider.blockSignals(True)
-        self.slider.setValue(lo + hi - crf)         # the slider runs the other way: right is better
+        self.slider.setValue(lo + hi - crf)  # the slider runs the other way: right is better
         self.slider.blockSignals(False)
         self.name.setText(quality_name(crf))
-        self.name.setToolTip(f"{quality_name(crf)}: the encoder's own number for it is CRF {crf} (lower is better)")
+        self.name.setToolTip(
+            f"{quality_name(crf)}: the encoder's own number for it is CRF {crf} (lower is better)"
+        )
         self.valueChanged.emit(crf)
 
 
@@ -984,7 +1056,9 @@ class AnchorGrid(QWidget):
 
     picked = Signal(str)
 
-    def __init__(self, places: tuple[tuple[str, float, float], ...], tip: str = "", size: QSize = QSize(76, 48)):
+    def __init__(
+        self, places: tuple[tuple[str, float, float], ...], tip: str = "", size: QSize = QSize(76, 48)
+    ):
         super().__init__()
         self.places, self.tip = places, tip
         self.setToolTip(tip)
@@ -1019,11 +1093,15 @@ class AnchorGrid(QWidget):
     def _spot(self, name: str) -> QPointF:
         i = [n for n, _, _ in sorted(self.places, key=lambda p: (round(p[2], 3), round(p[1], 3)))].index(name)
         r = self._inner()
-        return QPointF(r.left() + r.width() * (1 + 2 * (i % 3)) / 6, r.top() + r.height() * (1 + 2 * (i // 3)) / 6)
+        return QPointF(
+            r.left() + r.width() * (1 + 2 * (i % 3)) / 6, r.top() + r.height() * (1 + 2 * (i // 3)) / 6
+        )
 
     def _name_at(self, pos) -> str:
-        return min((n for n, _, _ in self.places),
-                   key=lambda n: (self._spot(n).x() - pos.x()) ** 2 + (self._spot(n).y() - pos.y()) ** 2)
+        return min(
+            (n for n, _, _ in self.places),
+            key=lambda n: (self._spot(n).x() - pos.x()) ** 2 + (self._spot(n).y() - pos.y()) ** 2,
+        )
 
     def mouseMoveEvent(self, e: QMouseEvent) -> None:
         name = self._name_at(e.position())
@@ -1061,17 +1139,22 @@ class AnchorGrid(QWidget):
                 p.drawEllipse(c, 4.5, 4.5)
             else:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(C["text"] if on and name == self._hover else C["faint"] if on else C["disabled"]))
+                p.setBrush(
+                    QColor(C["text"] if on and name == self._hover else C["faint"] if on else C["disabled"])
+                )
                 p.drawEllipse(c, 2.2, 2.2)
         x, y, both = self._at
         if now == "Custom" and on:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(C["accent"]), 1.6))
-            r = self._inner().adjusted(5, 5, -5, -5)          # the ring stays whole at the picture's edge
-            for px in ((x, 1 - x) if both and abs(x - 0.5) > 1e-6 else (x,)):
+            r = self._inner().adjusted(5, 5, -5, -5)  # the ring stays whole at the picture's edge
+            for px in (x, 1 - x) if both and abs(x - 0.5) > 1e-6 else (x,):
                 at = self._point(px, y)
-                p.drawEllipse(QPointF(min(r.right(), max(r.left(), at.x())), min(r.bottom(), max(r.top(), at.y()))),
-                              3.6, 3.6)
+                p.drawEllipse(
+                    QPointF(min(r.right(), max(r.left(), at.x())), min(r.bottom(), max(r.top(), at.y()))),
+                    3.6,
+                    3.6,
+                )
 
 
 class DurationBox(QDoubleSpinBox):
@@ -1084,7 +1167,7 @@ class DurationBox(QDoubleSpinBox):
         self.setRange(lo, hi)
         self.setSingleStep(step)
         self.setToolTip(tip)
-        self.setKeyboardTracking(False)         # "1:30" is taken at Enter or on leaving, not at its "1"
+        self.setKeyboardTracking(False)  # "1:30" is taken at Enter or on leaving, not at its "1"
         eat_wheel(self)
 
     def textFromValue(self, v: float) -> str:
@@ -1112,9 +1195,11 @@ def table_header(view) -> QHeaderView:
 
 def eat_wheel(w: QWidget) -> QWidget:
     """Combos and spin boxes in a scrolled inspector should not change on a passing wheel."""
+
     class _F(QWidget):
         def eventFilter(self, obj, ev):
             return ev.type() == QEvent.Type.Wheel and not obj.hasFocus()
+
     f = _F(w)
     w.installEventFilter(f)
     w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

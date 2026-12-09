@@ -3,6 +3,7 @@
 Paused frames come from the engine's `grab_frame` (the source chain embed uses). Playback streams
 frames from ffmpeg at preview size on a reader thread; the UI shows whichever frame is due.
 """
+
 from __future__ import annotations
 
 import math
@@ -29,10 +30,14 @@ from .theme import C
 from .widgets import ElidedLabel, HugLabel, label, plain_tip, shortcut, tool_button
 
 MAX_PREVIEW = (1280, 720)
-CARD_DELAY_MS = 150                          # typing in the inspector redraws the card once it pauses
-END = "end"                                  # the stream ran out of frames
+CARD_DELAY_MS = 150  # typing in the inspector redraws the card once it pauses
+END = "end"  # the stream ran out of frames
+
+
 def no_source() -> tuple[str, str]:
     return "No film yet", f"Drop it on the Film panel (1, top left), or press {shortcut('Ctrl+O')}."
+
+
 NO_WINDOW = dict(creationflags=subprocess.CREATE_NO_WINDOW) if sys.platform == "win32" else {}
 
 
@@ -63,14 +68,16 @@ def card_for_view(name: str, size: tuple[int, int], full: tuple[int, int], s: Se
     The layout scales with the picture, but the smallest text is a fixed number of pixels, so a
     line refused at the smaller size is checked at the copy's own size and shown scaled down."""
     from .engine import explain
+
     try:
         return card_qimage(name, size, s)
     except ValueError as e:
         if size == full:
             return explain(e).message
     try:
-        return card_qimage(name, full, s).scaled(*size, Qt.AspectRatioMode.IgnoreAspectRatio,
-                                                 Qt.TransformationMode.SmoothTransformation)
+        return card_qimage(name, full, s).scaled(
+            *size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
     except ValueError as e:
         return explain(e).message
 
@@ -79,20 +86,30 @@ class FrameGrabber(QObject):
     """Paused frames on a worker thread; only the latest request is served. Each answer names the
     source and pre-filter it was decoded with, so an answer for a replaced source can be dropped."""
 
-    ready = Signal(object, int, QImage)         # (path, pre_filter), frame, image
+    ready = Signal(object, int, QImage)  # (path, pre_filter), frame, image
     failed = Signal(object, str)
 
     def __init__(self):
         super().__init__()
         self._cv = threading.Condition()
         # (path, frame, seconds, size, pre-filter, the film's probe, its file_stamp then)
-        self._want: tuple[Path, int, float, tuple[int, int], str | None, Info | None, tuple | None] | None = None
+        self._want: tuple[Path, int, float, tuple[int, int], str | None, Info | None, tuple | None] | None = (
+            None
+        )
         self._stop = False
         self.busy = False
         threading.Thread(target=self._loop, daemon=True, name="selamark-grab").start()
 
-    def request(self, path: Path, frame: int, t: float, size: tuple[int, int], pre_filter: str | None,
-                info: Info | None = None, stamp: tuple[int, int] | None = None) -> None:
+    def request(
+        self,
+        path: Path,
+        frame: int,
+        t: float,
+        size: tuple[int, int],
+        pre_filter: str | None,
+        info: Info | None = None,
+        stamp: tuple[int, int] | None = None,
+    ) -> None:
         """`info`: the file as probed when it was opened, and `stamp` its file_stamp then: while the file
         still has that stamp, a frame does not probe it again."""
         with self._cv:
@@ -115,10 +132,13 @@ class FrameGrabber(QObject):
                 self._want = None
                 self.busy = True
             try:
-                if info is not None and file_stamp(path) != stamp:      # replaced since: probed again
+                if info is not None and file_stamp(path) != stamp:  # replaced since: probed again
                     info = None
-                signal, args = self.ready, ((path, pre), frame, to_qimage(grab_frame(path, t, size, pre, info)))
-            except Exception as e:      # noqa: BLE001 - shown in the viewer, never fatal
+                signal, args = (
+                    self.ready,
+                    ((path, pre), frame, to_qimage(grab_frame(path, t, size, pre, info))),
+                )
+            except Exception as e:  # noqa: BLE001 - shown in the viewer, never fatal
                 signal, args = self.failed, ((path, pre), str(e))
             finally:
                 self.busy = False
@@ -126,7 +146,7 @@ class FrameGrabber(QObject):
                 return
             try:
                 signal.emit(*args)
-            except RuntimeError:        # the viewer closed while this frame was decoding
+            except RuntimeError:  # the viewer closed while this frame was decoding
                 return
 
 
@@ -138,7 +158,11 @@ def stream_filters(facts: ClipFacts, size: tuple[int, int], pre_filter: str | No
     w, h = size
     chain = facts.chain
     if pre_filter:
-        chain = source_chain(facts.info, pre_filter) if facts.info else ",".join(x for x in (chain, pre_filter) if x)
+        chain = (
+            source_chain(facts.info, pre_filter)
+            if facts.info
+            else ",".join(x for x in (chain, pre_filter) if x)
+        )
     return f"{chain},scale={w}:{h}:flags=bilinear,format=rgb24" if chain else f"scale={w}:{h},format=rgb24"
 
 
@@ -151,10 +175,14 @@ class FrameStream:
         w, h = size
         vf = stream_filters(facts, size, pre_filter)
         t = start_frame / float(facts.fps)
-        cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin"] + (["-ss", f"{t:.6f}"] if t > 0 else []) + \
-            ["-i", str(facts.path), "-map", "0:v:0", "-an", "-vf", vf, "-f", "rawvideo", "-"]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4,
-                                     **NO_WINDOW)
+        cmd = (
+            [ffmpeg_paths()[0], "-v", "error", "-nostdin"]
+            + (["-ss", f"{t:.6f}"] if t > 0 else [])
+            + ["-i", str(facts.path), "-map", "0:v:0", "-an", "-vf", vf, "-f", "rawvideo", "-"]
+        )
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3 * 4, **NO_WINDOW
+        )
         self._stop = threading.Event()
         threading.Thread(target=self._read, args=(start_frame,), daemon=True, name="selamark-play").start()
 
@@ -196,9 +224,9 @@ class FrameView(QWidget):
     """Draws the frame letterboxed, with the name card scaled into exactly the same rectangle."""
 
     resized = Signal()
-    pressed = Signal(float, float)      # where in the picture (0 to 1 across and down) a drag began,
-    dragged = Signal(float, float)      # where it is now,
-    released = Signal()                 # and that it ended
+    pressed = Signal(float, float)  # where in the picture (0 to 1 across and down) a drag began,
+    dragged = Signal(float, float)  # where it is now,
+    released = Signal()  # and that it ended
 
     def __init__(self):
         super().__init__()
@@ -208,11 +236,11 @@ class FrameView(QWidget):
         self.setMinimumSize(320, 180)
         self.frame: QImage | None = None
         self.card: QImage | None = None
-        self.card_strength = lambda: 1.0    # how strongly the card shows now (a card that comes and goes)
+        self.card_strength = lambda: 1.0  # how strongly the card shows now (a card that comes and goes)
         self._press: QPointF | None = None  # where a press landed; it becomes a drag once it has moved
         self._dragging = self._movable = False
         self.aspect = 16 / 9
-        self.empty_text, self.empty_hint = no_source()    # shown while there is no frame
+        self.empty_text, self.empty_hint = no_source()  # shown while there is no frame
         self.notice = ""
 
     def frame_rect(self) -> QRectF:
@@ -235,15 +263,18 @@ class FrameView(QWidget):
         return (pos.x() - fr.left()) / max(1.0, fr.width()), (pos.y() - fr.top()) / max(1.0, fr.height())
 
     def mousePressEvent(self, e: QMouseEvent) -> None:
-        if self._movable and e.button() == Qt.MouseButton.LeftButton \
-                and self.frame_rect().contains(e.position()):
+        if (
+            self._movable
+            and e.button() == Qt.MouseButton.LeftButton
+            and self.frame_rect().contains(e.position())
+        ):
             self._press = e.position()
 
     def mouseMoveEvent(self, e: QMouseEvent) -> None:
         if self._press is None:
             return
         if not self._dragging and (e.position() - self._press).manhattanLength() >= DRAG_PX:
-            self._dragging = True           # a click alone moves nothing
+            self._dragging = True  # a click alone moves nothing
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.pressed.emit(*self._at(self._press))
         if self._dragging:
@@ -284,11 +315,14 @@ class FrameView(QWidget):
             p.setBrush(QColor(44, 27, 26, 235))
             p.drawRoundedRect(box, 4, 4)
             p.setPen(QColor("#f0a39c"))
-            p.drawText(box.adjusted(8, 0, -8, 0), Qt.AlignmentFlag.AlignCenter,
-                       m.elidedText(self.notice, Qt.TextElideMode.ElideRight, int(box.width() - 16)))
+            p.drawText(
+                box.adjusted(8, 0, -8, 0),
+                Qt.AlignmentFlag.AlignCenter,
+                m.elidedText(self.notice, Qt.TextElideMode.ElideRight, int(box.width() - 16)),
+            )
 
 
-TICK_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)    # seconds between timeline ticks
+TICK_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)  # seconds between timeline ticks
 
 
 def tick_step(secs: float) -> int:
@@ -381,8 +415,8 @@ class Scrubber(QWidget):
         p.drawPolygon([QPointF(x - 5, 2), QPointF(x + 5, 2), QPointF(x, 8)])
 
 
-SAMPLE_NAME = "Recipient Name"     # the card previewed before there is a recipient
-DRAG_PX = 4                        # a press must move this far before it drags the card
+SAMPLE_NAME = "Recipient Name"  # the card previewed before there is a recipient
+DRAG_PX = 4  # a press must move this far before it drags the card
 
 
 @dataclass
@@ -396,21 +430,21 @@ class Viewer(QFrame):
     """Source viewer with transport and the name card of the recipient picked in `recipient`."""
 
     card_changed = Signal(str)
-    card_moved = Signal(float, float)   # the name's new centre, dragged in the picture
+    card_moved = Signal(float, float)  # the name's new centre, dragged in the picture
 
     def __init__(self):
         super().__init__()
         self.facts: ClipFacts | None = None
         self.pos = 0
-        self.rate = 0                       # frames per frame-time: 0 paused, 1 play, 2/4 fast, -1/-2 reverse
+        self.rate = 0  # frames per frame-time: 0 paused, 1 play, 2/4 fast, -1/-2 reverse
         self.card_spec = Card(None, Settings(), True)
-        self._card: tuple[tuple, QImage | str] | None = None     # the last card drawn, by what it shows
-        self._grab = (False, 0.0, 0.0)      # the name a drag holds (the mirrored one?) and where it was taken
+        self._card: tuple[tuple, QImage | str] | None = None  # the last card drawn, by what it shows
+        self._grab = (False, 0.0, 0.0)  # the name a drag holds (the mirrored one?) and where it was taken
         self._stream: FrameStream | None = None
         self._ahead: tuple[int, QImage] | None = None
-        self._clock = (0.0, 0)              # (monotonic start, frame at start)
+        self._clock = (0.0, 0)  # (monotonic start, frame at start)
         self._pre_filter: str | None = None
-        self._problem = {"frame": "", "card": ""}       # why the frame or the card can't be shown
+        self._problem = {"frame": "", "card": ""}  # why the frame or the card can't be shown
         self.grabber = FrameGrabber()
         self.grabber.ready.connect(self._on_grab)
         self.grabber.failed.connect(self._on_grab_failed)
@@ -437,12 +471,12 @@ class Viewer(QFrame):
         self.title = label("PREVIEW", name="PanelTitle")
         # Whose copy the picture shows: the person picked in the list of recipients. With nobody
         # there yet it is a sample name, and says so.
-        self.who = HugLabel("", "value")        # a long name shortens: it never widens the window
+        self.who = HugLabel("", "value")  # a long name shortens: it never widens the window
         self.clip = ElidedLabel("", "hint")
         t.addWidget(self.title)
         t.addWidget(self.who)
         t.addWidget(self.clip, 1)
-        self.recipient = QComboBox(self)        # holds the names and the one picked; never shown
+        self.recipient = QComboBox(self)  # holds the names and the one picked; never shown
         self.recipient.hide()
         self.recipient.currentTextChanged.connect(self._recipient_picked)
         self._say_who()
@@ -472,12 +506,13 @@ class Viewer(QFrame):
         b.addWidget(self.tc)
         b.addStretch(1)
         self.buttons = {}
-        for key, ic, tip, slot in (("start", "to-start", f"Go to start ({shortcut('Home')})", self.go_start),
-                                   ("back", "step-back", f"Back one frame ({shortcut('Left')})", lambda: self.step(-1)),
-                                   ("play", "play", f"Play / pause ({shortcut('Space')})", self.toggle),
-                                   ("fwd", "step-forward", f"Forward one frame ({shortcut('Right')})",
-                                    lambda: self.step(1)),
-                                   ("end", "to-end", f"Go to end ({shortcut('End')})", self.go_end)):
+        for key, ic, tip, slot in (
+            ("start", "to-start", f"Go to start ({shortcut('Home')})", self.go_start),
+            ("back", "step-back", f"Back one frame ({shortcut('Left')})", lambda: self.step(-1)),
+            ("play", "play", f"Play / pause ({shortcut('Space')})", self.toggle),
+            ("fwd", "step-forward", f"Forward one frame ({shortcut('Right')})", lambda: self.step(1)),
+            ("end", "to-end", f"Go to end ({shortcut('End')})", self.go_end),
+        ):
             btn = tool_button("", ic, tip, "transport", slot)
             btn.setIcon(theme.icon(ic, C["text"] if key == "play" else C["dim"], C["text"], px=18))
             btn.setIconSize(QSize(18, 18) if key == "play" else QSize(15, 15))
@@ -532,7 +567,7 @@ class Viewer(QFrame):
         self.recipient.addItems(names)
         if current in names:
             self.recipient.setCurrentText(current)
-        elif names:                 # with a placeholder set, Qt leaves a refilled combo on index -1
+        elif names:  # with a placeholder set, Qt leaves a refilled combo on index -1
             self.recipient.setCurrentIndex(0)
         self.recipient.blockSignals(False)
         self._recipient_picked(self.recipient.currentText())
@@ -552,12 +587,16 @@ class Viewer(QFrame):
 
     def _say_who(self) -> None:
         name = self.card_spec.name
-        if self.facts is None:          # no picture yet: nobody's copy to speak of
+        if self.facts is None:  # no picture yet: nobody's copy to speak of
             self.who.setText("")
             return
-        self.who.setText(f"Copy for {name}" if name else f"“{SAMPLE_NAME}” is a sample, until you add who gets a copy")
-        if name:                                # the whole name, cut short or not, and how to see another's
-            self.who.setToolTip(plain_tip(f"{self.who.text()}\nClick a name in the list to see that person's copy"))
+        self.who.setText(
+            f"Copy for {name}" if name else f"“{SAMPLE_NAME}” is a sample, until you add who gets a copy"
+        )
+        if name:  # the whole name, cut short or not, and how to see another's
+            self.who.setToolTip(
+                plain_tip(f"{self.who.text()}\nClick a name in the list to see that person's copy")
+            )
 
     def _update_card(self) -> None:
         spec = self.card_spec
@@ -620,16 +659,27 @@ class Viewer(QFrame):
             if self.view.frame is None:
                 self.view.empty_text, self.view.empty_hint = "Opening…", self.facts.path.name
                 self.view.update()
-            self.grabber.request(self.facts.path, frame, frame / float(self.facts.fps), size, self._pre_filter,
-                                 self.facts.info, self.facts.stamp)
+            self.grabber.request(
+                self.facts.path,
+                frame,
+                frame / float(self.facts.fps),
+                size,
+                self._pre_filter,
+                self.facts.info,
+                self.facts.stamp,
+            )
 
     def _show_clip(self, size: tuple[int, int]) -> None:
         """The clip's facts, and the size the picture and card are drawn at when the screen is smaller."""
         f = self.facts
         scaled = f"   ·   preview at {size[0]}×{size[1]}" if size != (f.width, f.height) else ""
         self.clip.setText(f"{f.path.name}   ·   {f.width}×{f.height}   ·   {float(f.fps):.3g} fps{scaled}")
-        self.clip.setToolTip("The picture and the name card are drawn at the viewer's size. Each copy gets the "
-                             f"same card at {f.width}×{f.height}." if scaled else "")
+        self.clip.setToolTip(
+            "The picture and the name card are drawn at the viewer's size. Each copy gets the "
+            f"same card at {f.width}×{f.height}."
+            if scaled
+            else ""
+        )
 
     def _current(self, source: tuple[Path, str | None]) -> bool:
         return self.facts is not None and source == (self.facts.path, self._pre_filter)
@@ -765,10 +815,10 @@ class Viewer(QFrame):
                 except queue.Empty:
                     break
             if item is None or item == END:
-                self._stream.close()            # its ffmpeg has ended: wait for it, close its pipe
+                self._stream.close()  # its ffmpeg has ended: wait for it, close its pipe
                 self._stream = None
                 break
-            if item[0] > due:               # not due yet: keep it for the next tick
+            if item[0] > due:  # not due yet: keep it for the next tick
                 self._ahead = item
                 break
             shown = item
@@ -776,7 +826,7 @@ class Viewer(QFrame):
             self.pos, self.view.frame = shown
             self.view.update()
             self._show_pos()
-            if shown[0] < due - 2:          # decoding fell behind: slow the clock, don't skip ahead
+            if shown[0] < due - 2:  # decoding fell behind: slow the clock, don't skip ahead
                 self._clock = (time.monotonic(), shown[0])
         if self._stream is None and shown is None:
             self.pause()

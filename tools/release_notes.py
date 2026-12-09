@@ -6,6 +6,7 @@ A version's section starts at its heading, "## 0.8.0 (4 December 2026)", and end
 "## " heading. Exit 1 when the changelog has no section for that version, so a release is never
 made without notes.
 """
+
 from __future__ import annotations
 
 import re

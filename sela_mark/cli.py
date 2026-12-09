@@ -1,8 +1,9 @@
 """selamark: make fingerprinted copies, and find whose copy leaked.
 
-  selamark embed  SOURCE --names "A" "B" --job NAME --out DIR --keys KEYDIR [--header ...] [--footer ...] [--card-... ...]
-  selamark detect MANIFEST SUSPECT [--original SOURCE] [--tests N] [--json OUT]
+selamark embed  SOURCE --names "A" "B" --job NAME --out DIR --keys KEYDIR [--header ...] [--footer ...] [--card-... ...]
+selamark detect MANIFEST SUSPECT [--original SOURCE] [--tests N] [--json OUT]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -24,11 +25,11 @@ VERDICT = {
     "exact copy": "Exact copy: the file is byte-for-byte the copy issued to {who}.",
     "match": "Matches the copy issued to {who}.",
     "no match": "No match: this job's hidden mark is in the file, but it fits no issued copy "
-                "(for example, many copies mixed together).",
+    "(for example, many copies mixed together).",
     "mark not found": "Mark not found: nobody named and nobody cleared. The file may be unmarked, "
-                      "from another job, or the mark may have been destroyed.",
+    "from another job, or the mark may have been destroyed.",
     "not enough evidence": "Not enough evidence: too little of the mark survived to name anyone, "
-                           "and nobody is cleared either.",
+    "and nobody is cleared either.",
 }
 
 
@@ -60,6 +61,7 @@ def ctrl_c_cancels():
         stop.set()
         for sig in sigs:
             signal.signal(sig, before[sig])
+
     for sig in sigs:
         signal.signal(sig, cancel)
     try:
@@ -79,41 +81,84 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--names-file", type=Path, help="text file, one recipient per line")
     e.add_argument("--job", required=True, help="short job name, used in file names")
     e.add_argument("--out", type=Path, required=True, help="folder for the copies")
-    e.add_argument("--keys", type=Path, required=True,
-                   help="private folder for the manifest (holds the secret key); not the --out folder")
+    e.add_argument(
+        "--keys",
+        type=Path,
+        required=True,
+        help="private folder for the manifest (holds the secret key); not the --out folder",
+    )
     e.add_argument("--seg-seconds", type=float, default=1.0, help="how often the hidden pattern changes")
-    e.add_argument("--tiles", type=int, default=2, choices=range(1, 17), metavar="N",
-                   help="parts of the picture across, and as many down, each carrying a bit of the code: 2 is the "
-                        "classic pattern; the app's fine pattern is --tiles 8 --seg-seconds 0.5")
+    e.add_argument(
+        "--tiles",
+        type=int,
+        default=2,
+        choices=range(1, 17),
+        metavar="N",
+        help="parts of the picture across, and as many down, each carrying a bit of the code: 2 is the "
+        "classic pattern; the app's fine pattern is --tiles 8 --seg-seconds 0.5",
+    )
     e.add_argument("--alpha", type=float, default=1.2)
-    e.add_argument("--pre-filter", help="ffmpeg filter for the source first, e.g. delogo=x=1:y=238:w=262:h=40")
+    e.add_argument(
+        "--pre-filter", help="ffmpeg filter for the source first, e.g. delogo=x=1:y=238:w=262:h=40"
+    )
     e.add_argument("--header")
     e.add_argument("--footer", help="bottom-bar line; {name} is replaced")
     e.add_argument("--no-visible", action="store_true", help="hidden mark only")
-    e.add_argument("--card-position", nargs=2, type=float, metavar=("X", "Y"), default=(17.6, 51.25),
-                   help="the name's centre, in percent of the width and of the height (17.6 51.25)")
-    e.add_argument("--card-one-side", action="store_true", help="one name only, not a second mirrored opposite")
-    e.add_argument("--card-size", type=int, default=100, help="percent; at 100 the name is 11%% of the height")
+    e.add_argument(
+        "--card-position",
+        nargs=2,
+        type=float,
+        metavar=("X", "Y"),
+        default=(17.6, 51.25),
+        help="the name's centre, in percent of the width and of the height (17.6 51.25)",
+    )
+    e.add_argument(
+        "--card-one-side", action="store_true", help="one name only, not a second mirrored opposite"
+    )
+    e.add_argument(
+        "--card-size", type=int, default=100, help="percent; at 100 the name is 11%% of the height"
+    )
     e.add_argument("--card-opacity", type=int, default=41, help="percent, the name's own")
-    e.add_argument("--card-show", nargs=2, type=float, metavar=("SECONDS", "EVERY"),
-                   help="the card comes and goes: shown this long at the start of every such stretch (default: always)")
-    e.add_argument("--card-fade", type=float, default=0.5, help="seconds a card that comes and goes fades in and out over")
+    e.add_argument(
+        "--card-show",
+        nargs=2,
+        type=float,
+        metavar=("SECONDS", "EVERY"),
+        help="the card comes and goes: shown this long at the start of every such stretch (default: always)",
+    )
+    e.add_argument(
+        "--card-fade",
+        type=float,
+        default=0.5,
+        help="seconds a card that comes and goes fades in and out over",
+    )
     e.add_argument("--encoder", choices=list(ENCODERS), default="x264")
     e.add_argument("--crf", type=int, default=17)
     e.add_argument("--parallel", type=int, default=8, help="encoders fed by one decode")
-    e.add_argument("--no-reference", action="store_true",
-                   help="save no small encrypted reference of the film beside the manifest (a trace then needs "
-                        "the original film)")
+    e.add_argument(
+        "--no-reference",
+        action="store_true",
+        help="save no small encrypted reference of the film beside the manifest (a trace then needs "
+        "the original film)",
+    )
 
     d = sub.add_parser("detect", help="say whose copy a suspect file is")
     d.add_argument("manifest", type=Path)
     d.add_argument("suspect", type=Path)
     d.add_argument("--original", type=Path)
     d.add_argument("--frames-per-segment", type=int, default=6)
-    d.add_argument("--epsilon", type=float, default=1e-6,
-                   help="allowed chance of naming anyone whose copy was not used, over all tests")
-    d.add_argument("--tests", type=int, default=1,
-                   help="how many suspect files you will check in total; epsilon is split between them")
+    d.add_argument(
+        "--epsilon",
+        type=float,
+        default=1e-6,
+        help="allowed chance of naming anyone whose copy was not used, over all tests",
+    )
+    d.add_argument(
+        "--tests",
+        type=int,
+        default=1,
+        help="how many suspect files you will check in total; epsilon is split between them",
+    )
     d.add_argument("--force", action="store_true", help="go on even if the original's hash differs")
     d.add_argument("--json", type=Path)
 
@@ -131,47 +176,87 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
     if a.cmd == "embed":
         names = list(a.names or [])
         if a.names_file:
-            names += [ln.strip() for ln in a.names_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            names += [
+                ln.strip() for ln in a.names_file.read_text(encoding="utf-8").splitlines() if ln.strip()
+            ]
         if not names:
             ap.error("give --names or --names-file")
         show, every = a.card_show or (0.0, 0.0)
-        s = Settings(seg_seconds=a.seg_seconds, tiles_x=a.tiles, tiles_y=a.tiles, alpha=a.alpha,
-                     pre_filter=a.pre_filter, header=a.header,
-                     footer=a.footer, encoder=a.encoder, crf=a.crf, parallel=a.parallel,
-                     card_x=round(a.card_position[0] / 100, 6), card_y=round(a.card_position[1] / 100, 6),
-                     card_both=not a.card_one_side, card_size=a.card_size, card_opacity=a.card_opacity,
-                     card_show_s=show, card_every_s=every, card_fade_s=a.card_fade,
-                     save_reference=not a.no_reference)
+        s = Settings(
+            seg_seconds=a.seg_seconds,
+            tiles_x=a.tiles,
+            tiles_y=a.tiles,
+            alpha=a.alpha,
+            pre_filter=a.pre_filter,
+            header=a.header,
+            footer=a.footer,
+            encoder=a.encoder,
+            crf=a.crf,
+            parallel=a.parallel,
+            card_x=round(a.card_position[0] / 100, 6),
+            card_y=round(a.card_position[1] / 100, 6),
+            card_both=not a.card_one_side,
+            card_size=a.card_size,
+            card_opacity=a.card_opacity,
+            card_show_s=show,
+            card_every_s=every,
+            card_fade_s=a.card_fade,
+            save_reference=not a.no_reference,
+        )
         try:
             check_card(s)
         except ValueError as e:
             ap.error(str(e))
-        path = embed(a.source, a.out, names, a.job, s, a.keys, visible=not a.no_visible,
-                     progress=ProgressLines(), cancel=stop)
+        path = embed(
+            a.source,
+            a.out,
+            names,
+            a.job,
+            s,
+            a.keys,
+            visible=not a.no_visible,
+            progress=ProgressLines(),
+            cancel=stop,
+        )
         print(f"Done in {time.time() - t0:.0f} s. Manifest (secret: keep it off shared drives): {path}")
         return 0
 
-    res = detect(a.manifest, a.suspect, a.original, a.frames_per_segment, a.epsilon, a.tests, a.force,
-                 progress=ProgressLines(), cancel=stop)
+    res = detect(
+        a.manifest,
+        a.suspect,
+        a.original,
+        a.frames_per_segment,
+        a.epsilon,
+        a.tests,
+        a.force,
+        progress=ProgressLines(),
+        cancel=stop,
+    )
     if res.verdict != "exact copy":
         print(f"\nUsable bits: {res.usable_bits} of {res.total_bits}")
         print(f"{'recipient':28s} {'z':>7s} {'bits agree':>10s} {'log10 bound':>12s}  verdict")
         for r in res.rows:
-            print(f"{r['name'][:28]:28s} {r['z']:7.2f} {r['bit_agreement']:10.1%} "
-                  f"{r['log10_false_alarm_bound']:12.1f}  {'MATCH' if r['accused'] else '-'}")
+            print(
+                f"{r['name'][:28]:28s} {r['z']:7.2f} {r['bit_agreement']:10.1%} "
+                f"{r['log10_false_alarm_bound']:12.1f}  {'MATCH' if r['accused'] else '-'}"
+            )
     if res.used_reference:
         print("\nRead against the job's saved reference, because the original film was not found.")
     print("\n" + VERDICT[res.verdict].format(who=", ".join(res.accused)))
     if res.verdict == "match":
-        print(f"Chance this names anyone whose copy was not used: at most {res.epsilon:g}, for this one "
-              f"pre-registered check (budget split over {res.tests} test(s)). Choose the suspect files "
-              "and epsilon before running; re-running with other settings uses up more of the budget.")
+        print(
+            f"Chance this names anyone whose copy was not used: at most {res.epsilon:g}, for this one "
+            f"pre-registered check (budget split over {res.tests} test(s)). Choose the suspect files "
+            "and epsilon before running; re-running with other settings uses up more of the budget."
+        )
     if res.verdict != "exact copy":
         print(f"Mark presence: {res.presence:.1f} (found above 5)")
     rec, n_checks = record_check(a.manifest, a.suspect, res, a.original, a.force, a.frames_per_segment)
     if n_checks > a.tests:
-        print(f"WARNING: {n_checks} checks are recorded against this manifest but --tests is {a.tests}; "
-              f"the stated error chance holds only with --tests {n_checks} or more.")
+        print(
+            f"WARNING: {n_checks} checks are recorded against this manifest but --tests is {a.tests}; "
+            f"the stated error chance holds only with --tests {n_checks} or more."
+        )
     print(f"({time.time() - t0:.0f} s)")
     if a.json:
         out = {k: v for k, v in res.__dict__.items() if k != "evidence"}

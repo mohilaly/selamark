@@ -1,4 +1,5 @@
 """The whole journey through the app, as a producer would take it, on a 12 s synthetic clip."""
+
 import json
 from pathlib import Path
 from dataclasses import replace
@@ -10,8 +11,20 @@ from PySide6.QtWidgets import QLabel
 from sela_mark.checks import checks_log
 from selamark_app.model import Answer, Phase, RowStatus
 
-CLI_RECORD_KEYS = {"date", "suspect", "suspect_sha256", "manifest_sha256", "epsilon", "tests", "verdict", "accused",
-                   "tool", "original", "force", "frames_per_segment"}
+CLI_RECORD_KEYS = {
+    "date",
+    "suspect",
+    "suspect_sha256",
+    "manifest_sha256",
+    "epsilon",
+    "tests",
+    "verdict",
+    "accused",
+    "tool",
+    "original",
+    "force",
+    "frames_per_segment",
+}
 
 
 def trace(qtbot, w, suspect):
@@ -24,7 +37,9 @@ def trace(qtbot, w, suspect):
 
 
 def phone_note(card) -> list[str]:
-    return [lb.text() for lb in card.findChildren(QLabel) if lb.isVisibleTo(card) and "phone" in lb.text().lower()]
+    return [
+        lb.text() for lb in card.findChildren(QLabel) if lb.isVisibleTo(card) and "phone" in lb.text().lower()
+    ]
 
 
 def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
@@ -68,7 +83,9 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     o = trace(qtbot, w, copies[2])
     assert o.answer is Answer.EXACT and o.trace.accused == ("اسم تجريبي",)
     assert t.card.badge.text() == "EXACT COPY" and t.card.head.text() == "اسم تجريبي"
-    assert copies[2].name in t.card.line.text() and m.job.job in t.card.line.text(), "which copy, by job and file"
+    assert copies[2].name in t.card.line.text() and m.job.job in t.card.line.text(), (
+        "which copy, by job and file"
+    )
     assert t.card.sure.text() == "Byte-for-byte identical copy." and phone_note(t.card) == []
     assert t.card.evidence_btn.isVisible() and not t.evidence.isVisible(), "evidence waits behind its button"
 
@@ -77,7 +94,9 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     assert o.answer is Answer.MATCH and o.trace.accused == ("Name Two",) and o.tests == 1
     assert o.trace.rows[0].name == "Name Two" and o.trace.rows[0].accused
     assert t.card.badge.text() == "MATCH" and t.card.head.text() == "Name Two"
-    assert t.card.sure.text().startswith("Someone who never had this copy would score this high at most 1 in ")
+    assert t.card.sure.text().startswith(
+        "Someone who never had this copy would score this high at most 1 in "
+    )
     assert t.card.sure.text().endswith(" times.")
     assert "hidden mark" in t.card.how.text() and phone_note(t.card) == []
     assert not t.result_msg.isVisible(), "no planned-checks warning: the search sets the split itself"
@@ -105,13 +124,17 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
     assert pdf.read_bytes()[:5] == b"%PDF-" and pdf.stat().st_size > 5000
 
     opened = []
-    monkeypatch.setattr("selamark_app.trace_page.QDesktopServices.openUrl", lambda url: opened.append(Path(url.toLocalFile())))
+    monkeypatch.setattr(
+        "selamark_app.trace_page.QDesktopServices.openUrl", lambda url: opened.append(Path(url.toLocalFile()))
+    )
     store.settings.setValue("folders/report", str(tmp_path / "reports"))
     (tmp_path / "reports").mkdir()
-    w.trace.pdf_btn.click()                         # the button itself: it passed "checked" as the path
+    w.trace.pdf_btn.click()  # the button itself: it passed "checked" as the path
     w.trace.pdf_btn.click()
     first, second = sorted((tmp_path / "reports").glob("*.pdf"), key=lambda f: len(f.name))
-    assert first.read_bytes()[:5] == b"%PDF-" and first != second, "the button writes without a dialog, never over"
+    assert first.read_bytes()[:5] == b"%PDF-" and first != second, (
+        "the button writes without a dialog, never over"
+    )
     assert opened == [first, second], "and opens each report"
     assert w.trace.result_msg.action.text() == "Show in Folder"
 
@@ -123,7 +146,7 @@ def test_full_journey(qtbot, window, make_store, media, tmp_path, monkeypatch):
 
     w.apply_prefs(replace(w.prefs, header="Private screening copy", encoder="x264", crf=19))
     w.mark.left.setSizes([400, 400])
-    kept = w.mark.left.sizes()[0]           # the film's panel: a message above the bar may take room from the list
+    kept = w.mark.left.sizes()[0]  # the film's panel: a message above the bar may take room from the list
     w.shutdown()
 
     w2 = window(make_store())

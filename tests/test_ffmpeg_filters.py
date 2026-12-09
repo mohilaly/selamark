@@ -7,6 +7,7 @@ packaging/ffmpeg-0.7-filters; each filter there is in the new build, or left out
 chain does not need (packaging/fetch_ffmpeg.py, NOT_CARRIED): it needs a graphics card's interface,
 captures the screen, loads plug-in code, listens on a socket, is an audio filter (a chain is
 video), or decodes LCEVC."""
+
 import importlib.util
 import os
 import subprocess
@@ -21,7 +22,7 @@ fetch_ffmpeg = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = fetch_ffmpeg
 spec.loader.exec_module(fetch_ffmpeg)
 
-NAMED = ("zscale", "drawtext", "subtitles", "ass", "delogo")       # the filters a chain uses most, by name
+NAMED = ("zscale", "drawtext", "subtitles", "ass", "delogo")  # the filters a chain uses most, by name
 
 
 @pytest.mark.parametrize("system", ["windows", "macos"])
@@ -44,7 +45,9 @@ def test_every_filter_left_out_has_a_reason_a_chain_does_not_need():
         if why == "audio":
             assert "V" not in io and "N" not in io, f"{name} ({io}) is not an audio filter"
     # every CPU filter of the earlier builds a video chain can name is carried, but LCEVC's
-    cpu_video = sorted(n for n, why in left_out.items() if why not in ("gpu", "audio", "capture", "plug-in", "socket"))
+    cpu_video = sorted(
+        n for n, why in left_out.items() if why not in ("gpu", "audio", "capture", "plug-in", "socket")
+    )
     assert cpu_video == ["lcevc"], cpu_video
 
 
@@ -66,8 +69,12 @@ def bundled() -> tuple[str, Path]:
 
 def test_the_bundled_ffmpeg_has_every_filter_of_the_earlier_one():
     system, d = bundled()
-    out = subprocess.run([str(d / f"ffmpeg{fetch_ffmpeg.EXE[system]}"), "-hide_banner", "-filters"],
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [str(d / f"ffmpeg{fetch_ffmpeg.EXE[system]}"), "-hide_banner", "-filters"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     have = fetch_ffmpeg.filter_names(out)
     assert fetch_ffmpeg.missing_filters(system, have) == []
     for name in NAMED:

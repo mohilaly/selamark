@@ -1,5 +1,6 @@
 """The saved reference on real films: made with the job, read by a trace when the original film was moved,
 and never a reason to name or clear anyone when it is damaged or gone."""
+
 import json
 import shutil
 import subprocess
@@ -28,13 +29,58 @@ def job(tmp_path_factory):
     src.parent.mkdir()
     make_clip(src, size="1280x720", seconds=40)
     with_sound = d / "film" / "film.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-f", "lavfi", "-i", "sine=f=440:d=40",
-                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "96k", "-shortest",
-                    str(with_sound)], check=True)
-    man = embed(with_sound, d / "out", ["One", "Two", "Three"], "rf", Settings(), d / "keys", visible=False, key=KEY)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(src),
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:d=40",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-shortest",
+            str(with_sound),
+        ],
+        check=True,
+    )
+    man = embed(
+        with_sound, d / "out", ["One", "Two", "Three"], "rf", Settings(), d / "keys", visible=False, key=KEY
+    )
     leak = d / "leak.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "5", "-i", str(d / "out" / "rf_r002_Two.mp4"),
-                    "-vf", "scale=480:-2", "-c:v", "libx264", "-b:v", "300k", "-an", str(leak)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            "5",
+            "-i",
+            str(d / "out" / "rf_r002_Two.mp4"),
+            "-vf",
+            "scale=480:-2",
+            "-c:v",
+            "libx264",
+            "-b:v",
+            "300k",
+            "-an",
+            str(leak),
+        ],
+        check=True,
+    )
     return d, man, with_sound, leak
 
 
@@ -52,19 +98,25 @@ def test_a_job_made_now_carries_its_reference_beside_the_key_file(job):
     d, man, film, _ = job
     m = Manifest.load(man)
     assert m.reference is not None and m.reference["file"] == "rf.reference"
-    assert sorted(p.name for p in (d / "keys").iterdir() if not p.name.endswith(".checks.jsonl")) == \
-        ["rf.manifest.json", "rf.reference"]
+    assert sorted(p.name for p in (d / "keys").iterdir() if not p.name.endswith(".checks.jsonl")) == [
+        "rf.manifest.json",
+        "rf.reference",
+    ]
     assert ref.status(man) is ref.Status.SAVED
     assert (m.reference["width"], m.reference["height"]) == working_size(probe(film), WORK_W) == (640, 360)
     with ref.opened(man) as plain:
         info = probe(plain)
-        assert (info.width, info.height) == (640, 360) and info.audio_codec == "aac", "the first sound track, copied"
+        assert (info.width, info.height) == (640, 360) and info.audio_codec == "aac", (
+            "the first sound track, copied"
+        )
         frames = sum(1 for _ in read_luma(plain, m.reference["chain"], (640, 360)))
         assert frames == m.n_frames, "the reference holds every frame the copies were made from"
         # The reference is the original as the detector reads it, frame for frame, give or take H.264 at
         # CRF 20 (this test clip carries noise that changes every frame: about 3 grey levels of it are lost).
         o = [f.astype(np.int16) for f, _ in zip(read_luma(film, m.chain, (640, 360)), range(48))]
-        r = [f.astype(np.int16) for f, _ in zip(read_luma(plain, m.reference["chain"], (640, 360)), range(48))]
+        r = [
+            f.astype(np.int16) for f, _ in zip(read_luma(plain, m.reference["chain"], (640, 360)), range(48))
+        ]
         same = [float(np.abs(a - b).mean()) for a, b in zip(o, r)]
         next_one = [float(np.abs(a - b).mean()) for a, b in zip(o, r[1:])]
         assert max(same) < 4.0 and min(next_one) > 5 * max(same), (same, next_one)
@@ -157,7 +209,15 @@ def test_make_reference_for_an_old_job_then_trace_without_its_original(job, tmp_
 
 def test_the_switch_off_makes_no_reference(job, tmp_path):
     d, man, film, leak = job
-    out = embed(film, tmp_path / "out", ["One"], "noref", Settings(save_reference=False), tmp_path / "keys",
-                visible=False, key=bytes(range(50, 82)))
+    out = embed(
+        film,
+        tmp_path / "out",
+        ["One"],
+        "noref",
+        Settings(save_reference=False),
+        tmp_path / "keys",
+        visible=False,
+        key=bytes(range(50, 82)),
+    )
     assert Manifest.load(out).reference is None
     assert sorted(p.name for p in (tmp_path / "keys").iterdir()) == ["noref.manifest.json"]

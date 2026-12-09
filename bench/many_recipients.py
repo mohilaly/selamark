@@ -6,6 +6,7 @@ Makes a 60 s synthetic clip, N marked copies (visible names on), then leaks: thr
 copies squeezed WhatsApp-style, one two-person average, one unmarked encode. Writes
 WORKDIR/many_report.md.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,13 +39,38 @@ def main() -> int:
         shutil.rmtree(wd / sub, ignore_errors=True)
     wd.mkdir(parents=True, exist_ok=True)
     src = wd / "synthetic_src.mp4"
-    ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=60", "-f", "lavfi", "-i", "cellauto=s=1280x720:r=24:rule=110",
-       "-filter_complex", "[0][1]blend=all_mode=overlay,noise=alls=4:allf=t,hue=H=2*PI*t/13,"
-       "eq=brightness='0.1*sin(t)':eval=frame", "-t", "60", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", src)
+    ff(
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=1280x720:r=24:d=60",
+        "-f",
+        "lavfi",
+        "-i",
+        "cellauto=s=1280x720:r=24:rule=110",
+        "-filter_complex",
+        "[0][1]blend=all_mode=overlay,noise=alls=4:allf=t,hue=H=2*PI*t/13,"
+        "eq=brightness='0.1*sin(t)':eval=frame",
+        "-t",
+        "60",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "14",
+        "-pix_fmt",
+        "yuv420p",
+        src,
+    )
     names = [f"Person {i:03d}" for i in range(1, a.n + 1)]
     t0 = time.time()
-    man = embed(src, wd / "copies", names, "many", Settings(encoder=a.encoder, header="Private copy for",
-                                                          footer="Private copy for {name}"), wd / "keys")
+    man = embed(
+        src,
+        wd / "copies",
+        names,
+        "many",
+        Settings(encoder=a.encoder, header="Private copy for", footer="Private copy for {name}"),
+        wd / "keys",
+    )
     t_embed = time.time() - t0
     m = Manifest.load(man)
     f = {r.id: wd / "copies" / r.file for r in m.recipients}
@@ -55,8 +81,20 @@ def main() -> int:
         ff("-i", f[rid], *WA, out)
         cases.append((out.name, out, {rid}))
     out = wd / "leaks" / "avg_r020_r021.mp4"
-    ff("-i", f["r020"], "-i", f["r021"], "-filter_complex", "[0:v][1:v]blend=all_mode=average,scale=640:-2",
-       "-c:v", "libx264", "-b:v", "500k", "-an", out)
+    ff(
+        "-i",
+        f["r020"],
+        "-i",
+        f["r021"],
+        "-filter_complex",
+        "[0:v][1:v]blend=all_mode=average,scale=640:-2",
+        "-c:v",
+        "libx264",
+        "-b:v",
+        "500k",
+        "-an",
+        out,
+    )
     cases.append((out.name, out, {"r020", "r021"}))
     out = wd / "leaks" / "unmarked.mp4"
     ff("-i", src, *WA, out)
@@ -71,19 +109,36 @@ def main() -> int:
         ok = (bool(acc & exp) and acc <= exp) if len(exp) > 1 else acc == exp
         ok = ok and res.verdict == ("match" if exp else "mark not found")
         ok_all &= ok
-        rows.append(dict(leak=name, ok=ok, expected=sorted(exp), named=sorted(acc), verdict=res.verdict,
-                         usable=f"{res.usable_bits}/{res.total_bits}",
-                         best_innocent_log10_bound=round(min(innocent), 2),
-                         guilty_log10_bounds=[round(r["log10_false_alarm_bound"], 1) for r in res.rows if r["id"] in exp]))
+        rows.append(
+            dict(
+                leak=name,
+                ok=ok,
+                expected=sorted(exp),
+                named=sorted(acc),
+                verdict=res.verdict,
+                usable=f"{res.usable_bits}/{res.total_bits}",
+                best_innocent_log10_bound=round(min(innocent), 2),
+                guilty_log10_bounds=[
+                    round(r["log10_false_alarm_bound"], 1) for r in res.rows if r["id"] in exp
+                ],
+            )
+        )
         print(rows[-1], flush=True)
-    lines = [f"{a.n} recipients, 60 s 720p synthetic clip, encoder {a.encoder}; embed took {t_embed:.0f} s.", "",
-             "| Leak | Result | Expected | Named | Verdict | Usable bits | log10 bound, guilty | Lowest log10 bound among innocents |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        f"{a.n} recipients, 60 s 720p synthetic clip, encoder {a.encoder}; embed took {t_embed:.0f} s.",
+        "",
+        "| Leak | Result | Expected | Named | Verdict | Usable bits | log10 bound, guilty | Lowest log10 bound among innocents |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for r in rows:
-        lines.append(f"| {r['leak']} | {'PASS' if r['ok'] else 'FAIL'} | {', '.join(r['expected']) or 'nobody'} | "
-                     f"{', '.join(r['named']) or 'nobody'} | {r['verdict']} | {r['usable']} | {r['guilty_log10_bounds']} | "
-                     f"{r['best_innocent_log10_bound']} |")
-    lines.append(f"\nAccuse only below log10 bound {(-6 - __import__('math').log10(a.n)):.1f} (epsilon 1e-6 over {a.n} people).")
+        lines.append(
+            f"| {r['leak']} | {'PASS' if r['ok'] else 'FAIL'} | {', '.join(r['expected']) or 'nobody'} | "
+            f"{', '.join(r['named']) or 'nobody'} | {r['verdict']} | {r['usable']} | {r['guilty_log10_bounds']} | "
+            f"{r['best_innocent_log10_bound']} |"
+        )
+    lines.append(
+        f"\nAccuse only below log10 bound {(-6 - __import__('math').log10(a.n)):.1f} (epsilon 1e-6 over {a.n} people)."
+    )
     (wd / "many_report.md").write_text("\n".join(lines), encoding="utf-8")
     (wd / "many_report.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     return 0 if ok_all else 1

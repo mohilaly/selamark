@@ -1,4 +1,5 @@
 """Jobs page: every job made on this machine, with its copies, key and check history."""
+
 from __future__ import annotations
 
 import json
@@ -6,8 +7,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHeaderView, QListWidget, QListWidgetItem, QSplitter,
-                               QTableView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFileDialog,
+    QHeaderView,
+    QListWidget,
+    QListWidgetItem,
+    QSplitter,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sela_mark.checks import checks_log
 from sela_mark.reference import Status, status
@@ -18,18 +28,32 @@ from .model import CancelledEv, Failed, Finished, Library, LibraryEntry, Phase, 
 from .runner import EngineProcess, run_make_reference
 from .store import Store
 from .theme import C
-from .widgets import EmptyState, FactsGrid, InlineMessage, Panel, Sheet, label, reveal, table_header, tool_button
+from .widgets import (
+    EmptyState,
+    FactsGrid,
+    InlineMessage,
+    Panel,
+    Sheet,
+    label,
+    reveal,
+    table_header,
+    tool_button,
+)
 
 
-REFERENCE_WORDS = {Status.SAVED: "saved", Status.NONE: "none", Status.MISSING: "missing",
-                   Status.DAMAGED: "damaged"}
+REFERENCE_WORDS = {
+    Status.SAVED: "saved",
+    Status.NONE: "none",
+    Status.MISSING: "missing",
+    Status.DAMAGED: "damaged",
+}
 
 
 def reference_status(e: LibraryEntry) -> Status | None:
     """Whether a job has its film's saved reference beside its key file (None: its key file can't be read)."""
     try:
         return status(e.manifest)
-    except Exception:      # noqa: BLE001 - a key file that can't be read is the trace's to explain
+    except Exception:  # noqa: BLE001 - a key file that can't be read is the trace's to explain
         return None
 
 
@@ -78,9 +102,16 @@ class LibraryModel(QAbstractTableModel):
         e = self.entries[index.row()]
         c = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
-            return [e.created[:16].replace("T", "  "), e.job, e.source.name, str(len(e.recipients)),
-                    str(e.copies_dir) if e.copies_dir else "unknown", str(e.keys_dir), str(self.checks[index.row()]),
-                    reference_text(self.references[index.row()])][c]
+            return [
+                e.created[:16].replace("T", "  "),
+                e.job,
+                e.source.name,
+                str(len(e.recipients)),
+                str(e.copies_dir) if e.copies_dir else "unknown",
+                str(e.keys_dir),
+                str(self.checks[index.row()]),
+                reference_text(self.references[index.row()]),
+            ][c]
         if role == Qt.ItemDataRole.DecorationRole and c == 1:
             return thumbs.icon(self.pictures, e.original_path)
         if role == Qt.ItemDataRole.ToolTipRole and c == 1:
@@ -102,8 +133,10 @@ class LibraryModel(QAbstractTableModel):
         return None
 
 
-REFERENCE_TIP = ("A small encrypted copy of the film kept with the job's key, so a trace can run after the "
-                 "original film is moved. Keep the keys folder as private as the film.")
+REFERENCE_TIP = (
+    "A small encrypted copy of the film kept with the job's key, so a trace can run after the "
+    "original film is moved. Keep the keys folder as private as the film."
+)
 
 
 def copy_files(e: LibraryEntry) -> list[str]:
@@ -126,14 +159,16 @@ def recent_checks(e: LibraryEntry, n: int = 12) -> list[str]:
         except ValueError:
             continue
         who = f": {', '.join(d.get('accused') or [])}" if d.get("accused") else ""
-        out.append(f"{str(d.get('date', ''))[:16].replace('T', ' ')}   {Path(str(d.get('suspect', ''))).name}"
-                   f"   ·   {d.get('verdict', '')}{who}")
+        out.append(
+            f"{str(d.get('date', ''))[:16].replace('T', ' ')}   {Path(str(d.get('suspect', ''))).name}"
+            f"   ·   {d.get('verdict', '')}{who}"
+        )
     return out
 
 
 class JobsPage(QWidget):
-    library_changed = Signal(object)        # Library
-    trace_requested = Signal(object)        # LibraryEntry
+    library_changed = Signal(object)  # Library
+    trace_requested = Signal(object)  # LibraryEntry
 
     def __init__(self, store: Store, library: Library):
         super().__init__()
@@ -166,9 +201,12 @@ class JobsPage(QWidget):
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.selectionModel().selectionChanged.connect(self._selected)
         self.table.doubleClicked.connect(lambda _: self.trace_selected())
-        self.empty = EmptyState("page-jobs", "No jobs yet",
-                                "Every job you render on the Mark page is listed here,\n"
-                                "with its copies, its key and the checks made against it.")
+        self.empty = EmptyState(
+            "page-jobs",
+            "No jobs yet",
+            "Every job you render on the Mark page is listed here,\n"
+            "with its copies, its key and the checks made against it.",
+        )
         self.msg = InlineMessage()
         body = QWidget()
         b = QVBoxLayout(body)
@@ -181,34 +219,67 @@ class JobsPage(QWidget):
         wl.setContentsMargins(10, 6, 10, 6)
         wl.addWidget(self.msg)
         b.addWidget(wrap)
-        self.reveal_btn = tool_button("Reveal Copies", "reveal", "Show the copies in Explorer or Finder", "tool",
-                                      self.reveal_copies)
-        self.trace_btn = tool_button("Trace a File", "page-trace", "Trace a suspect file, trying this job first: "
-                                     "every other job on this computer is still searched", "tool", self.trace_selected)
-        self.keys_btn = tool_button("Open Keys Folder", "key", "Show the private folder that holds this job's key",
-                                    "tool", self.open_keys)
-        self.add_btn = tool_button("Add from Manifest", "add", "Add a job made elsewhere or by the command line",
-                                   "tool", self.add_manifest)
+        self.reveal_btn = tool_button(
+            "Reveal Copies", "reveal", "Show the copies in Explorer or Finder", "tool", self.reveal_copies
+        )
+        self.trace_btn = tool_button(
+            "Trace a File",
+            "page-trace",
+            "Trace a suspect file, trying this job first: every other job on this computer is still searched",
+            "tool",
+            self.trace_selected,
+        )
+        self.keys_btn = tool_button(
+            "Open Keys Folder",
+            "key",
+            "Show the private folder that holds this job's key",
+            "tool",
+            self.open_keys,
+        )
+        self.add_btn = tool_button(
+            "Add from Manifest",
+            "add",
+            "Add a job made elsewhere or by the command line",
+            "tool",
+            self.add_manifest,
+        )
         self.make_ref_btn = tool_button("Make Reference", "add", "", "tool", self.make_reference)
         self.ref_driver = RunDriver(self)
         self.ref_driver.changed.connect(self._ref_changed)
         self._ref_job: LibraryEntry | None = None
-        self.remove_btn = tool_button("Remove from Library", "remove",
-                                      "Forget this job here. Its copies and key are not deleted.", "tool",
-                                      self.remove_selected)
-        self.panel = Panel("Jobs", body, [self.reveal_btn, self.trace_btn, self.keys_btn, self.make_ref_btn,
-                                          self.add_btn, self.remove_btn])
+        self.remove_btn = tool_button(
+            "Remove from Library",
+            "remove",
+            "Forget this job here. Its copies and key are not deleted.",
+            "tool",
+            self.remove_selected,
+        )
+        self.panel = Panel(
+            "Jobs",
+            body,
+            [
+                self.reveal_btn,
+                self.trace_btn,
+                self.keys_btn,
+                self.make_ref_btn,
+                self.add_btn,
+                self.remove_btn,
+            ],
+        )
 
         self.title = label("", name="DetailTitle", wrap=True)
-        self.details = FactsGrid(["Made", "Source", "Copies", "Keys", "Reference", "Sound"], label_w=60,
-                                 paths=("Source", "Copies", "Keys"))
+        self.details = FactsGrid(
+            ["Made", "Source", "Copies", "Keys", "Reference", "Sound"],
+            label_w=60,
+            paths=("Source", "Copies", "Keys"),
+        )
         self.names = QListWidget()
         self.names.setAlternatingRowColors(True)
-        self.names.setTextElideMode(Qt.TextElideMode.ElideMiddle)     # keep the end: r003_dbb132d6.mp4
+        self.names.setTextElideMode(Qt.TextElideMode.ElideMiddle)  # keep the end: r003_dbb132d6.mp4
         self.names.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.history = QListWidget()
         self.history.setAlternatingRowColors(True)
-        self.history.setTextElideMode(Qt.TextElideMode.ElideMiddle)   # keep the date and the verdict
+        self.history.setTextElideMode(Qt.TextElideMode.ElideMiddle)  # keep the date and the verdict
         self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         det = QWidget()
         d = QVBoxLayout(det)
@@ -250,7 +321,11 @@ class JobsPage(QWidget):
 
     def selected(self) -> LibraryEntry | None:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
-        return self.library.entries[rows[0].row()] if rows and rows[0].row() < len(self.library.entries) else None
+        return (
+            self.library.entries[rows[0].row()]
+            if rows and rows[0].row() < len(self.library.entries)
+            else None
+        )
 
     def _selected(self) -> None:
         e = self.selected()
@@ -267,10 +342,16 @@ class JobsPage(QWidget):
             return
         self.title.setText(e.job)
         src = str(e.original_path) + ("" if e.original_path.exists() else "   (not found)")
-        self.details.set({"Made": e.created[:16].replace("T", "  "), "Source": src,
-                          "Copies": str(e.copies_dir) if e.copies_dir else "unknown", "Keys": str(e.keys_dir),
-                          "Reference": reference_text(reference_status(e)),
-                          "Sound": engine.sound_words(e.manifest)})
+        self.details.set(
+            {
+                "Made": e.created[:16].replace("T", "  "),
+                "Source": src,
+                "Copies": str(e.copies_dir) if e.copies_dir else "unknown",
+                "Keys": str(e.keys_dir),
+                "Reference": reference_text(reference_status(e)),
+                "Sound": engine.sound_words(e.manifest),
+            }
+        )
         self.details.values["Reference"].setToolTip(REFERENCE_TIP)
         for i, (n, f) in enumerate(zip(e.recipients, copy_files(e)), 1):
             item = QListWidgetItem(f"{i:03d}   {n}   ·   {f}")
@@ -297,15 +378,21 @@ class JobsPage(QWidget):
             return
         s = reference_status(e) if e is not None else None
         here = e is not None and e.original_path.exists()
-        self.make_ref_btn.setEnabled(e is not None and s in (Status.NONE, Status.MISSING, Status.DAMAGED) and here)
+        self.make_ref_btn.setEnabled(
+            e is not None and s in (Status.NONE, Status.MISSING, Status.DAMAGED) and here
+        )
         self.make_ref_btn.setToolTip(
-            "" if e is None else
-            "This job already has its saved reference." if s is Status.SAVED else
-            "Its key file can't be read." if s is None else
-            f"Needs the original film, which is not at {e.original_path}. Relink it on the Trace page first."
-            if not here else
-            "Read the original film once and save a small encrypted reference of it with the job's key, so a "
-            "trace can run after the film is moved. The key file is updated safely.")
+            ""
+            if e is None
+            else "This job already has its saved reference."
+            if s is Status.SAVED
+            else "Its key file can't be read."
+            if s is None
+            else f"Needs the original film, which is not at {e.original_path}. Relink it on the Trace page first."
+            if not here
+            else "Read the original film once and save a small encrypted reference of it with the job's key, so a "
+            "trace can run after the film is moved. The key file is updated safely."
+        )
 
     def make_reference(self) -> None:
         if self.ref_driver.busy:
@@ -317,24 +404,32 @@ class JobsPage(QWidget):
         self._ref_job = e
         try:
             self.ref_driver.start(EngineProcess(run_make_reference, (e.manifest, e.original)))
-        except Exception as ex:      # noqa: BLE001
+        except Exception as ex:  # noqa: BLE001
             self.msg.show_message(f"Can't make the reference: {engine.explain(ex).message}")
             self._ref_job = None
 
     def _ref_changed(self, run, ev) -> None:
         job = self._ref_job.job if self._ref_job else ""
         if isinstance(ev, Progressed) or (run.phase is Phase.RUNNING and ev is None):
-            self.msg.show_message(f"Making the reference of {job}: reading its film once, {run.done:.0%}. "
-                                  "It can be cancelled.", "info")
+            self.msg.show_message(
+                f"Making the reference of {job}: reading its film once, {run.done:.0%}. It can be cancelled.",
+                "info",
+            )
         elif isinstance(ev, Finished):
-            self.msg.show_message(f"The reference of {job} is saved beside its key: a trace can now run after its "
-                                  "original film is moved.", "info")
+            self.msg.show_message(
+                f"The reference of {job} is saved beside its key: a trace can now run after its "
+                "original film is moved.",
+                "info",
+            )
         elif isinstance(ev, Failed):
-            self.msg.show_message(f"The reference of {job} could not be made: {ev.problem.message} Its key file was "
-                                  "not changed.")
+            self.msg.show_message(
+                f"The reference of {job} could not be made: {ev.problem.message} Its key file was "
+                "not changed."
+            )
         elif isinstance(ev, CancelledEv):
-            self.msg.show_message(f"Making the reference of {job} was cancelled. Its key file was not changed.",
-                                  "info")
+            self.msg.show_message(
+                f"Making the reference of {job} was cancelled. Its key file was not changed.", "info"
+            )
         if not self.ref_driver.busy:
             self._ref_job = None
             self.model.set_library(self.library)
@@ -354,10 +449,14 @@ class JobsPage(QWidget):
         if not e:
             return
         if e.copies_dir is None:
-            self.msg.show_message("This job was added from its manifest, so its copies folder is unknown.", "info")
+            self.msg.show_message(
+                "This job was added from its manifest, so its copies folder is unknown.", "info"
+            )
             return
         if not e.copies_dir.exists():
-            self.msg.show_message(f"The copies folder is gone: {e.copies_dir}. It may have been moved or renamed.")
+            self.msg.show_message(
+                f"The copies folder is gone: {e.copies_dir}. It may have been moved or renamed."
+            )
             return
         reveal(e.copies_dir)
 
@@ -373,15 +472,19 @@ class JobsPage(QWidget):
 
     def add_manifest(self, path: Path | None = None, copies_dir: Path | None = None) -> LibraryEntry | None:
         if path is None:
-            got, _ = QFileDialog.getOpenFileName(self, "Add a job from its manifest", self.store.last_folder("manifest"),
-                                                 "SELAMARK manifest (*.manifest.json)")
+            got, _ = QFileDialog.getOpenFileName(
+                self,
+                "Add a job from its manifest",
+                self.store.last_folder("manifest"),
+                "SELAMARK manifest (*.manifest.json)",
+            )
             if not got:
                 return None
             path = Path(got)
         self.store.save_last_folder("manifest", path)
         try:
             entry = engine.entry_from_manifest(path, copies_dir)
-        except Exception as e:      # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             self.msg.show_message(f"Can't add that job: {engine.explain(e).message}")
             return None
         self.library_changed.emit(self.library.put(entry))
@@ -393,16 +496,26 @@ class JobsPage(QWidget):
         if not e:
             return
         in_keys = e.manifest.parent.resolve() == Path(self.store.prefs().keys_dir).expanduser().resolve()
-        searched = (" Trace still searches this job while its key file stays in the keys folder." if in_keys else
-                    " Trace no longer searches it.")
-        Sheet(self, f"Remove “{e.job}” from the library?",
-              f"Its copies and its key stay where they are: nothing is deleted.{searched} You can add it back any "
-              f"time from {e.manifest.name}.", [("Cancel", None), ("Remove from Library", lambda: self._remove(e))])
+        searched = (
+            " Trace still searches this job while its key file stays in the keys folder."
+            if in_keys
+            else " Trace no longer searches it."
+        )
+        Sheet(
+            self,
+            f"Remove “{e.job}” from the library?",
+            f"Its copies and its key stay where they are: nothing is deleted.{searched} You can add it back any "
+            f"time from {e.manifest.name}.",
+            [("Cancel", None), ("Remove from Library", lambda: self._remove(e))],
+        )
 
     def _remove(self, e: LibraryEntry) -> None:
         self.library_changed.emit(self.library.drop(e.manifest))
-        self.msg.show_message(f"Removed “{e.job}” from the library. Its copies and key were not touched: "
-                              f"add it back any time from {e.manifest.name}.", "info")
+        self.msg.show_message(
+            f"Removed “{e.job}” from the library. Its copies and key were not touched: "
+            f"add it back any time from {e.manifest.name}.",
+            "info",
+        )
 
     def refresh(self) -> None:
         self.set_library(self.library)

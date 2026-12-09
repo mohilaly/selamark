@@ -1,5 +1,6 @@
 """An engine that dies leaves what it said, and the traceback of a fatal error, in a log in the
 app's data folder; the message names that file. A run that ends normally leaves no log."""
+
 import time
 
 import fake_engine

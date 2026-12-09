@@ -1,4 +1,5 @@
 """Look and feel: one palette, one QSS sheet, the bundled fonts and tinted SVG icons."""
+
 from __future__ import annotations
 
 import colorsys
@@ -15,18 +16,18 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 C = dict(
-    window="#141416",        # behind everything: page bar, splitter gaps
+    window="#141416",  # behind everything: page bar, splitter gaps
     panel="#1c1c1f",
-    header="#212125",        # panel headers, toolbars
-    raised="#2a2a2f",        # inputs, buttons
+    header="#212125",  # panel headers, toolbars
+    raised="#2a2a2f",  # inputs, buttons
     hover="#323238",
     pressed="#3a3a41",
-    line="#0d0d0f",          # separators between panels
-    edge="#38383f",          # input borders
+    line="#0d0d0f",  # separators between panels
+    edge="#38383f",  # input borders
     text="#d4d4d8",
-    dim="#a1a1a9",           # secondary text: labels, headers, tool buttons
-    faint="#89898f",         # hints, counts, timecodes: the quietest text that still reads at 4.5:1
-    disabled="#5c5c64",      # disabled controls only (WCAG asks no contrast of an inactive control)
+    dim="#a1a1a9",  # secondary text: labels, headers, tool buttons
+    faint="#89898f",  # hints, counts, timecodes: the quietest text that still reads at 4.5:1
+    disabled="#5c5c64",  # disabled controls only (WCAG asks no contrast of an inactive control)
     accent="#e8a33d",
     accent_hi="#f2b65a",
     accent_lo="#c98a2b",
@@ -36,14 +37,14 @@ C = dict(
     green="#4cb276",
     blue="#5696dd",
     viewer="#09090a",
-    edge_hi="#4a4a52",       # an input's or a button's border under the pointer
-    alt="#202024",           # a table's other rows
-    well="#19191c",          # sunk boxes: the drop zone, result cards
+    edge_hi="#4a4a52",  # an input's or a button's border under the pointer
+    alt="#202024",  # a table's other rows
+    well="#19191c",  # sunk boxes: the drop zone, result cards
     log="#151517",
-    handle="#3a3a40",        # a scroll bar's handle
-    accent_off="#4a3d2a",    # the main button while it cannot be pressed
+    handle="#3a3a40",  # a scroll bar's handle
+    accent_off="#4a3d2a",  # the main button while it cannot be pressed
     accent_off_text="#8d7a5c",
-    accent_wash="#201c16",   # the drop zone with a file held over it
+    accent_wash="#201c16",  # the drop zone with a file held over it
 )
 TONE = {"positive": C["green"], "warning": C["accent"], "neutral": C["dim"], "info": C["blue"]}
 
@@ -61,25 +62,56 @@ TEXT_ON = {
     "green": ["window", "panel", "header", "raised", "alt"],
     "blue": ["window", "panel", "header", "raised"],
     "on_accent": ["accent", "accent_hi", "accent_lo"],
-    "#f0a39c": ["#2c1b1a"],          # error message, viewer notice
-    "#f2c47c": ["#2b2418"],          # warning message
-    "#9cc2f0": ["#1a2230"],          # info message
+    "#f0a39c": ["#2c1b1a"],  # error message, viewer notice
+    "#f2c47c": ["#2b2418"],  # warning message
+    "#9cc2f0": ["#1a2230"],  # info message
 }
 
 UI_FONT, MONO_FONT, ARABIC_FALLBACK = "Inter", "JetBrains Mono", "IBM Plex Sans Arabic"
 
 # ---------- a palette of one's own (Preferences > Appearance) ----------
 
-DEFAULTS = dict(C)                       # the palette SELAMARK comes with
-MAIN_KEYS = ("window", "panel", "header", "raised", "hover", "pressed", "line", "edge", "viewer", "edge_hi", "alt",
-             "well", "log", "handle")    # the surfaces: they take the main colour's tint and depth
+DEFAULTS = dict(C)  # the palette SELAMARK comes with
+MAIN_KEYS = (
+    "window",
+    "panel",
+    "header",
+    "raised",
+    "hover",
+    "pressed",
+    "line",
+    "edge",
+    "viewer",
+    "edge_hi",
+    "alt",
+    "well",
+    "log",
+    "handle",
+)  # the surfaces: they take the main colour's tint and depth
 TEXT_KEYS = ("text", "dim", "faint", "disabled")
-MAIN_LIGHT, MAIN_DEEP = (0.045, 0.17), 0.45     # SELAMARK stays a dark app: how light and how strong a main colour may be
+MAIN_LIGHT, MAIN_DEEP = (
+    (0.045, 0.17),
+    0.45,
+)  # SELAMARK stays a dark app: how light and how strong a main colour may be
 # What Preferences offers with one click (the first of each is the one SELAMARK comes with).
-MAINS = (("Graphite", C["panel"]), ("Black", "#0e0e10"), ("Slate", "#1a2029"), ("Navy", "#131a2c"),
-         ("Plum", "#231a28"), ("Forest", "#16211c"), ("Umber", "#241f1a"))
-ACCENTS = (("Amber", C["accent"]), ("Blue", "#4a9eff"), ("Teal", "#2fb8ac"), ("Green", "#4cb276"),
-           ("Rose", "#f0708c"), ("Violet", "#a78bfa"), ("Silver", "#c8c8d0"))
+MAINS = (
+    ("Graphite", C["panel"]),
+    ("Black", "#0e0e10"),
+    ("Slate", "#1a2029"),
+    ("Navy", "#131a2c"),
+    ("Plum", "#231a28"),
+    ("Forest", "#16211c"),
+    ("Umber", "#241f1a"),
+)
+ACCENTS = (
+    ("Amber", C["accent"]),
+    ("Blue", "#4a9eff"),
+    ("Teal", "#2fb8ac"),
+    ("Green", "#4cb276"),
+    ("Rose", "#f0708c"),
+    ("Violet", "#a78bfa"),
+    ("Silver", "#c8c8d0"),
+)
 
 
 def is_colour(v: object) -> bool:
@@ -88,7 +120,7 @@ def is_colour(v: object) -> bool:
 
 def _hls(hex_colour: str) -> tuple[float, float, float]:
     h = hex_colour.lstrip("#")
-    return colorsys.rgb_to_hls(*(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+    return colorsys.rgb_to_hls(*(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)))
 
 
 def _hex(h: float, lightness: float, s: float) -> str:
@@ -103,14 +135,16 @@ def _lighter(hex_colour: str, by: float) -> str:
 
 def _mix(a: str, b: str, share: float) -> str:
     """`share` of `a` over `b`."""
-    x, y = (tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) for c in (a, b))
+    x, y = (tuple(int(c.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)) for c in (a, b))
     return "#" + "".join(f"{round(p * share + q * (1 - share)):02x}" for p, q in zip(x, y))
 
 
 def luminance(hex_colour: str) -> float:
     h = hex_colour.lstrip("#")
-    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-           for c in (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))]
+    lin = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        for c in (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    ]
     return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
 
 
@@ -139,13 +173,18 @@ def palette(main: str = "", accent: str = "") -> dict[str, str]:
     if accent:
         c["accent"] = accent
     if main or accent:
+
         def trio() -> None:
             c["accent_hi"], c["accent_lo"] = _lighter(c["accent"], 0.07), _lighter(c["accent"], -0.09)
+
         if accent:
             trio()
-        for _ in range(80):                 # the dark text on the accent, and the accent as text on the panels
-            if (all(contrast(c["on_accent"], c[k]) >= 4.5 for k in ("accent", "accent_hi", "accent_lo")) and
-                    all(contrast(c["accent"], c[k]) >= 4.5 for k in ("window", "panel", "header", "raised", "alt"))):
+        for _ in range(80):  # the dark text on the accent, and the accent as text on the panels
+            if all(
+                contrast(c["on_accent"], c[k]) >= 4.5 for k in ("accent", "accent_hi", "accent_lo")
+            ) and all(
+                contrast(c["accent"], c[k]) >= 4.5 for k in ("window", "panel", "header", "raised", "alt")
+            ):
                 break
             c["accent"] = _lighter(c["accent"], 0.01)
             trio()
@@ -153,7 +192,7 @@ def palette(main: str = "", accent: str = "") -> dict[str, str]:
         c["accent_wash"] = _mix(c["accent"], c["well"], 0.04)
         c["accent_off"] = _mix(c["accent"], c["panel"], 0.22)
         c["accent_off_text"] = _mix(c["accent"], c["panel"], 0.55)
-        for fg, grounds in TEXT_ON.items():         # every other text colour on each ground it is drawn on
+        for fg, grounds in TEXT_ON.items():  # every other text colour on each ground it is drawn on
             if fg in c and fg != "on_accent":
                 for _ in range(80):
                     if all(contrast(c[fg], c.get(g, g)) >= 4.5 for g in grounds):
@@ -180,6 +219,7 @@ def load_fonts() -> None:
         QFontDatabase.addApplicationFont(str(f))
     try:
         import sela_mark
+
         for f in sorted((Path(sela_mark.__file__).parent / "fonts").glob("*.ttf")):
             QFontDatabase.addApplicationFont(str(f))
     except (ImportError, OSError):
@@ -407,7 +447,9 @@ QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; bo
 
 
 def stylesheet() -> str:
-    return QSS.substitute(**C, chevron=_icon_file("chevron-down", C["dim"]), check=_icon_file("check", C["on_accent"]))
+    return QSS.substitute(
+        **C, chevron=_icon_file("chevron-down", C["dim"]), check=_icon_file("check", C["on_accent"])
+    )
 
 
 def _icon_file(name: str, color: str) -> str:
@@ -416,8 +458,10 @@ def _icon_file(name: str, color: str) -> str:
     d.mkdir(exist_ok=True)
     out = d / f"{name}-{color.lstrip('#')}.svg"
     if not out.exists():
-        out.write_text(asset("icons", f"{name}.svg").read_text(encoding="utf-8").replace("currentColor", color),
-                       encoding="utf-8")
+        out.write_text(
+            asset("icons", f"{name}.svg").read_text(encoding="utf-8").replace("currentColor", color),
+            encoding="utf-8",
+        )
     return out.as_posix()
 
 
@@ -443,8 +487,12 @@ def icon(name: str, color: str | None = None, active: str | None = None, px: int
     dpr = max(1.0, app.devicePixelRatio()) if app else 1.0
     ic = QIcon()
     normal = color or C["dim"]
-    for mode, col in ((QIcon.Mode.Normal, normal), (QIcon.Mode.Active, active or C["text"]),
-                      (QIcon.Mode.Selected, active or C["text"]), (QIcon.Mode.Disabled, C["disabled"])):
+    for mode, col in (
+        (QIcon.Mode.Normal, normal),
+        (QIcon.Mode.Active, active or C["text"]),
+        (QIcon.Mode.Selected, active or C["text"]),
+        (QIcon.Mode.Disabled, C["disabled"]),
+    ):
         ic.addPixmap(_pixmap(name, col, px, dpr), mode, QIcon.State.Off)
     if active:
         ic.addPixmap(_pixmap(name, active, px, dpr), QIcon.Mode.Normal, QIcon.State.On)
@@ -470,13 +518,21 @@ def apply(app: QApplication) -> None:
     load_fonts()
     app.setStyle("Fusion")
     pal = QPalette()
-    for role, key in ((QPalette.ColorRole.Window, "panel"), (QPalette.ColorRole.Base, "raised"),
-                      (QPalette.ColorRole.AlternateBase, "header"), (QPalette.ColorRole.Text, "text"),
-                      (QPalette.ColorRole.WindowText, "text"), (QPalette.ColorRole.Button, "raised"),
-                      (QPalette.ColorRole.ButtonText, "text"), (QPalette.ColorRole.Highlight, "select"),
-                      (QPalette.ColorRole.HighlightedText, "text"), (QPalette.ColorRole.ToolTipBase, "raised"),
-                      (QPalette.ColorRole.ToolTipText, "text"), (QPalette.ColorRole.PlaceholderText, "dim"),
-                      (QPalette.ColorRole.Link, "accent")):
+    for role, key in (
+        (QPalette.ColorRole.Window, "panel"),
+        (QPalette.ColorRole.Base, "raised"),
+        (QPalette.ColorRole.AlternateBase, "header"),
+        (QPalette.ColorRole.Text, "text"),
+        (QPalette.ColorRole.WindowText, "text"),
+        (QPalette.ColorRole.Button, "raised"),
+        (QPalette.ColorRole.ButtonText, "text"),
+        (QPalette.ColorRole.Highlight, "select"),
+        (QPalette.ColorRole.HighlightedText, "text"),
+        (QPalette.ColorRole.ToolTipBase, "raised"),
+        (QPalette.ColorRole.ToolTipText, "text"),
+        (QPalette.ColorRole.PlaceholderText, "dim"),
+        (QPalette.ColorRole.Link, "accent"),
+    ):
         pal.setColor(role, QColor(C[key]))
     pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(C["disabled"]))
     pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, QColor(C["disabled"]))
@@ -485,4 +541,3 @@ def apply(app: QApplication) -> None:
     app.setFont(ui_font(12))
     app.setStyleSheet(stylesheet())
     app.setWindowIcon(app_icon())
-

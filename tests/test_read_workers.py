@@ -1,5 +1,6 @@
 """A long mark read runs on worker processes: the same numbers as one frame after another, a second
 job of the same film registers no frame again, and no worker outlives its read."""
+
 import os
 import subprocess
 import sys
@@ -18,8 +19,18 @@ from sela_mark.progress import Cancelled
 
 from test_roundtrip import KEY, OTHER_KEY, leak, make_clip
 
-FIELDS = ("verdict", "usable_bits", "total_bits", "mapped_frames", "speed", "epsilon", "tests", "presence", "rows",
-          "accused")
+FIELDS = (
+    "verdict",
+    "usable_bits",
+    "total_bits",
+    "mapped_frames",
+    "speed",
+    "epsilon",
+    "tests",
+    "presence",
+    "rows",
+    "accused",
+)
 
 
 def numbers(r):
@@ -38,9 +49,27 @@ def films(tmp_path_factory):
     lk = d / "leak.mp4"
     leak(d / "a" / "A_r002_Two.mp4", lk, ["-vf", "scale=480:-2", "-c:v", "libx264", "-b:v", "300k"])
     mix = d / "mix.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "a" / "A_r001_One.mp4"), "-i",
-                    str(d / "a" / "A_r003_Three.mp4"), "-filter_complex", "[0:v][1:v]blend=all_mode=average",
-                    "-c:v", "libx264", "-crf", "20", "-an", str(mix)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(d / "a" / "A_r001_One.mp4"),
+            "-i",
+            str(d / "a" / "A_r003_Three.mp4"),
+            "-filter_complex",
+            "[0:v][1:v]blend=all_mode=average",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "20",
+            "-an",
+            str(mix),
+        ],
+        check=True,
+    )
     return src, a, b, lk, mix
 
 
@@ -102,6 +131,7 @@ def test_cancel_during_a_read_on_workers_stops_it_and_ends_every_worker(films, m
         def close(self):
             workers.extend(self.pool._processes.values())
             super().close()
+
     monkeypatch.setattr(dt, "_SegmentReader", Reader)
 
     class Stop:
@@ -110,7 +140,8 @@ def test_cancel_during_a_read_on_workers_stops_it_and_ends_every_worker(films, m
 
         def is_set(self):
             self.n += bool(readers)
-            return self.n > 300         # well into the read: some frames are with the workers
+            return self.n > 300  # well into the read: some frames are with the workers
+
     t0 = time.monotonic()
     with pytest.raises(Cancelled):
         detect(a, lk, src, log=lambda *_: None, cancel=Stop())
@@ -136,12 +167,17 @@ CHILD = textwrap.dedent("""
 def test_no_worker_outlives_its_reader_when_the_reader_is_killed(tmp_path):
     """The engine is killed after Cancel's grace, or crashes: its read's workers end with it."""
     from selamark_app.runner import pid_alive
+
     script = tmp_path / "reader.py"
     script.write_text(CHILD.format(root=str(Path(__file__).resolve().parents[1])), encoding="utf-8")
     out = tmp_path / "out.txt"
     with open(out, "w") as fo, open(tmp_path / "err.txt", "w") as fe:
-        child = subprocess.Popen([sys.executable, str(script)], stdout=fo, stderr=fe,
-                                 env=dict(os.environ, SELAMARK_READ_WORKERS="2"))
+        child = subprocess.Popen(
+            [sys.executable, str(script)],
+            stdout=fo,
+            stderr=fe,
+            env=dict(os.environ, SELAMARK_READ_WORKERS="2"),
+        )
     try:
         deadline = time.monotonic() + 60
         while not out.read_text().strip():
@@ -163,12 +199,13 @@ def test_the_speeds_of_a_time_line_up_are_tried_at_once(monkeypatch):
     """align tries five playback speeds; each is a time map of its own, so they run side by side.
     The answer is the one trying them in turn gives (combined in the same order)."""
     import numpy as np
+
     rng = np.random.default_rng(1)
     o = np.abs(rng.normal(size=(2, 6000))).cumsum(1) % 7
     s = o[:, 2000:2480] + rng.normal(0, 0.1, (2, 480))
     on = dt._normalise(o)
     best = None
-    for sp in dt.SPEEDS:            # align as it was: one speed after another
+    for sp in dt.SPEEDS:  # align as it was: one speed after another
         mp, q = dt.time_map(on, dt._normalise(dt._resample(s, sp)), 24.0, lambda f: None)
         q /= sp
         if best is None or q > best[1] * 1.05:
@@ -182,6 +219,7 @@ def test_the_speeds_of_a_time_line_up_are_tried_at_once(monkeypatch):
     def slow(*args, **kw):
         time.sleep(0.3)
         return real(*args, **kw)
+
     monkeypatch.setattr(dt, "time_map", slow)
     t0 = time.monotonic()
     dt.align(o, s, 24.0)
@@ -192,14 +230,18 @@ def _frames(n: int = 3):
     """Suspect and original luma frames that line up (the identity registration), with picture
     enough for the photometric fit: a gradient and soft shapes, a little noise on the suspect."""
     import numpy as np
+
     rng = np.random.default_rng(7)
     y, x = np.mgrid[0:360, 0:640].astype(np.float32)
     orig = 50 + 140 * x / 640 + 30 * np.sin(y / 23) * np.cos(x / 41)
-    return [(orig + rng.normal(0, 1.0, orig.shape).astype(np.float32), orig, np.eye(3), False) for _ in range(n)]
+    return [
+        (orig + rng.normal(0, 1.0, orig.shape).astype(np.float32), orig, np.eye(3), False) for _ in range(n)
+    ]
 
 
 def _job(key: bytes, width: int, height: int, exclude, tiles_xy):
     import sela_mark.pattern as pt
+
     gw, gh = pt.grid_size(width, height)
     return key, gw, gh, pt.keep_mask(gw, gh, exclude), pt.tile_windows(gw, gh, *tiles_xy)
 
@@ -209,7 +251,8 @@ def test_two_reads_in_one_process_keep_their_own_jobs(monkeypatch):
     reader: a second read started in the same process (another detect on another thread) made the
     first read the rest of its frames with the second's key and layout."""
     import numpy as np
-    monkeypatch.setenv("SELAMARK_READ_WORKERS", "1")        # both read in this process
+
+    monkeypatch.setenv("SELAMARK_READ_WORKERS", "1")  # both read in this process
     a = _job(b"A" * 32, 1920, 1080, [[0.0, 0.85, 1.0, 1.0]], (2, 2))
     b = _job(b"B" * 32, 1440, 1080, [], (1, 1))
     frames = _frames()
@@ -220,6 +263,7 @@ def test_two_reads_in_one_process_keep_their_own_jobs(monkeypatch):
             return [r.submit(seg, frames).result() for seg in (0, 1, 2)]
         finally:
             r.close()
+
     want_a, want_b = alone(a), alone(b)
     ra, rb = dt._SegmentReader(len(frames), *a), dt._SegmentReader(len(frames), *b)
     got_a, got_b = [], []
@@ -230,8 +274,12 @@ def test_two_reads_in_one_process_keep_their_own_jobs(monkeypatch):
     rb.close()
 
     def same(x, y):
-        return all(ex is not None and ey is not None and all(np.array_equal(p, q) for p, q in zip(ex, ey))
-                   for seg_x, seg_y in zip(x, y) for (_, ex), (_, ey) in zip(seg_x, seg_y))
+        return all(
+            ex is not None and ey is not None and all(np.array_equal(p, q) for p, q in zip(ex, ey))
+            for seg_x, seg_y in zip(x, y)
+            for (_, ex), (_, ey) in zip(seg_x, seg_y)
+        )
+
     assert same(got_a, want_a), "the first read kept its own key and layout"
     assert same(got_b, want_b)
     assert want_a[0][0][1][0].shape[1] == 4 and want_b[0][0][1][0].shape[1] == 1, "four tiles and one"
@@ -247,17 +295,26 @@ def test_each_worker_does_its_sums_on_one_thread(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("MKL_NUM_THREADS", "3")
     monkeypatch.setenv("SELAMARK_READ_WORKERS", "2")
-    r = dt._SegmentReader(10 ** 6, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32))
+    r = dt._SegmentReader(
+        10**6, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32)
+    )
     try:
         assert r.pool is not None
         assert [r.pool.submit(os.getenv, k).result(timeout=120) for k in names] == ["1", "3", "1"]
         import cv2
-        if sys.platform != "darwin":        # on a Mac OpenCV runs on one thread once told to, and still reports the
+
+        if sys.platform != "darwin":  # on a Mac OpenCV runs on one thread once told to, and still reports the
             # core count (measured: after setNumThreads(1), wall time equals CPU time and getNumThreads says 14)
-            assert r.pool.submit(cv2.getNumThreads).result(timeout=120) == 1, "and its picture work on one thread"
+            assert r.pool.submit(cv2.getNumThreads).result(timeout=120) == 1, (
+                "and its picture work on one thread"
+            )
     finally:
         r.close()
     monkeypatch.delenv("OPENBLAS_NUM_THREADS")
-    r = dt._SegmentReader(3, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32))
-    assert r.pool is None and "OPENBLAS_NUM_THREADS" not in os.environ, "a read in this process changes nothing"
+    r = dt._SegmentReader(
+        3, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32)
+    )
+    assert r.pool is None and "OPENBLAS_NUM_THREADS" not in os.environ, (
+        "a read in this process changes nothing"
+    )
     r.close()

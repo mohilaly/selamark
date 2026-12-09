@@ -1,5 +1,6 @@
 """Is a suspect one of our films: which moments are checked as pictures. Synthetic activity
 tracks, no video, so it runs in a moment."""
+
 from fractions import Fraction
 
 import numpy as np
@@ -16,9 +17,9 @@ def test_pictures_are_checked_across_the_whole_lined_up_stretch_not_at_one_midpo
     """One midpoint per lined-up run was checked as a picture, so a dark fade at the middle of
     a real leak made it "not our film". The moments now spread over every lined-up frame, each
     where the picture moves."""
-    src = track(2400)                          # 100 s of film at 24 fps
-    seen_t = src[:, 600:1800].copy()           # the suspect: 50 s of it, from 25 s in
-    seen_t[:, 560:640] = 0.0                   # black at its midpoint: nothing moves
+    src = track(2400)  # 100 s of film at 24 fps
+    seen_t = src[:, 600:1800].copy()  # the suspect: 50 s of it, from 25 s in
+    seen_t[:, 560:640] = 0.0  # black at its midpoint: nothing moves
     seen = film.Look(Fraction(24), (0.0,), (seen_t,))
     lu = film.lined_up(src, seen)
     times = sorted(t for t, _ in lu.moments)
@@ -40,16 +41,16 @@ def test_a_short_excerpt_of_a_repeating_film_is_never_ruled_another_film():
     """With one 20 s window over a clip up to about 22 s, aligning the clip with itself left no
     other offset to compare, so every frame "lined up with itself" and a short excerpt of a film
     that repeats (a loop, a test pattern) was ruled another film without its mark being read."""
-    period = track(72, seed=3)                         # 3 s at 24 fps
-    src = np.tile(period, 20)                          # 60 s of a film that repeats every 3 s
-    seen = film.Look(Fraction(24), (0.0,), (src[:, 240:600].copy(),))     # 15 s of it
+    period = track(72, seed=3)  # 3 s at 24 fps
+    src = np.tile(period, 20)  # 60 s of a film that repeats every 3 s
+    seen = film.Look(Fraction(24), (0.0,), (src[:, 240:600].copy(),))  # 15 s of it
     assert not film.enough(film.lined_up(src, seen), seen), "a repeating film lines up nowhere for sure"
     assert seen.moving
     assert not film.telling(seen), "too short to tell: not lining up says nothing"
 
 
 def test_a_short_clip_that_does_not_repeat_still_tells():
-    seen = film.Look(Fraction(24), (0.0,), (track(288, seed=5),))         # 12 s
+    seen = film.Look(Fraction(24), (0.0,), (track(288, seed=5),))  # 12 s
     assert film.telling(seen)
 
 
@@ -86,7 +87,7 @@ def test_a_short_stretch_of_our_film_is_found_wherever_it_sits_in_the_file():
     for p in np.arange(0, 40 - film.SHORTEST_S + 1e-9, 0.5):
         t = host.copy()
         a = int(round(p * 24))
-        t[:, a:a + n] = src[:, 600:600 + n]
+        t[:, a : a + n] = src[:, 600 : 600 + n]
         if not never_another_film(src, t):
             missed.append(float(p))
     assert missed == [], f"ruled another film starting at {missed} s"
@@ -100,11 +101,13 @@ def test_an_excerpt_of_a_stretch_the_source_holds_twice_is_ambiguous_not_another
     test pattern) fits two moments equally well, so every window failed the margin, nothing lined
     up, and since the excerpt itself does not repeat it "told": another film, mark never read. A
     window that clears the floor but not the margin is now ambiguous, which never says another film."""
-    part = track(360, seed=11)                                   # 15 s
+    part = track(360, seed=11)  # 15 s
     src = np.concatenate([track(600, seed=12), part, track(600, seed=13), part, track(600, seed=14)], axis=1)
     seen = film.Look(Fraction(24), (0.0,), (part.copy(),))
     lu = film.lined_up(src, seen)
-    assert film.telling(seen) and not film.enough(lu, seen) and not film.partial(lu), "why it was another film"
+    assert film.telling(seen) and not film.enough(lu, seen) and not film.partial(lu), (
+        "why it was another film"
+    )
     assert lu.ambiguous
     for seed in range(20):
         unrelated = film.Look(Fraction(24), (0.0,), (track(360, seed=100 + seed),))

@@ -1,4 +1,5 @@
 """Engine stand-ins for the child process (importable by name, as spawn needs)."""
+
 import os
 import time
 
@@ -67,6 +68,7 @@ def dies(request, q, cancel) -> None:
     native code would (no crash dialog: the process just ends)."""
     import faulthandler
     import sys
+
     print("the engine's last words", file=sys.stderr, flush=True)
     print(f"faulthandler on: {faulthandler.is_enabled()}", file=sys.stderr, flush=True)
     os._exit(3)
@@ -74,6 +76,7 @@ def dies(request, q, cancel) -> None:
 
 def finishes(request, q, cancel) -> None:
     import sys
+
     print("a warning on the way", file=sys.stderr, flush=True)
     q.put(Started(os.getpid()))
     q.put(Finished(None))
@@ -92,6 +95,7 @@ def stages_files(job, q, cancel, key=None) -> None:
     """A render stopped mid-encode: it has taken its locks and started its partial copies, under the
     engine's own names, and goes no further until it is killed."""
     from selamark_app.engine import expected_outputs
+
     job.copies_dir.mkdir(parents=True, exist_ok=True)
     job.keys_dir.mkdir(parents=True, exist_ok=True)
     for lock in (job.keys_dir / f"{job.job}.lock", job.copies_dir / f".{job.job}.lock"):
@@ -109,6 +113,7 @@ def publishes_then_dies(job, q, cancel, key=None) -> None:
     in SourceTrack.keep()), with one partial copy of its own still there (a hard link made, its
     partial name not yet removed)."""
     from selamark_app.engine import expected_outputs
+
     q.put(Started(os.getpid()))
     job.copies_dir.mkdir(parents=True, exist_ok=True)
     job.keys_dir.mkdir(parents=True, exist_ok=True)
@@ -123,11 +128,15 @@ def publishes_then_dies(job, q, cancel, key=None) -> None:
 def _publish(job, copies: int | None = None) -> None:
     """Put the key file and the first `copies` copies (all by default) where a render publishes them."""
     from selamark_app.engine import expected_outputs
+
     job.copies_dir.mkdir(parents=True, exist_ok=True)
     job.keys_dir.mkdir(parents=True, exist_ok=True)
     from sela_mark.embed import Manifest
+
     *made, manifest = expected_outputs(job)
-    Manifest(2, job.job, "00" * 32, str(job.source), "0" * 64, 64, 36, "24/1", 24, 24, 4, [], {}).save(manifest)
+    Manifest(2, job.job, "00" * 32, str(job.source), "0" * 64, 64, 36, "24/1", 24, 24, 4, [], {}).save(
+        manifest
+    )
     for copy in made[:copies]:
         copy.write_bytes(b"a published copy, finished and checked " * 4)
 
@@ -144,19 +153,35 @@ def publishes_then_crashes(job, q, cancel, key=None) -> None:
     """A render that published its key file and every copy, then died before its last word
     (EngineProcess then says the engine stopped unexpectedly)."""
     from selamark_app.model import Problem, ProblemKind
+
     q.put(Started(os.getpid()))
     _publish(job)
-    q.put(Failed(Problem(ProblemKind.ENGINE_CRASHED, "The engine stopped unexpectedly. Try again; if it keeps "
-                         "happening, restart selamark.", "exit code 3")))
+    q.put(
+        Failed(
+            Problem(
+                ProblemKind.ENGINE_CRASHED,
+                "The engine stopped unexpectedly. Try again; if it keeps happening, restart selamark.",
+                "exit code 3",
+            )
+        )
+    )
 
 
 def publishes_one_then_crashes(job, q, cancel, key=None) -> None:
     """A render killed while publishing: its key file and its first copy are in place, no other."""
     from selamark_app.model import Problem, ProblemKind
+
     q.put(Started(os.getpid()))
     _publish(job, copies=1)
-    q.put(Failed(Problem(ProblemKind.ENGINE_CRASHED, "The engine stopped unexpectedly. Try again; if it keeps "
-                         "happening, restart selamark.", "exit code 3")))
+    q.put(
+        Failed(
+            Problem(
+                ProblemKind.ENGINE_CRASHED,
+                "The engine stopped unexpectedly. Try again; if it keeps happening, restart selamark.",
+                "exit code 3",
+            )
+        )
+    )
 
 
 def reads_on_workers(request, q, cancel) -> None:
@@ -165,24 +190,29 @@ def reads_on_workers(request, q, cancel) -> None:
     import numpy as np
     import sela_mark.detect as dt
     from selamark_app.model import Problem, ProblemKind
+
     q.put(Started(os.getpid()))
     try:
-        r = dt._SegmentReader(10 ** 6, bytes(32), 16, 16, np.ones((16, 16), np.float32),
-                              np.ones((1, 16, 16), np.float32))
+        r = dt._SegmentReader(
+            10**6, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32)
+        )
         try:
             ok = r.pool is not None and r.submit(0, []).result(timeout=60) == []
         finally:
             r.close()
         q.put(Finished(ok))
-    except BaseException as e:      # noqa: BLE001
+    except BaseException as e:  # noqa: BLE001
         q.put(Failed(Problem(ProblemKind.ENGINE_CRASHED, f"{type(e).__name__}: {e}")))
 
 
-def leaves_at_the_key_name(job, q, cancel, key=None, content: bytes | None = None, copy: bytes | None = None) -> None:
+def leaves_at_the_key_name(
+    job, q, cancel, key=None, content: bytes | None = None, copy: bytes | None = None
+) -> None:
     """A render killed while it published its key file on a drive without hard links: the key's
     name reserved and never filled (holding `content`; None: the run id, as the engine writes it),
     and, given `copy`, a file with those bytes at the first copy's name. Then killed after Cancel."""
     from selamark_app.engine import expected_outputs
+
     q.put(Started(os.getpid()))
     job.copies_dir.mkdir(parents=True, exist_ok=True)
     job.keys_dir.mkdir(parents=True, exist_ok=True)
@@ -197,13 +227,21 @@ def makes_reference(request, q, cancel) -> None:
     """Make Reference as the engine does it, without a film: the key file gains its reference field,
     replaced whole, and the sealed file is beside it."""
     import json
+
     manifest, original = request
     q.put(Started(os.getpid()))
     q.put(Progressed("hash", 0.1))
     q.put(Progressed("reference", 0.6))
     d = json.loads(manifest.read_text(encoding="utf-8"))
-    field = {"file": "oldjob.reference", "sha256": "ef" * 32, "size": 6, "plain_sha256": "01" * 32,
-             "chain": "setpts=PTS-STARTPTS,fps=24/1", "width": 640, "height": 360}
+    field = {
+        "file": "oldjob.reference",
+        "sha256": "ef" * 32,
+        "size": 6,
+        "plain_sha256": "01" * 32,
+        "chain": "setpts=PTS-STARTPTS,fps=24/1",
+        "width": 640,
+        "height": 360,
+    }
     (manifest.parent / field["file"]).write_bytes(b"sealed")
     d["reference"] = field
     tmp = manifest.with_name(manifest.name + ".tmp")

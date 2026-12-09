@@ -1,10 +1,24 @@
 """Preferences: default folders, output, watermark lines, UI scale and updates, in an NLE-style dialog."""
+
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QHBoxLayout, QLineEdit,
-                               QListWidget, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QSpinBox,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from . import theme
 from .model import ENCODER_LABEL, UI_SCALES, Preferences, card_text, folder_problem, quality_words
@@ -50,10 +64,11 @@ class Swatches(QWidget):
             f"QToolButton {{ background: {colour or C['raised']}; border: 2px solid {C['edge']}; border-radius: 13px;"
             f" padding: 0; min-height: 0; color: {C['dim']}; font-weight: 600; }}"
             f"QToolButton:hover {{ border-color: {C['dim']}; }}"
-            f"QToolButton:checked {{ border-color: {C['text']}; }}")
+            f"QToolButton:checked {{ border-color: {C['text']}; }}"
+        )
 
     def _clicked(self, i: int) -> None:
-        if i == len(self.choices):          # your own: ask for it; no answer leaves things as they were
+        if i == len(self.choices):  # your own: ask for it; no answer leaves things as they were
             got = self.ask(QColor(self.value() or self.choices[0][1]))
             if got is None:
                 self.set(self._was)
@@ -115,7 +130,9 @@ class LookPreview(QWidget):
         p.drawRect(QRectF(panel.left(), panel.top(), panel.width(), 24))
         p.setFont(theme.ui_font(11, theme.QFont.Weight.DemiBold))
         p.setPen(QColor(c["dim"]))
-        p.drawText(QRectF(panel.left() + 10, panel.top(), 200, 24), Qt.AlignmentFlag.AlignVCenter, "INSPECTOR")
+        p.drawText(
+            QRectF(panel.left() + 10, panel.top(), 200, 24), Qt.AlignmentFlag.AlignVCenter, "INSPECTOR"
+        )
         p.setFont(theme.ui_font(12))
         y = panel.top() + 32
         p.setPen(QColor(c["text"]))
@@ -133,7 +150,9 @@ class LookPreview(QWidget):
         p.setFont(theme.ui_font(12, theme.QFont.Weight.DemiBold))
         p.drawText(button_r, Qt.AlignmentFlag.AlignCenter, "Render Copies")
         p.setFont(theme.ui_font(12))
-        for i, (ground, colour, text) in enumerate((("select", "text", "001   Name One"), ("alt", "dim", "002   Name Two"))):
+        for i, (ground, colour, text) in enumerate(
+            (("select", "text", "001   Name One"), ("alt", "dim", "002   Name Two"))
+        ):
             row = QRectF(panel.left(), y + 32 + i * 24, panel.width(), 24)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(c[ground]))
@@ -142,8 +161,11 @@ class LookPreview(QWidget):
             p.drawText(row.adjusted(10, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, text)
             if i == 0:
                 p.setPen(QColor(c["accent"]))
-                p.drawText(row.adjusted(0, 0, -10, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                           "Encoding")
+                p.drawText(
+                    row.adjusted(0, 0, -10, 0),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                    "Encoding",
+                )
 
 
 class PrefsDialog(QDialog):
@@ -169,13 +191,26 @@ class PrefsDialog(QDialog):
         for f in (self.copies, self.keys):
             f.changed.connect(lambda _: self._validate())
             f.edit.textChanged.connect(lambda _: self._validate())
-        folders = form([("Copies", self.copies),
-                        label("New jobs put their copies here. Share this folder's files, one per recipient.",
-                              "hint", wrap=True),
-                        ("Keys", self.keys),
-                        label("Private. Each job's key (its manifest) is kept here: anyone with it can trace "
-                              "copies, so never share it or put it beside the copies.", "hint", wrap=True),
-                        self.folder_msg], margins=(20, 18, 20, 18), label_w=70)
+        folders = form(
+            [
+                ("Copies", self.copies),
+                label(
+                    "New jobs put their copies here. Share this folder's files, one per recipient.",
+                    "hint",
+                    wrap=True,
+                ),
+                ("Keys", self.keys),
+                label(
+                    "Private. Each job's key (its manifest) is kept here: anyone with it can trace "
+                    "copies, so never share it or put it beside the copies.",
+                    "hint",
+                    wrap=True,
+                ),
+                self.folder_msg,
+            ],
+            margins=(20, 18, 20, 18),
+            label_w=70,
+        )
 
         self.encoder = QComboBox()
         for n in encoders:
@@ -185,22 +220,42 @@ class PrefsDialog(QDialog):
         self.crf.valueChanged.connect(lambda crf: self.quality_note.setText(quality_words(crf)))
         self.parallel = QSpinBox()
         self.parallel.setRange(1, 16)
-        self.parallel.valueChanged.connect(lambda n: self.parallel.setSuffix(" copy" if n == 1 else " copies"))
-        output = form([("Encoder", self.encoder),
-                       label("Only encoders that work on this computer are listed.", "hint", wrap=True),
-                       ("Quality", self.crf), self.quality_note,
-                       ("At once", self.parallel),
-                       label("How many copies are made at the same time, from one read of the source.", "hint",
-                             wrap=True)], margins=(20, 18, 20, 18), label_w=70)
+        self.parallel.valueChanged.connect(
+            lambda n: self.parallel.setSuffix(" copy" if n == 1 else " copies")
+        )
+        output = form(
+            [
+                ("Encoder", self.encoder),
+                label("Only encoders that work on this computer are listed.", "hint", wrap=True),
+                ("Quality", self.crf),
+                self.quality_note,
+                ("At once", self.parallel),
+                label(
+                    "How many copies are made at the same time, from one read of the source.",
+                    "hint",
+                    wrap=True,
+                ),
+            ],
+            margins=(20, 18, 20, 18),
+            label_w=70,
+        )
 
         self.visible = QCheckBox("Show the recipient's name on the picture")
         self.header = QLineEdit()
         self.footer = QLineEdit()
         self.footer.setPlaceholderText("{name} becomes each recipient's name")
         self.card_note = label("", "hint", wrap=True)
-        watermark = form([self.visible, ("Header", self.header), ("Footer", self.footer),
-                          label("Defaults for new jobs. Each job can change them in the Inspector.", "hint",
-                                wrap=True), self.card_note], margins=(20, 18, 20, 18), label_w=70)
+        watermark = form(
+            [
+                self.visible,
+                ("Header", self.header),
+                ("Footer", self.footer),
+                label("Defaults for new jobs. Each job can change them in the Inspector.", "hint", wrap=True),
+                self.card_note,
+            ],
+            margins=(20, 18, 20, 18),
+            label_w=70,
+        )
 
         self.scale = QComboBox()
         for s in UI_SCALES:
@@ -210,26 +265,52 @@ class PrefsDialog(QDialog):
         self.look = LookPreview()
         for sw in (self.main_colour, self.accent_colour):
             sw.changed.connect(self._show_look)
-        appearance = form([("Main colour", self.main_colour),
-                           label("The panels. SELAMARK stays a dark app: a light colour of your own is darkened.",
-                                 "hint", wrap=True),
-                           ("Accent", self.accent_colour),
-                           label("The main button, what is selected, and progress. A colour too dark to read "
-                                 "is lightened.", "hint", wrap=True),
-                           self.look,
-                           ("UI scale", self.scale),
-                           label("Colours and scale take effect the next time SELAMARK opens.", "hint", wrap=True)],
-                          margins=(20, 18, 20, 18), label_w=80)
+        appearance = form(
+            [
+                ("Main colour", self.main_colour),
+                label(
+                    "The panels. SELAMARK stays a dark app: a light colour of your own is darkened.",
+                    "hint",
+                    wrap=True,
+                ),
+                ("Accent", self.accent_colour),
+                label(
+                    "The main button, what is selected, and progress. A colour too dark to read "
+                    "is lightened.",
+                    "hint",
+                    wrap=True,
+                ),
+                self.look,
+                ("UI scale", self.scale),
+                label("Colours and scale take effect the next time SELAMARK opens.", "hint", wrap=True),
+            ],
+            margins=(20, 18, 20, 18),
+            label_w=80,
+        )
 
         self.check_updates = QCheckBox("Check for updates when SELAMARK opens")
-        updates = form([self.check_updates,
-                        label("At most once a day, SELAMARK asks GitHub for its latest release and offers it if "
-                              "it is newer. Nothing is sent but that request: no account, no files, no usage "
-                              "data. Help > Check for Updates checks now.", "hint", wrap=True)],
-                       margins=(20, 18, 20, 18), label_w=70)
+        updates = form(
+            [
+                self.check_updates,
+                label(
+                    "At most once a day, SELAMARK asks GitHub for its latest release and offers it if "
+                    "it is newer. Nothing is sent but that request: no account, no files, no usage "
+                    "data. Help > Check for Updates checks now.",
+                    "hint",
+                    wrap=True,
+                ),
+            ],
+            margins=(20, 18, 20, 18),
+            label_w=70,
+        )
 
-        for title, page in (("Folders", folders), ("Output", output), ("Watermark", watermark),
-                            ("Appearance", appearance), ("Updates", updates)):
+        for title, page in (
+            ("Folders", folders),
+            ("Output", output),
+            ("Watermark", watermark),
+            ("Appearance", appearance),
+            ("Updates", updates),
+        ):
             self.nav.addItem(title)
             wrap = QWidget()
             wl = QVBoxLayout(wrap)
@@ -283,9 +364,11 @@ class PrefsDialog(QDialog):
         self.visible.setChecked(p.visible)
         self.header.setText(p.header)
         self.footer.setText(p.footer)
-        self._card = p.card                 # set in the Inspector (Save as Default); kept as it is here
-        self.card_note.setText(f"Position, size, opacity and timing for new jobs: {card_text(p.card)}. Change them "
-                               "in the Inspector's Visible watermark section, then choose Save as Default there.")
+        self._card = p.card  # set in the Inspector (Save as Default); kept as it is here
+        self.card_note.setText(
+            f"Position, size, opacity and timing for new jobs: {card_text(p.card)}. Change them "
+            "in the Inspector's Visible watermark section, then choose Save as Default there."
+        )
         self.scale.setCurrentIndex(max(0, self.scale.findData(p.ui_scale)))
         self.check_updates.setChecked(p.check_updates)
         self._validate()
@@ -294,12 +377,21 @@ class PrefsDialog(QDialog):
         c, k = self.copies.path(), self.keys.path()
         if not c or not k or folder_problem(c, k):
             return None
-        return Preferences(copies_dir=c, keys_dir=k, encoder=self.encoder.currentData() or "x264",
-                           visible=self.visible.isChecked(), header=self.header.text().strip(),
-                           footer=self.footer.text().strip(), crf=self.crf.value(), parallel=self.parallel.value(),
-                           ui_scale=int(self.scale.currentData()), check_updates=self.check_updates.isChecked(),
-                           card=self._card, main_colour=self.main_colour.value(),
-                           accent_colour=self.accent_colour.value())
+        return Preferences(
+            copies_dir=c,
+            keys_dir=k,
+            encoder=self.encoder.currentData() or "x264",
+            visible=self.visible.isChecked(),
+            header=self.header.text().strip(),
+            footer=self.footer.text().strip(),
+            crf=self.crf.value(),
+            parallel=self.parallel.value(),
+            ui_scale=int(self.scale.currentData()),
+            check_updates=self.check_updates.isChecked(),
+            card=self._card,
+            main_colour=self.main_colour.value(),
+            accent_colour=self.accent_colour.value(),
+        )
 
     def _show_look(self) -> None:
         self.look.show_palette(theme.palette(self.main_colour.value(), self.accent_colour.value()))

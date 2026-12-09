@@ -1,6 +1,7 @@
 """An answer belongs to the file it was made for. Drop another file and the answer goes until the
 new search ends; the report is built only from the search that finished. A job picked on the Jobs
 page is read first, and every other job is still searched."""
+
 from conftest import reencode, wait_idle
 
 from selamark_app.model import Answer, Phase
@@ -41,10 +42,12 @@ def test_dropping_another_file_replaces_the_answer(qtbot, window, media, tmp_pat
     assert t.load_suspect(b.copies[0])
     no_answer(t, tmp_path)
     wait_idle(qtbot, t)
-    assert t.outcome.answer is Answer.EXACT and t.outcome.manifest == b.manifest, "job_b holds Name One and Two"
+    assert t.outcome.answer is Answer.EXACT and t.outcome.manifest == b.manifest, (
+        "job_b holds Name One and Two"
+    )
     pdf = t.export_pdf(tmp_path / "b.pdf")
     assert pdf is not None and pdf.read_bytes()[:5] == b"%PDF-"
-    bad = tmp_path / "no such folder" / "c.pdf"           # T10d: never "Report saved" for a file not written
+    bad = tmp_path / "no such folder" / "c.pdf"  # T10d: never "Report saved" for a file not written
     assert t.export_pdf(bad) is None and not bad.exists()
     assert t.result_msg.text.text().startswith("Could not write the report") and t.result_msg.isVisibleTo(t)
 
@@ -85,4 +88,6 @@ def test_cancel_stops_a_search_and_leaves_no_answer(qtbot, window, media, tmp_pa
     assert t.drop.isEnabled() and t.trace_btn.isEnabled()
     t.trace()
     wait_idle(qtbot, t)
-    assert t.outcome.answer is Answer.MATCH and t.outcome.trace.accused == ("Name Two",), "the same file traces again"
+    assert t.outcome.answer is Answer.MATCH and t.outcome.trace.accused == ("Name Two",), (
+        "the same file traces again"
+    )

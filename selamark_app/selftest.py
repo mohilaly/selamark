@@ -6,6 +6,7 @@ and library under OUTDIR, never the user's, and a fixed key per job, so a trace 
 person every run. Writes OUTDIR/selftest.json (the version and commit, one entry per check) and a
 PNG of each page.
 """
+
 from __future__ import annotations
 
 import json
@@ -24,8 +25,13 @@ def run(out: Path) -> int:
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     checks: list[dict] = []
-    report = dict(**build_identity(), platform=f"{platform.system()} {platform.release()} {platform.machine()}",
-                  frozen=bool(getattr(sys, "frozen", False)), executable=sys.executable, checks=checks)
+    report = dict(
+        **build_identity(),
+        platform=f"{platform.system()} {platform.release()} {platform.machine()}",
+        frozen=bool(getattr(sys, "frozen", False)),
+        executable=sys.executable,
+        checks=checks,
+    )
 
     def record(name: str, ok: bool, detail: str = "") -> bool:
         checks.append(dict(check=name, ok=bool(ok), detail=detail))
@@ -89,8 +95,16 @@ def _updates(out: Path, record) -> None:
     base = f"http://127.0.0.1:{server.server_port}"
 
     def release(html_url: str) -> bytes:
-        return json.dumps(dict(tag_name="v99.0.0", draft=False, prerelease=False, body="Self-test release",
-                               published_at="2026-12-20T09:30:00Z", html_url=html_url)).encode()
+        return json.dumps(
+            dict(
+                tag_name="v99.0.0",
+                draft=False,
+                prerelease=False,
+                body="Self-test release",
+                published_at="2026-12-20T09:30:00Z",
+                html_url=html_url,
+            )
+        ).encode()
 
     routes["/latest"] = (200, {}, release(page))
     routes["/elsewhere"] = (200, {}, release("https://example.com/selamark/releases/tag/v99.0.0"))
@@ -98,19 +112,26 @@ def _updates(out: Path, record) -> None:
     try:
         rel = update.fetch_latest(f"{base}/latest", timeout=10)
         record("update: a newer release is found", update.is_newer(rel), rel.version)
-        record("update: its page is under the repository's releases on github.com",
-               update.checked_page(rel.page) == page, rel.page)
-        for path, name in (("/elsewhere", "update: a release whose page is elsewhere is refused"),
-                           ("/moved", "update: a redirect off the GitHub API is refused")):
+        record(
+            "update: its page is under the repository's releases on github.com",
+            update.checked_page(rel.page) == page,
+            rel.page,
+        )
+        for path, name in (
+            ("/elsewhere", "update: a release whose page is elsewhere is refused"),
+            ("/moved", "update: a redirect off the GitHub API is refused"),
+        ):
             try:
                 got = update.fetch_latest(f"{base}{path}", timeout=10)
                 record(name, False, f"accepted: {got.page}")
             except update.UpdateError as e:
                 record(name, e.problem in (update.Problem.BAD_RELEASE, update.Problem.SERVER), str(e))
         keys = update.RELEASE_KEYS
-        record("update: the release key is built in",
-               bool(keys) and all(signature._decompress(bytes.fromhex(k)) is not None for k in keys),
-               ", ".join(k[:16] + "…" for k in keys))
+        record(
+            "update: the release key is built in",
+            bool(keys) and all(signature._decompress(bytes.fromhex(k)) is not None for k in keys),
+            ", ".join(k[:16] + "…" for k in keys),
+        )
         name = update.installer_name("99.0.0")
         if name is not None:
             _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, record)
@@ -122,8 +143,11 @@ def _updates(out: Path, record) -> None:
         record("update: this copy can update itself", why is None, why or sys.executable)
     roots = update.tls().get_ca_certs()
     capath = ssl.get_default_verify_paths().capath
-    record("update: trusted roots for HTTPS", bool(roots) or bool(capath and Path(capath).is_dir()),
-           f"{len(roots)} roots loaded; capath {capath}")
+    record(
+        "update: trusted roots for HTTPS",
+        bool(roots) or bool(capath and Path(capath).is_dir()),
+        f"{len(roots)} roots loaded; capath {capath}",
+    )
     if os.environ.get("SELAMARK_SELFTEST_ONLINE") == "1":
         try:
             ok, detail = True, f"latest release {update.fetch_latest(timeout=20).version}"
@@ -143,11 +167,24 @@ def _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, 
         files = {name: served, update.SUMS: sums, update.SUMS_SIG: signature.sign(key, sums).hex().encode()}
         for n, body in files.items():
             routes[f"/{path}/v99.0.0/{n}"] = (200, {}, body)
-        routes[f"/{path}"] = (200, {}, json.dumps(dict(
-            tag_name="v99.0.0", draft=False, prerelease=False, body="", published_at="2026-12-20T09:30:00Z",
-            html_url=f"{update.RELEASES_PAGE}/tag/v99.0.0",
-            assets=[dict(name=n, size=len(b), browser_download_url=f"{base}/{path}/v99.0.0/{n}")
-                    for n, b in files.items()])).encode())
+        routes[f"/{path}"] = (
+            200,
+            {},
+            json.dumps(
+                dict(
+                    tag_name="v99.0.0",
+                    draft=False,
+                    prerelease=False,
+                    body="",
+                    published_at="2026-12-20T09:30:00Z",
+                    html_url=f"{update.RELEASES_PAGE}/tag/v99.0.0",
+                    assets=[
+                        dict(name=n, size=len(b), browser_download_url=f"{base}/{path}/v99.0.0/{n}")
+                        for n, b in files.items()
+                    ],
+                )
+            ).encode(),
+        )
 
     publish("signed", secret, installer)
     publish("other-key", other, installer)
@@ -156,13 +193,24 @@ def _signed_downloads(update, signature, hashlib, tempfile, routes, base, name, 
     try:
         with tempfile.TemporaryDirectory() as tmp:
             for path, label, want in (
-                    ("signed", "update: a signed installer is downloaded and kept", None),
-                    ("other-key", "update: an installer another key signed is never downloaded", update.Problem.NOT_SIGNED),
-                    ("changed", "update: a download that is not the signed file is deleted", update.Problem.DAMAGED)):
+                ("signed", "update: a signed installer is downloaded and kept", None),
+                (
+                    "other-key",
+                    "update: an installer another key signed is never downloaded",
+                    update.Problem.NOT_SIGNED,
+                ),
+                (
+                    "changed",
+                    "update: a download that is not the signed file is deleted",
+                    update.Problem.DAMAGED,
+                ),
+            ):
                 folder = Path(tmp) / path
                 folder.mkdir()
                 try:
-                    got, _ = update.download_installer(update.fetch_latest(f"{base}/{path}", timeout=10), folder)
+                    got, _ = update.download_installer(
+                        update.fetch_latest(f"{base}/{path}", timeout=10), folder
+                    )
                     ok, detail = want is None and got.read_bytes() == installer, f"kept {got.name}"
                 except update.UpdateError as e:
                     left = [p.name for p in folder.iterdir()] if folder.exists() else []
@@ -176,19 +224,29 @@ def build_identity() -> dict:
     """The app's version and the git commit it was made from: a frozen app carries it in its BUILD
     file (written by the spec); from source, git is asked."""
     from sela_mark import __version__
+
     if getattr(sys, "frozen", False):
         try:
-            commit = (Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "BUILD").read_text(
-                encoding="utf-8").strip()
+            commit = (
+                (Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "BUILD")
+                .read_text(encoding="utf-8")
+                .strip()
+            )
         except OSError:
             commit = "unknown (no BUILD file in the app)"
         return dict(version=__version__, commit=commit)
     root = Path(__file__).resolve().parents[1]
     try:
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
-                                check=True, **HIDE).stdout.strip()
-        changed = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
-                                 capture_output=True, text=True, check=True, **HIDE).stdout.strip()
+        commit = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True, **HIDE
+        ).stdout.strip()
+        changed = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            check=True,
+            **HIDE,
+        ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return dict(version=__version__, commit="unknown (not a git checkout)")
     return dict(version=__version__, commit=commit + (" with uncommitted changes" if changed else ""))
@@ -204,8 +262,17 @@ LICENCE_TEXTS = {
 
 # The Python libraries packaged with the app, by their metadata folders' names (packaging/selamark.spec
 # copies each one's metadata, which holds its licence files).
-LIBRARIES = ("numpy", "scipy", "opencv_python", "pillow", "pyside6_essentials", "shiboken6", "cryptography", "cffi",
-             "pycparser")
+LIBRARIES = (
+    "numpy",
+    "scipy",
+    "opencv_python",
+    "pillow",
+    "pyside6_essentials",
+    "shiboken6",
+    "cryptography",
+    "cffi",
+    "pycparser",
+)
 
 
 def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
@@ -213,9 +280,13 @@ def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
     the notices of the libraries compiled into ffmpeg), and the full GPL and LGPL texts, each exactly
     the published text."""
     import hashlib
+
     base = base or Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    missing = [w for w in ("LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/ffmpeg-libraries.txt")
-               if not (base / w).is_file()]
+    missing = [
+        w
+        for w in ("LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/ffmpeg-libraries.txt")
+        if not (base / w).is_file()
+    ]
     for name, sha in LICENCE_TEXTS.items():
         try:
             got = hashlib.sha256((base / name).read_bytes()).hexdigest()
@@ -223,13 +294,18 @@ def licence_files(base: Path | None = None) -> tuple[str, bool, str]:
             missing.append(name)
             continue
         if got != sha:
-            missing.append(f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})")
+            missing.append(
+                f"{name} (not the full text: SHA-256 {got[:12]}…, size {(base / name).stat().st_size})"
+            )
     libs = sorted(p.name for p in base.glob("*.dist-info"))
     for lib in LIBRARIES:
         if not any(n.lower().startswith(lib + "-") for n in libs):
             missing.append(f"{lib} licence (its .dist-info folder)")
-    return ("licence notices in the app", not missing,
-            f"missing or wrong: {missing}" if missing else f"in {base}, GPL v3 and LGPL v3 texts whole")
+    return (
+        "licence notices in the app",
+        not missing,
+        f"missing or wrong: {missing}" if missing else f"in {base}, GPL v3 and LGPL v3 texts whole",
+    )
 
 
 def bundled_ffmpeg() -> tuple[bool, str]:
@@ -237,6 +313,7 @@ def bundled_ffmpeg() -> tuple[bool, str]:
     it: one found elsewhere (PATH, SELAMARK_FFMPEG_DIR) proves nothing about the build. From source,
     any ffmpeg that is found will do."""
     from sela_mark.video import bundle_dirs, ffmpeg_paths
+
     ff, fp = ffmpeg_paths()
     if not getattr(sys, "frozen", False):
         return Path(ff).is_file() and Path(fp).is_file(), f"from source: {ff}, {fp}"
@@ -250,6 +327,7 @@ def store(state: Path, out: Path):
     from PySide6.QtCore import QSettings
 
     from .store import Store, fixed_key
+
     s = Store(QSettings(str(state / "settings.ini"), QSettings.Format.IniFormat), state / "data", fixed_key)
     if not (state / "settings.ini").exists():
         s.save_prefs(replace(s.default_prefs(), copies_dir=out / "copies", keys_dir=out / "keys"))
@@ -262,6 +340,7 @@ def card_on_copy(copy: Path, source: Path, t: float, name: str, s) -> float:
 
     from sela_mark.embed import preview_card
     from sela_mark.video import grab_frame, probe
+
     info = probe(source)
     size = (info.width // 2 * 2, info.height // 2 * 2)
     src = grab_frame(source, t, size).astype(np.float32)
@@ -294,16 +373,61 @@ def _journey(out: Path, record, report: dict) -> None:
     media.mkdir(exist_ok=True)
 
     def make_clip(path: Path, seconds: int, source: str = "testsrc2") -> Path:
-        video = (f"testsrc2=s=640x360:r=24:d={seconds}" if source == "testsrc2"
-                 else f"color=c=black:s=640x360:r=24:d={seconds}")
-        subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", video, "-f", "lavfi", "-i",
-                        f"sine=frequency=440:duration={seconds}", "-c:v", "libx264", "-crf", "14",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True, **hide)
+        video = (
+            f"testsrc2=s=640x360:r=24:d={seconds}"
+            if source == "testsrc2"
+            else f"color=c=black:s=640x360:r=24:d={seconds}"
+        )
+        subprocess.run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                video,
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency=440:duration={seconds}",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "14",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(path),
+            ],
+            check=True,
+            **hide,
+        )
         return path
 
     def reencode(src: Path, dst: Path, *args: str) -> Path:
-        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(src), *args, "-c:v", "libx264", "-b:v", "400k",
-                        "-an", str(dst)], check=True, **hide)
+        subprocess.run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(src),
+                *args,
+                "-c:v",
+                "libx264",
+                "-b:v",
+                "400k",
+                "-an",
+                str(dst),
+            ],
+            check=True,
+            **hide,
+        )
         return dst
 
     clip = make_clip(media / "Screener Clip.mp4", 12)
@@ -333,8 +457,11 @@ def _journey(out: Path, record, report: dict) -> None:
     w.resize(1600, 1000)
     w.show()
     m = w.mark
-    record("the window says its name in capitals and its version",
-           w.windowTitle() == app_title() and app_title().startswith("SELAMARK "), w.windowTitle())
+    record(
+        "the window says its name in capitals and its version",
+        w.windowTitle() == app_title() and app_title().startswith("SELAMARK "),
+        w.windowTitle(),
+    )
     record("load source", m.load_source(clip))
     m.add_names(["Name One", "Name Two", "اسم تجريبي"])
     record("three recipients", [r.name for r in m.rows] == ["Name One", "Name Two", "اسم تجريبي"])
@@ -364,19 +491,28 @@ def _journey(out: Path, record, report: dict) -> None:
     m.set_look(CardLook(0.5, 0.3, False, 150, 80, True, 3.0, 6.0, 1.0))
     # It waits in the queue first, and is made from there, as a job set up for later is.
     queued = m.add_to_queue()
-    record("a job added to the queue waits there, and on disk", queued and not m.driver.busy and
-           [j.job for j in m.queue] == ["Second_Job"] == [j.job for j in w.store.queue()], m.rows_msg.text.text())
-    m.render()                      # Render Queue: the main button, while a job waits
+    record(
+        "a job added to the queue waits there, and on disk",
+        queued
+        and not m.driver.busy
+        and [j.job for j in m.queue] == ["Second_Job"] == [j.job for j in w.store.queue()],
+        m.rows_msg.text.text(),
+    )
+    m.render()  # Render Queue: the main button, while a job waits
     wait(lambda: not m.driver.busy and m._queue_run is None, 600)
     ok = m.driver.run.phase is Phase.DONE and not m.queue and not w.store.queue()
     record("second job from the same film rendered", ok, m.rows_msg.text.text())
     if not ok:
         return
     second = m.outcome
-    shown = {t: card_on_copy(second.copies[1], clip, t, "Name Five", m.preview_settings()) for t in (1.5, 4.5, 7.5)}
-    record("a card set to come and go is on the copy when it shows and off when it does not",
-           all(0.7 < shown[t] < 1.3 for t in (1.5, 7.5)) and abs(shown[4.5]) < 0.15,
-           ", ".join(f"{t} s: {v:.2f}" for t, v in shown.items()))
+    shown = {
+        t: card_on_copy(second.copies[1], clip, t, "Name Five", m.preview_settings()) for t in (1.5, 4.5, 7.5)
+    }
+    record(
+        "a card set to come and go is on the copy when it shows and off when it does not",
+        all(0.7 < shown[t] < 1.3 for t in (1.5, 7.5)) and abs(shown[4.5]) < 0.15,
+        ", ".join(f"{t} s: {v:.2f}" for t, v in shown.items()),
+    )
     m.set_look(CardLook())
     record("library holds both jobs", {e.manifest for e in w.library.entries} == {manifest, second.manifest})
 
@@ -389,35 +525,60 @@ def _journey(out: Path, record, report: dict) -> None:
         return t.outcome if t.driver.run.phase is Phase.DONE else None
 
     def said(o) -> str:
-        return repr(o and (o.answer, o.trace and o.trace.accused, [(x.job, x.film, x.verdict) for x in o.tried]))
+        return repr(
+            o and (o.answer, o.trace and o.trace.accused, [(x.job, x.film, x.verdict) for x in o.tried])
+        )
 
     w.show_page(1)
     o = trace(copies[2])
-    record("trace exact copy, nothing chosen", o is not None and o.answer is Answer.EXACT and
-           o.trace.accused == ("اسم تجريبي",), said(o))
+    record(
+        "trace exact copy, nothing chosen",
+        o is not None and o.answer is Answer.EXACT and o.trace.accused == ("اسم تجريبي",),
+        said(o),
+    )
     o = trace(second.copies[1])
-    record("trace the second job's copy, nothing chosen", o is not None and o.answer is Answer.EXACT and
-           o.trace.accused == ("Name Five",) and o.manifest == second.manifest, said(o))
+    record(
+        "trace the second job's copy, nothing chosen",
+        o is not None
+        and o.answer is Answer.EXACT
+        and o.trace.accused == ("Name Five",)
+        and o.manifest == second.manifest,
+        said(o),
+    )
     leak = reencode(copies[1], media / "leak.mp4", "-ss", "1", "-vf", "scale=480:-2")
     o = trace(leak)
-    record("trace re-encoded leak names the right person",
-           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",), said(o))
+    record(
+        "trace re-encoded leak names the right person",
+        o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",),
+        said(o),
+    )
     one_by_one = o
-    os.environ.update(SELAMARK_POOL_MIN_FRAMES="0", SELAMARK_READ_WORKERS="2")     # as a feature is read
+    os.environ.update(SELAMARK_POOL_MIN_FRAMES="0", SELAMARK_READ_WORKERS="2")  # as a feature is read
     try:
         o = trace(leak)
     finally:
         del os.environ["SELAMARK_POOL_MIN_FRAMES"], os.environ["SELAMARK_READ_WORKERS"]
-    record("the same leak read on worker processes: the same answer and scores",
-           o is not None and one_by_one is not None and o.answer is Answer.MATCH and
-           o.trace.rows == one_by_one.trace.rows and o.trace.presence == one_by_one.trace.presence, said(o))
+    record(
+        "the same leak read on worker processes: the same answer and scores",
+        o is not None
+        and one_by_one is not None
+        and o.answer is Answer.MATCH
+        and o.trace.rows == one_by_one.trace.rows
+        and o.trace.presence == one_by_one.trace.presence,
+        said(o),
+    )
     w.trace.card.evidence_btn.setChecked(True)
     pair = w.trace.pair
     shown = wait(lambda: pair.left.image is not None and pair.right.image is not None, 60)
     mo = pair.moment
-    record("trace shows the suspect and the original at the same moment",
-           shown and mo.suspect is not None and mo.original is not None and abs(mo.original - mo.suspect - 24) <= 1,
-           repr(mo))
+    record(
+        "trace shows the suspect and the original at the same moment",
+        shown
+        and mo.suspect is not None
+        and mo.original is not None
+        and abs(mo.original - mo.suspect - 24) <= 1,
+        repr(mo),
+    )
     pair.reveal_btn.setChecked(True)
     record("reveal shows the hidden mark", wait(lambda: pair.left.heat is not None, 60), pair.left.notice)
     code = w.trace.code.data
@@ -426,24 +587,59 @@ def _journey(out: Path, record, report: dict) -> None:
     # more than half their bits by design; with the fine pattern each bit is read less surely than
     # with four parts, and there are thirty-two times as many).
     others = [r.bit_agreement for r in o.trace.rows if r.name != "Name Two" and not r.exact] if o else []
-    record("reveal shows the mark painted into the named copy, and the hidden code given and read",
-           wait(lambda: pair.right.heat is not None, 60) and w.trace.code_box.isVisible() and code is not None
-           and code.who == "Name Two" and read > 0 and same / read > 0.7
-           and same / read > max(others, default=0.0) + 0.1, w.trace.code_words.text())
+    record(
+        "reveal shows the mark painted into the named copy, and the hidden code given and read",
+        wait(lambda: pair.right.heat is not None, 60)
+        and w.trace.code_box.isVisible()
+        and code is not None
+        and code.who == "Name Two"
+        and read > 0
+        and same / read > 0.7
+        and same / read > max(others, default=0.0) + 0.1,
+        w.trace.code_words.text(),
+    )
     shot(w, "03-trace-match")
     pdf = w.trace.export_pdf(out / "report-match.pdf")
-    record("PDF report carries the pictures", pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 7,
-           str(pdf))
+    record(
+        "PDF report carries the pictures",
+        pdf is not None and pdf.read_bytes().count(b"/Subtype /Image") >= 7,
+        str(pdf),
+    )
     pair.reveal_btn.setChecked(False)
     plain = reencode(clip, media / "plain.mp4", "-vf", "scale=480:-2")
     o = trace(plain)
-    record("trace unmarked re-encode: our film, not our copy", o is not None and o.answer is Answer.NOT_OURS, said(o))
+    record(
+        "trace unmarked re-encode: our film, not our copy",
+        o is not None and o.answer is Answer.NOT_OURS,
+        said(o),
+    )
     shot(w, "03b-trace-not-ours")
     pdf = w.trace.export_pdf(out / "report.pdf")
     record("PDF report", pdf is not None and pdf.read_bytes()[:5] == b"%PDF-", str(pdf))
     other = media / "other.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=24", "-t", "12",
-                    "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(other)], check=True, **hide)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "mandelbrot=s=640x360:r=24",
+            "-t",
+            "12",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-pix_fmt",
+            "yuv420p",
+            str(other),
+        ],
+        check=True,
+        **hide,
+    )
     o = trace(other)
     record("trace another film: not our film", o is not None and o.answer is Answer.OTHER_FILM, said(o))
     t = w.trace
@@ -451,10 +647,15 @@ def _journey(out: Path, record, report: dict) -> None:
     wait(lambda: not t.driver.busy, 600)
     listed = [t.files_view.item(i).data(SAID) for i in range(t.files_view.count())]
     t.files_view.setCurrentRow(0)
-    record("three files traced in turn: the list says who each names, and each opens its own answer",
-           listed == ["Match · Name Two", "No mark found", "Exact copy · اسم تجريبي"] and t.outcome is not None
-           and t.outcome.answer is Answer.MATCH and t.suspect.path == leak and t.card.head.text() == "Name Two",
-           repr(listed))
+    record(
+        "three files traced in turn: the list says who each names, and each opens its own answer",
+        listed == ["Match · Name Two", "No mark found", "Exact copy · اسم تجريبي"]
+        and t.outcome is not None
+        and t.outcome.answer is Answer.MATCH
+        and t.suspect.path == leak
+        and t.card.head.text() == "Name Two",
+        repr(listed),
+    )
     shot(w, "03c-trace-several")
 
     # The watched folder: a file dropped into it is traced by itself, once it has stopped growing.
@@ -466,26 +667,46 @@ def _journey(out: Path, record, report: dict) -> None:
     ok = wait(lambda: any(f.watched and f.run is not None for f in t.files), 600)
     f = next((f for f in t.files if f.watched), None)
     o = f.run.outcome if f is not None and f.run is not None else None
-    record("a file dropped into the watched folder is traced",
-           ok and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
-           and f.facts.path == landed, said(o))
+    record(
+        "a file dropped into the watched folder is traced",
+        ok
+        and o is not None
+        and o.answer is Answer.MATCH
+        and o.trace.accused == ("Name Two",)
+        and f.facts.path == landed,
+        said(o),
+    )
     wait(lambda: not t.driver.busy, 600)
 
     moved = media / "moved" / clip.name
     moved.parent.mkdir(exist_ok=True)
     clip.rename(moved)
-    saved = [mf.parent / Manifest.load(mf).reference["file"] for mf in (manifest, second.manifest)
-             if Manifest.load(mf).reference is not None]
-    record("each job saved its encrypted reference beside its key", len(saved) == 2 and all(s.exists() for s in saved),
-           ", ".join(s.name for s in saved))
+    saved = [
+        mf.parent / Manifest.load(mf).reference["file"]
+        for mf in (manifest, second.manifest)
+        if Manifest.load(mf).reference is not None
+    ]
+    record(
+        "each job saved its encrypted reference beside its key",
+        len(saved) == 2 and all(s.exists() for s in saved),
+        ", ".join(s.name for s in saved),
+    )
     o = trace(leak)
-    record("moved original: traced against the job's saved reference, and the answer says so",
-           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",) and o.trace.used_reference
-           and "saved reference" in w.trace.card.how.text(), said(o))
+    record(
+        "moved original: traced against the job's saved reference, and the answer says so",
+        o is not None
+        and o.answer is Answer.MATCH
+        and o.trace.accused == ("Name Two",)
+        and o.trace.used_reference
+        and "saved reference" in w.trace.card.how.text(),
+        said(o),
+    )
     w.trace.card.evidence_btn.setChecked(True)
-    record("the evidence shows the saved reference, labelled as such",
-           wait(lambda: pair.right.image is not None, 60) and "SAVED REFERENCE" in pair.right_title.text(),
-           pair.right_title.text())
+    record(
+        "the evidence shows the saved reference, labelled as such",
+        wait(lambda: pair.right.image is not None, 60) and "SAVED REFERENCE" in pair.right_title.text(),
+        pair.right_title.text(),
+    )
     w.trace.card.evidence_btn.setChecked(False)
     aside = [s.rename(media / s.name) for s in saved]
     o = trace(leak)
@@ -493,9 +714,15 @@ def _journey(out: Path, record, report: dict) -> None:
     w.trace.relink(moved)
     wait(lambda: not w.trace.driver.busy, 600)
     o = w.trace.outcome
-    record("moved original and no reference: asked for, relinked, traced",
-           asked and o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
-           and not o.trace.used_reference, f"asked: {asked}; {said(o)}")
+    record(
+        "moved original and no reference: asked for, relinked, traced",
+        asked
+        and o is not None
+        and o.answer is Answer.MATCH
+        and o.trace.accused == ("Name Two",)
+        and not o.trace.used_reference,
+        f"asked: {asked}; {said(o)}",
+    )
     for s, a in zip(saved, aside):
         a.rename(s)
     clip = moved
@@ -503,18 +730,23 @@ def _journey(out: Path, record, report: dict) -> None:
     shot(w, "04-jobs")
 
     changed = replace(w.prefs, check_updates=not w.prefs.check_updates)
-    w.apply_prefs(changed)              # as Preferences > Save does
+    w.apply_prefs(changed)  # as Preferences > Save does
     w.shutdown()
 
     # Reopened: a new window over what the first one saved (its settings file and its library).
     w2 = MainWindow(store(state, out))
     w2.resize(1600, 1000)
     w2.show()
-    record("restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest})
+    record(
+        "restart keeps the library", {e.manifest for e in w2.library.entries} == {manifest, second.manifest}
+    )
     record("restart keeps the watched folder", w2.trace.watch.folder == watched, str(w2.trace.watch.folder))
     w2.trace.stop_watching()
-    record("restart keeps the settings", w2.prefs == changed and changed != store(state, out).default_prefs(),
-           f"update check {'on' if w2.prefs.check_updates else 'off'}, copies in {w2.prefs.copies_dir}")
+    record(
+        "restart keeps the settings",
+        w2.prefs == changed and changed != store(state, out).default_prefs(),
+        f"update check {'on' if w2.prefs.check_updates else 'off'}, copies in {w2.prefs.copies_dir}",
+    )
     m2 = w2.mark
     m2.load_source(long)
     m2.add_names(["Cancel One", "Cancel Two"])
@@ -524,8 +756,11 @@ def _journey(out: Path, record, report: dict) -> None:
     m2.cancel()
     wait(lambda: not m2.driver.busy, 120)
     after = sorted(p.name for p in (out / "copies").iterdir())
-    record("cancel leaves no files", m2.driver.run.phase is Phase.CANCELLED and after == before,
-           f"{m2.driver.run.phase}; new files: {sorted(set(after) - set(before))}")
+    record(
+        "cancel leaves no files",
+        m2.driver.run.phase is Phase.CANCELLED and after == before,
+        f"{m2.driver.run.phase}; new files: {sorted(set(after) - set(before))}",
+    )
 
     m2.load_source(black)
     m2.add_names(["Black Source"])
@@ -549,9 +784,11 @@ def _journey(out: Path, record, report: dict) -> None:
         asked.buttons["Stop and Quit"].click()
     closed = wait(lambda: not w2.isVisible(), 90)
     after = sorted(p.name for d in (out / "copies", out / "keys") for p in d.iterdir())
-    record("quit mid-render asks, stops and leaves no files",
-           asked is not None and closed and after == before,
-           f"asked: {asked is not None}; closed: {closed}; new files: {sorted(set(after) - set(before))}; gone: {sorted(set(before) - set(after))}")
+    record(
+        "quit mid-render asks, stops and leaves no files",
+        asked is not None and closed and after == before,
+        f"asked: {asked is not None}; closed: {closed}; new files: {sorted(set(after) - set(before))}; gone: {sorted(set(before) - set(after))}",
+    )
     w2.shutdown()
 
     # Opened again after that quit: the jobs and the settings are there, and nothing is left to clean up.
@@ -561,18 +798,22 @@ def _journey(out: Path, record, report: dict) -> None:
     wait(lambda: False, 0.5)
     left = sheet(w3)
     jobs = {e.manifest for e in w3.library.entries}
-    record("reopened after that quit: the jobs, the settings, nothing half made",
-           jobs == {manifest, second.manifest} and w3.prefs == changed and left is None,
-           f"jobs: {len(jobs)}; settings kept: {w3.prefs == changed}; " +
-           (f"a sheet came up: {left.title.text()}" if left is not None else "no leftovers named"))
+    record(
+        "reopened after that quit: the jobs, the settings, nothing half made",
+        jobs == {manifest, second.manifest} and w3.prefs == changed and left is None,
+        f"jobs: {len(jobs)}; settings kept: {w3.prefs == changed}; "
+        + (f"a sheet came up: {left.title.text()}" if left is not None else "no leftovers named"),
+    )
     _sound_job(w3, media, ffmpeg, hide, record, wait)
     w3.shutdown()
 
 
 # Programme-like sound for the sound check: pink noise under a loudness that wanders (a sine has
 # nothing in the 0.5 to 4 kHz the mark lives in, and a steady level cannot be lined up).
-SOUND_SRC = ("anoisesrc=color=pink:sample_rate=48000:amplitude=0.3:duration={d},"
-             "volume='0.55+0.25*sin(2*PI*0.37*t)+0.15*sin(2*PI*1.13*t+1)+0.05*sin(2*PI*2.9*t)':eval=frame")
+SOUND_SRC = (
+    "anoisesrc=color=pink:sample_rate=48000:amplitude=0.3:duration={d},"
+    "volume='0.55+0.25*sin(2*PI*0.37*t)+0.15*sin(2*PI*1.13*t+1)+0.05*sin(2*PI*2.9*t)':eval=frame"
+)
 
 
 def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
@@ -580,10 +821,38 @@ def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
     the right person, and the answer says the sound took part."""
     from .answer import words
     from .model import Answer, Phase
+
     film = media / "with sound.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=24", "-f", "lavfi",
-                    "-i", SOUND_SRC.format(d=24), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                    "-b:a", "192k", "-shortest", str(film)], check=True, **hide)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=24:d=24",
+            "-f",
+            "lavfi",
+            "-i",
+            SOUND_SRC.format(d=24),
+            "-c:v",
+            "libx264",
+            "-crf",
+            "14",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-shortest",
+            str(film),
+        ],
+        check=True,
+        **hide,
+    )
     m = w.mark
     w.show_page(0)
     m.load_source(film)
@@ -599,8 +868,27 @@ def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
     if not ok:
         return
     leak = media / "sound leak.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(m.outcome.copies[1]), "-c:v", "libx264", "-b:v", "400k",
-                    "-c:a", "aac", "-b:a", "128k", str(leak)], check=True, **hide)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(m.outcome.copies[1]),
+            "-c:v",
+            "libx264",
+            "-b:v",
+            "400k",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            str(leak),
+        ],
+        check=True,
+        **hide,
+    )
     w.show_page(1)
     t = w.trace
     o = None
@@ -608,7 +896,12 @@ def _sound_job(w, media: Path, ffmpeg: str, hide: dict, record, wait) -> None:
         wait(lambda: not t.driver.busy, 600)
         o = t.outcome if t.driver.run.phase is Phase.DONE else None
     how = words(o, None).how if o is not None else ""
-    record("its copy, re-encoded with AAC sound, names the right person and says the sound took part",
-           o is not None and o.answer is Answer.MATCH and o.trace.accused == ("Name Seven",)
-           and o.trace.sound == "used" and "Read from the picture and the sound" in how,
-           repr(o and (o.answer, o.trace and o.trace.accused, o.trace and o.trace.sound)) + f"; {how}")
+    record(
+        "its copy, re-encoded with AAC sound, names the right person and says the sound took part",
+        o is not None
+        and o.answer is Answer.MATCH
+        and o.trace.accused == ("Name Seven",)
+        and o.trace.sound == "used"
+        and "Read from the picture and the sound" in how,
+        repr(o and (o.answer, o.trace and o.trace.accused, o.trace and o.trace.sound)) + f"; {how}",
+    )

@@ -14,6 +14,7 @@ lined up this way at all: its activity fits many moments, so it does not even li
 itself, and not lining up with a film then says nothing.
 Nothing here looks at a key or a codeword, so choosing which jobs to read cannot bias a verdict.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,25 +28,26 @@ from .detect import WORK_W, _features, activity_track, align, register, suspect_
 from .errors import TooShort
 from .video import probe, read_luma, working_size
 
-EXCERPTS = 10               # stretches looked at in a long suspect
-EXCERPT_S = 30.0            # each this long
-WHOLE_S = 300.0             # a suspect up to this long is looked at whole
-SAME_S = 20.0               # seconds that must line up to call it the same film...
-PARTIAL_S = 5.9             # ...or this much in one steady run: a stretch of our film inside another file (one
-                            # 6 s window of detect's time map, 143 frames at 23.976 fps; a 10 s floor missed 7 s
-                            # stretches at most starting points)
-SHORTEST_S = 6.0            # the shortest stretch of our film found wherever it sits in a file (measured)
-SAME_SHARE = 0.25           # ...or this share of what was looked at, for a short suspect
-SAME_MIN_S = 2.0            # never less than this
-STILL_MOTION = 0.25         # grey levels: a picture whose frames change less than this hardly moves
-PICTURES = 5                # lined-up moments checked as pictures, spread over all that lined up
-SMOOTH = 5                  # frames: a lone spike of activity (a cut) does not count as motion
+EXCERPTS = 10  # stretches looked at in a long suspect
+EXCERPT_S = 30.0  # each this long
+WHOLE_S = 300.0  # a suspect up to this long is looked at whole
+SAME_S = 20.0  # seconds that must line up to call it the same film...
+PARTIAL_S = 5.9  # ...or this much in one steady run: a stretch of our film inside another file (one
+# 6 s window of detect's time map, 143 frames at 23.976 fps; a 10 s floor missed 7 s
+# stretches at most starting points)
+SHORTEST_S = 6.0  # the shortest stretch of our film found wherever it sits in a file (measured)
+SAME_SHARE = 0.25  # ...or this share of what was looked at, for a short suspect
+SAME_MIN_S = 2.0  # never less than this
+STILL_MOTION = 0.25  # grey levels: a picture whose frames change less than this hardly moves
+PICTURES = 5  # lined-up moments checked as pictures, spread over all that lined up
+SMOOTH = 5  # frames: a lone spike of activity (a cut) does not count as motion
 
 
 @dataclass(frozen=True)
 class Look:
     """What was taken from the suspect: one activity track per stretch (starting at `starts`
     seconds), on the clock `fps`."""
+
     fps: Fraction
     starts: tuple[float, ...]
     tracks: tuple[np.ndarray, ...]
@@ -63,10 +65,10 @@ class Look:
 
 @dataclass(frozen=True)
 class Lineup:
-    seconds: float                          # of what was seen, how much lines up with the source
+    seconds: float  # of what was seen, how much lines up with the source
     moments: tuple[tuple[float, int], ...]  # (suspect seconds, source frame), spread over all that lined up
-    run: float = 0.0                        # the longest stretch lined up at one steady offset, seconds
-    ambiguous: bool = False                 # a stretch fits the source well at more than one moment
+    run: float = 0.0  # the longest stretch lined up at one steady offset, seconds
+    ambiguous: bool = False  # a stretch fits the source well at more than one moment
 
 
 def _longest_run(mapping: np.ndarray) -> int:

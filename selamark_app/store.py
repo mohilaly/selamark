@@ -1,6 +1,7 @@
 """What the app remembers between launches: preferences, panel sizes and last folders in
 QSettings (org SELA, app selamark); the job library and any files a stopped render could not
 remove, as JSON in the app's data folder."""
+
 from __future__ import annotations
 
 import hashlib
@@ -26,7 +27,7 @@ def fixed_key(job: str) -> bytes:
 class Store:
     def __init__(self, settings: QSettings, data_dir: Path, job_key: Callable[[str], bytes] | None = None):
         self.settings, self.data_dir = settings, data_dir
-        self.job_key = job_key          # None: every render draws a fresh key (the app); tests pass fixed_key
+        self.job_key = job_key  # None: every render draws a fresh key (the app); tests pass fixed_key
 
     @staticmethod
     def default() -> "Store":
@@ -87,7 +88,9 @@ class Store:
             return
         self.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.queue_path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps([job_to_raw(j) for j in jobs], ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps([job_to_raw(j) for j in jobs], ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         os.replace(tmp, self.queue_path)
 
     @property
@@ -104,8 +107,11 @@ class Store:
         it that render's (`runner.owned`). A list from before run ids (bare paths) proves nothing."""
         try:
             items = json.loads(self.leftovers_path.read_text(encoding="utf-8"))
-            return [(Path(i["path"]), i["run"]) for i in items
-                    if isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("run"), str)]
+            return [
+                (Path(i["path"]), i["run"])
+                for i in items
+                if isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("run"), str)
+            ]
         except (OSError, ValueError, TypeError):
             return []
 
@@ -115,8 +121,10 @@ class Store:
             return
         self.data_dir.mkdir(parents=True, exist_ok=True)
         unique = list(dict.fromkeys((str(p), run) for p, run in items))
-        self.leftovers_path.write_text(json.dumps([dict(path=p, run=run) for p, run in unique], ensure_ascii=False,
-                                                  indent=2), encoding="utf-8")
+        self.leftovers_path.write_text(
+            json.dumps([dict(path=p, run=run) for p, run in unique], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
     def last_update_check(self) -> datetime | None:
         """When the app last asked GitHub for a release on launch (UTC), if it ever did."""
@@ -160,10 +168,14 @@ class Store:
 
     def save_watched(self, folder: Path, files: dict[str, tuple[int, int, bool]], keep: int = 20_000) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        kept = dict(list(files.items())[-keep:])           # the newest, should the folder ever hold so many
+        kept = dict(list(files.items())[-keep:])  # the newest, should the folder ever hold so many
         tmp = self.watched_path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(dict(folder=str(folder), files={p: list(v) for p, v in kept.items()}),
-                                  ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(
+            json.dumps(
+                dict(folder=str(folder), files={p: list(v) for p, v in kept.items()}), ensure_ascii=False
+            ),
+            encoding="utf-8",
+        )
         os.replace(tmp, self.watched_path)
 
     def layout(self, key: str) -> QByteArray | None:

@@ -22,6 +22,7 @@ tool reads it from SELAMARK_SIGNING_KEY (64 hex digits) for one command.
   the draft, SHA256SUMS.txt too, must be the run's, and both installers must be there.
 Then the run's SHA256SUMS.txt is signed. After it, a person publishes the release.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -65,8 +66,10 @@ def sign_bytes(sums: bytes) -> bytes:
     try:
         update.signed_sums(sums, sig)
     except update.UpdateError:
-        raise SystemExit("sign_release: this is not the key whose public half the app carries "
-                         "(selamark_app/update.py RELEASE_KEYS); nothing was signed") from None
+        raise SystemExit(
+            "sign_release: this is not the key whose public half the app carries "
+            "(selamark_app/update.py RELEASE_KEYS); nothing was signed"
+        ) from None
     return sig
 
 
@@ -90,8 +93,10 @@ def check_release(sums: bytes, assets: list[dict], version: str) -> list[str]:
     sums_digest = f"sha256:{hashlib.sha256(sums).hexdigest()}"
     if (on_release.get(update.SUMS) or {}).get("digest") != sums_digest:
         problems.append(f"{update.SUMS} on the release is not the one the release run made")
-    for system, name in (("Windows", f"selamark-{version}-win64-setup.exe"),
-                         ("macOS", f"selamark-{version}-macos-arm64.dmg")):
+    for system, name in (
+        ("Windows", f"selamark-{version}-win64-setup.exe"),
+        ("macOS", f"selamark-{version}-macos-arm64.dmg"),
+    ):
         if name not in listed:
             problems.append(f"no {system} installer ({name}) in SHA256SUMS.txt")
     return problems
@@ -117,13 +122,22 @@ def check_built(folder: Path, sums: bytes) -> list[str]:
 
 def pick_run(runs: list[dict], tag: str, commit: str) -> dict:
     """The newest successful release run of the pushed tag `tag` at `commit`, in this repository."""
-    good = [r for r in runs if r.get("event") == "push" and r.get("head_branch") == tag
-            and r.get("head_sha") == commit and r.get("path") == WORKFLOW
-            and (r.get("head_repository") or {}).get("full_name") == REPO
-            and r.get("status") == "completed" and r.get("conclusion") == "success"]
+    good = [
+        r
+        for r in runs
+        if r.get("event") == "push"
+        and r.get("head_branch") == tag
+        and r.get("head_sha") == commit
+        and r.get("path") == WORKFLOW
+        and (r.get("head_repository") or {}).get("full_name") == REPO
+        and r.get("status") == "completed"
+        and r.get("conclusion") == "success"
+    ]
     if not good:
-        raise SystemExit(f"sign_release: no successful release run of {tag} at {commit}; "
-                         "sign only what the release workflow built")
+        raise SystemExit(
+            f"sign_release: no successful release run of {tag} at {commit}; "
+            "sign only what the release workflow built"
+        )
     return max(good, key=lambda r: r["id"])
 
 
@@ -137,8 +151,12 @@ def in_main(commit: str) -> bool:
 
 
 def release_run(tag: str, commit: str) -> dict:
-    runs = json.loads(gh("api", f"repos/{REPO}/actions/workflows/release.yml/runs"
-                                f"?event=push&head_sha={commit}&per_page=100"))
+    runs = json.loads(
+        gh(
+            "api",
+            f"repos/{REPO}/actions/workflows/release.yml/runs?event=push&head_sha={commit}&per_page=100",
+        )
+    )
     return pick_run(runs.get("workflow_runs") or [], tag, commit)
 
 
@@ -146,8 +164,12 @@ def off_github_runners(run_id: int) -> list[str]:
     """The jobs of the run that ran anywhere but on GitHub's own runners (a self-hosted runner is
     the repository's to choose, so it could build anything)."""
     jobs = json.loads(gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs") or []
-    return [j.get("name", "?") for j in jobs if j.get("conclusion") != "skipped"
-            and (j.get("runner_group_id") != 0 or j.get("runner_group_name") != "GitHub Actions")]
+    return [
+        j.get("name", "?")
+        for j in jobs
+        if j.get("conclusion") != "skipped"
+        and (j.get("runner_group_id") != 0 or j.get("runner_group_name") != "GitHub Actions")
+    ]
 
 
 def gh(*args: str) -> str:
@@ -170,8 +192,10 @@ def release(tag: str, named: str) -> int:
     version = tag.removeprefix("v")
     named = named.strip().lower()
     if len(named) != 40 or any(c not in "0123456789abcdef" for c in named):
-        return fail("--commit must name the reviewed commit by all 40 hex digits of its SHA "
-                    "(a short one could be matched by another commit)")
+        return fail(
+            "--commit must name the reviewed commit by all 40 hex digits of its SHA "
+            "(a short one could be matched by another commit)"
+        )
     commit = tag_commit(tag)
     if commit != named:
         return fail(f"{tag} is at {commit}, not the commit you named ({named}); nothing was signed")
@@ -179,12 +203,23 @@ def release(tag: str, named: str) -> int:
         return fail(f"{tag}'s commit {commit} is not in main; nothing was signed")
     run = release_run(tag, commit)
     if elsewhere := off_github_runners(run["id"]):
-        return fail(f"run {run['id']} ran jobs not on GitHub's own runners ({', '.join(elsewhere)}); "
-                    "nothing was signed")
+        return fail(
+            f"run {run['id']} ran jobs not on GitHub's own runners ({', '.join(elsewhere)}); "
+            "nothing was signed"
+        )
     with tempfile.TemporaryDirectory() as tmp:
         built = Path(tmp) / "built"
-        gh("run", "download", str(run["id"]), "--repo", REPO, "--name", f"selamark-{version}-release",
-           "--dir", str(built))
+        gh(
+            "run",
+            "download",
+            str(run["id"]),
+            "--repo",
+            REPO,
+            "--name",
+            f"selamark-{version}-release",
+            "--dir",
+            str(built),
+        )
         sums_file = built / update.SUMS
         if not sums_file.is_file():
             return fail(f"run {run['id']} left no {update.SUMS}; nothing was signed")
@@ -195,8 +230,10 @@ def release(tag: str, named: str) -> int:
         sig = Path(tmp) / update.SUMS_SIG
         sig.write_bytes(sign_bytes(sums))
         gh("release", "upload", tag, str(sig), "--repo", REPO, "--clobber")
-    print(f"{tag}: {update.SUMS_SIG} attached; {len(update.parse_sums(sums))} files signed, as release run "
-          f"{run['html_url']} built them at {commit}. Publish the release when it is ready.")
+    print(
+        f"{tag}: {update.SUMS_SIG} attached; {len(update.parse_sums(sums))} files signed, as release run "
+        f"{run['html_url']} built them at {commit}. Publish the release when it is ready."
+    )
     return 0
 
 
@@ -211,7 +248,9 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("sig", type=Path)
     r = sub.add_parser("release")
     r.add_argument("tag")
-    r.add_argument("--commit", required=True, help="the commit the tag must be at: the one reviewed and merged")
+    r.add_argument(
+        "--commit", required=True, help="the commit the tag must be at: the one reviewed and merged"
+    )
     a = ap.parse_args(argv)
     try:
         if a.cmd == "keygen":

@@ -6,13 +6,14 @@ app uses: it checks public data and holds no secret. `sign` and `new_secret` are
 tool (tools/sign_release.py) and the tests; signing happens once per release, on a computer of the
 team's, not in the app.
 """
+
 from __future__ import annotations
 
 import hashlib
 import secrets
 
-P = 2 ** 255 - 19                                           # the field
-Q = 2 ** 252 + 27742317777372353535851937790883648493       # the group's order
+P = 2**255 - 19  # the field
+Q = 2**252 + 27742317777372353535851937790883648493  # the group's order
 _D = -121665 * pow(121666, P - 2, P) % P
 _SQRT_M1 = pow(2, (P - 1) // 4, P)
 
@@ -22,6 +23,7 @@ def _hash(data: bytes) -> int:
 
 
 # Points in extended coordinates (X, Y, Z, T): x = X/Z, y = Y/Z, x*y = T/Z.
+
 
 def _add(a, b):
     A, B = (a[1] - a[0]) * (b[1] - b[0]) % P, (a[1] + a[0]) * (b[1] + b[0]) % P
@@ -107,6 +109,6 @@ def verify(public: bytes, message: bytes, sig: bytes) -> bool:
     if A is None or R is None:
         return False
     s = int.from_bytes(sig[32:], "little")
-    if s >= Q:                                  # one form per signature (RFC 8032, 5.1.7)
+    if s >= Q:  # one form per signature (RFC 8032, 5.1.7)
         return False
     return _equal(_mul(s, _G), _add(R, _mul(_hash(sig[:32] + public + message), A)))

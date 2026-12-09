@@ -1,4 +1,5 @@
 """What the app says and how it takes input: lengths, sizes, honest claims, paste, and in-app notices."""
+
 from dataclasses import replace
 
 from conftest import open_sheet
@@ -47,7 +48,9 @@ def test_paste_adds_names_unless_a_text_field_has_the_keys(qtbot, window):
     native = paste.toString(QKeySequence.SequenceFormat.NativeText)
     menu = next(a for a in w.findChildren(QAction) if a.text() == "Paste Recipients")
     assert menu.shortcut() == paste, "the menu names the same keys"
-    assert any(native in lb.text() for lb in m.empty.findChildren(QLabel)), "the empty list names the same keys"
+    assert any(native in lb.text() for lb in m.empty.findChildren(QLabel)), (
+        "the empty list names the same keys"
+    )
 
     QGuiApplication.clipboard().setText("Name One\nName Two\n")
     m.viewer.view.setFocus()
@@ -74,11 +77,20 @@ def test_trace_counts_every_library_job_found_or_not(window, tmp_path):
     """A job whose key file is on an unplugged drive is still one of the jobs: it is counted, and
     the search lists it as not found rather than leaving it out."""
     from selamark_app.model import Library, LibraryEntry
+
     w = window()
-    gone = LibraryEntry(tmp_path / "unplugged" / "jobB.manifest.json", "jobB", "2026-12-04T11:00:00",
-                        tmp_path / "Film.mp4", ("Name Two",), None)
+    gone = LibraryEntry(
+        tmp_path / "unplugged" / "jobB.manifest.json",
+        "jobB",
+        "2026-12-04T11:00:00",
+        tmp_path / "Film.mp4",
+        ("Name Two",),
+        None,
+    )
     w.set_library(Library((gone,)))
-    assert w.trace.jobs_note.text().startswith("Searches the 1 job on this computer"), w.trace.jobs_note.text()
+    assert w.trace.jobs_note.text().startswith("Searches the 1 job on this computer"), (
+        w.trace.jobs_note.text()
+    )
 
 
 def test_jobs_page_says_every_other_job_is_still_searched(window, tmp_path):
@@ -88,6 +100,7 @@ def test_jobs_page_says_every_other_job_is_still_searched(window, tmp_path):
 
     from selamark_app.engine import entry_from_manifest
     from selamark_app.model import Library
+
     w = window()
     tip = w.jobs.trace_btn.toolTip()
     assert "first" in tip and "every other job" in tip, tip
@@ -97,6 +110,7 @@ def test_jobs_page_says_every_other_job_is_still_searched(window, tmp_path):
     w.show_page(2)
     w.jobs.remove_selected()
     sheet = open_sheet(w)
-    assert sheet is not None and "still searches" in sheet.text.text() and "keys folder" in sheet.text.text(), \
-        sheet.text.text()
+    assert (
+        sheet is not None and "still searches" in sheet.text.text() and "keys folder" in sheet.text.text()
+    ), sheet.text.text()
     sheet.buttons["Cancel"].click()

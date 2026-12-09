@@ -7,6 +7,7 @@ file changed since is new. A file handed over but still waiting its turn when th
 written down, and is handed over again at the next start. What was in the folder when watching began is not
 handed over unless asked (`there`). QFileSystemWatcher says when the folder changes; a timer looks
 as well, for what the watcher misses (network folders)."""
+
 from __future__ import annotations
 
 import os
@@ -22,7 +23,7 @@ VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".m4v", ".webm", ".ts", ".3gp")
 SETTLE_S = 3.0
 POLL_MS = 2000
 
-Stat = tuple[int, int]          # size in bytes, modified time in ns
+Stat = tuple[int, int]  # size in bytes, modified time in ns
 
 
 def videos(folder: Path) -> dict[Path, Stat] | None:
@@ -51,32 +52,41 @@ def in_use(path: Path) -> bool:
         return False
     import ctypes
     from ctypes import wintypes
+
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateFileW.restype = wintypes.HANDLE
-    k.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-                              wintypes.DWORD, wintypes.HANDLE)
+    k.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
     k.CloseHandle.argtypes = (wintypes.HANDLE,)
-    h = k.CreateFileW(str(path), 0x80000000, 0, None, 3, 0x80, None)     # read, shared with nobody, existing
+    h = k.CreateFileW(str(path), 0x80000000, 0, None, 3, 0x80, None)  # read, shared with nobody, existing
     if h is None or h == ctypes.c_void_p(-1).value:
-        return ctypes.get_last_error() == 32                                # ERROR_SHARING_VIOLATION
+        return ctypes.get_last_error() == 32  # ERROR_SHARING_VIOLATION
     k.CloseHandle(h)
     return False
 
 
 class FolderWatch(QObject):
-    ready = Signal(list)            # [Path]: new files, still, handed over once
-    changed = Signal()              # the folder watched, or whether it can be reached
+    ready = Signal(list)  # [Path]: new files, still, handed over once
+    changed = Signal()  # the folder watched, or whether it can be reached
 
-    def __init__(self, store: Store, parent: QObject | None = None, settle_s: float = SETTLE_S,
-                 poll_ms: int = POLL_MS):
+    def __init__(
+        self, store: Store, parent: QObject | None = None, settle_s: float = SETTLE_S, poll_ms: int = POLL_MS
+    ):
         super().__init__(parent)
         self.store, self.settle_s = store, settle_s
         self.folder: Path | None = None
         self.reachable = True
         self.known: dict[str, tuple[int, int, bool]] = {}
-        self.handed: dict[Path, Stat] = {}                    # handed over, its trace not ended yet
-        self.set_aside: dict[Path, Stat] = {}                 # handed over and stopped before it had an answer
-        self.pending: dict[Path, tuple[Stat, float]] = {}     # a new file: as last seen, and since when so
+        self.handed: dict[Path, Stat] = {}  # handed over, its trace not ended yet
+        self.set_aside: dict[Path, Stat] = {}  # handed over and stopped before it had an answer
+        self.pending: dict[Path, tuple[Stat, float]] = {}  # a new file: as last seen, and since when so
         self.watcher = QFileSystemWatcher(self)
         self.watcher.directoryChanged.connect(lambda _: self.scan())
         self.timer = QTimer(self)
@@ -132,7 +142,7 @@ class FolderWatch(QObject):
         if (found is not None) != self.reachable:
             self.reachable = found is not None
             self.changed.emit()
-        if found is None:                   # gone for now (a network folder): nothing is forgotten
+        if found is None:  # gone for now (a network folder): nothing is forgotten
             return
         if str(self.folder) not in self.watcher.directories():
             self.watcher.addPath(str(self.folder))
@@ -158,8 +168,11 @@ class FolderWatch(QObject):
         found = videos(self.folder) if self.folder is not None else None
         if not found:
             return 0, 0
-        new = [p for p, st in found.items() if not (self._same(p, st) and self.known[str(p)][2])
-               and self.handed.get(p) != st]
+        new = [
+            p
+            for p, st in found.items()
+            if not (self._same(p, st) and self.known[str(p)][2]) and self.handed.get(p) != st
+        ]
         arriving = [p for p in new if p in self.pending or in_use(p)]
         ready = [p for p in new if p not in arriving]
         if ready:
@@ -191,6 +204,6 @@ class FolderWatch(QObject):
         st = self.handed.pop(Path(path), None) or self.set_aside.pop(Path(path), None)
         if st is None or self.folder is None:
             return
-        self.known.pop(str(path), None)                 # the newest last, as the store keeps the newest
+        self.known.pop(str(path), None)  # the newest last, as the store keeps the newest
         self.known[str(path)] = (*st, True)
         self.store.save_watched(self.folder, self.known)
