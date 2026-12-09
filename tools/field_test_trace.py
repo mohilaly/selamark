@@ -9,6 +9,7 @@ and the answer, who is named and how sure are printed. Files traced before are s
 STORE (default: the kit store beside the app's data, SELA/selamark-field-test) holds the kit's
 keys folder, its source and the search cache; every result is appended to STORE/traced.jsonl.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,10 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_field_kit import DEFAULT_KIT, default_store  # noqa: E402
-from trace_files import trace  # noqa: E402
+from make_field_kit import DEFAULT_KIT, default_store
+from trace_files import trace
 
-from sela_mark.embed import Manifest, sha256  # noqa: E402
+from sela_mark.embed import Manifest, sha256
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".3gp", ".mts", ".hevc"}
 
@@ -41,9 +42,16 @@ def main() -> int:
     log = store / "traced.jsonl"
     seen = set()
     if log.exists():
-        seen = {json.loads(line).get("sha256") for line in log.read_text(encoding="utf-8").splitlines() if line.strip()}
-    files = sorted(p for p in kit.iterdir() if p.is_file() and p.suffix.lower() in VIDEO
-                   and (a.all or p.name not in issued))
+        seen = {
+            json.loads(line).get("sha256")
+            for line in log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
+    files = sorted(
+        p
+        for p in kit.iterdir()
+        if p.is_file() and p.suffix.lower() in VIDEO and (a.all or p.name not in issued)
+    )
     if not files:
         print(f"No new video files in {kit}.")
         return 0
@@ -60,10 +68,12 @@ def main() -> int:
             print(f"{f.name}: the search failed: {r['error']} ({r['wall_s']} s)")
             continue
         who = ", ".join(r["named"]) or "nobody"
-        read = (f"; mark read on {r['usable_bits']} of {r['total_bits']} bits, presence {r['presence']}"
-                if r.get("usable_bits") is not None else "")
-        print(f"{f.name}: {r['badge']}, {r['headline']}. Named: {who}. {r['sure']} "
-              f"({r['wall_s']} s{read})")
+        read = (
+            f"; mark read on {r['usable_bits']} of {r['total_bits']} bits, presence {r['presence']}"
+            if r.get("usable_bits") is not None
+            else ""
+        )
+        print(f"{f.name}: {r['badge']}, {r['headline']}. Named: {who}. {r['sure']} ({r['wall_s']} s{read})")
     return 0
 
 

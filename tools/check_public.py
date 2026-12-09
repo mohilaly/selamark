@@ -18,6 +18,7 @@ It looks for:
 
 Exit status 0 when nothing is found, 1 with one line per hit, 2 when it could not run.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,24 +35,48 @@ DEFAULT_DENYLIST = ROOT / "internal" / "public-denylist.txt"
 # Each pattern is written so that its own source text does not match it (the brackets), so this
 # file can be checked like any other.
 PATTERNS: list[tuple[str, re.Pattern]] = [
-    ("a Windows user folder", re.compile(r"\b[A-Za-z]:[\\/]+[U]sers[\\/]+(?!(?:Public|Default|<|\{|%|\$))[^\\/\s]+",
-                                         re.I)),
+    (
+        "a Windows user folder",
+        re.compile(r"\b[A-Za-z]:[\\/]+[U]sers[\\/]+(?!(?:Public|Default|<|\{|%|\$))[^\\/\s]+", re.I),
+    ),
     ("a macOS user folder", re.compile(r"(?<![\w.:])/[U]sers/(?!(?:Shared|<|\{|\$))[A-Za-z0-9._-]+")),
     ("a Linux home folder", re.compile(r"(?<![\w.])/[h]ome/(?!(?:runner|<|\{|\$))[a-z_][a-z0-9_-]*/")),
     ("a cloud-drive folder", re.compile(r"One[D]rive|Dropbox [(]|Google [D]rive/|Cloud[S]torage/")),
     ("a network share", re.compile(r"(?<![\\\w])\\\\[A-Za-z0-9][A-Za-z0-9.-]*\\[A-Za-z0-9$]")),
     # (not a Windows library named in code, as Inno Setup's 'OpenProcess@kernel32.dll': there is no .dll domain)
-    ("an e-mail address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.)(?![A-Za-z0-9-]+\.dll(?![\w.-]))"
-                                     r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
+    (
+        "an e-mail address",
+        re.compile(
+            r"\b[A-Za-z0-9._%+-]+@(?!example\.)(?![A-Za-z0-9-]+\.dll(?![\w.-]))"
+            r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"
+        ),
+    ),
     ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("an access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b")),
+    (
+        "an access token",
+        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b"),
+    ),
     # The team's own process, not the product: briefs and their deadlines, user-test dates, notes to
     # an assistant, review panels and the models on them, instructions dated in brackets.
-    ("internal wording", re.compile(r"\b[c]ome back only\b|\b[u]ser test\b|\b[t]ell the [a]gent\b|\b[c]ouncil\b"
-                                    r"|\b[t]he brief \(", re.I)),
-    ("a reviewing model's name", re.compile(r"\b(?:[O]pus|[S]onnet|[G]emini|[G]rok|[C]odex)\b|\b[G]PT[ -][A-Z0-9]")),
-    ("a dated instruction", re.compile(r"\([A-Z][a-z]+, \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
-                                       r"[a-z]* \d{4}\)")),
+    (
+        "internal wording",
+        re.compile(
+            r"\b[c]ome back only\b|\b[u]ser test\b|\b[t]ell the [a]gent\b|\b[c]ouncil\b"
+            r"|\b[t]he brief \(",
+            re.I,
+        ),
+    ),
+    (
+        "a reviewing model's name",
+        re.compile(r"\b(?:[O]pus|[S]onnet|[G]emini|[G]rok|[C]odex)\b|\b[G]PT[ -][A-Z0-9]"),
+    ),
+    (
+        "a dated instruction",
+        re.compile(
+            r"\([A-Z][a-z]+, \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+            r"[a-z]* \d{4}\)"
+        ),
+    ),
 ]
 
 # Third-party licence texts name their authors' addresses; that is allowed there only.
@@ -63,10 +88,39 @@ NEVER = [
     ("a job manifest (it holds a secret key and the names)", ["*.manifest.json"]),
     ("a checks log (it names a job's people)", ["*.checks.jsonl"]),
     ("a key or credential", ["*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", ".env", "*.env"]),
-    ("video or audio", ["*.mp4", "*.mov", "*.m4v", "*.mkv", "*.avi", "*.webm", "*.mxf", "*.mts", "*.y4m",
-                        "*.wav", "*.mp3", "*.aac", "*.m4a", "*.flac"]),
+    (
+        "video or audio",
+        [
+            "*.mp4",
+            "*.mov",
+            "*.m4v",
+            "*.mkv",
+            "*.avi",
+            "*.webm",
+            "*.mxf",
+            "*.mts",
+            "*.y4m",
+            "*.wav",
+            "*.mp3",
+            "*.aac",
+            "*.m4a",
+            "*.flac",
+        ],
+    ),
 ]
-PICTURES = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.tif", "*.tiff", "*.bmp", "*.heic", "*.ico", "*.icns"]
+PICTURES = [
+    "*.png",
+    "*.jpg",
+    "*.jpeg",
+    "*.gif",
+    "*.webp",
+    "*.tif",
+    "*.tiff",
+    "*.bmp",
+    "*.heic",
+    "*.ico",
+    "*.icns",
+]
 PICTURE_FOLDERS = ["docs/images/", "selamark_app/assets/"]
 
 
@@ -126,13 +180,17 @@ def blobs(shas: list[str]) -> dict[str, bytes]:
     """The contents of many blobs, read by one git process."""
     if not shas:
         return {}
-    raw = subprocess.run(["git", "-C", str(ROOT), "cat-file", "--batch"], input="".join(f"{s}\n" for s in shas).encode(),
-                         check=True, capture_output=True).stdout
+    raw = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "--batch"],
+        input="".join(f"{s}\n" for s in shas).encode(),
+        check=True,
+        capture_output=True,
+    ).stdout
     out, at = {}, 0
     for sha in shas:
         header_end = raw.index(b"\n", at)
         size = int(raw[at:header_end].split()[2])
-        out[sha] = raw[header_end + 1:header_end + 1 + size]
+        out[sha] = raw[header_end + 1 : header_end + 1 + size]
         at = header_end + 1 + size + 1
     return out
 
@@ -148,11 +206,19 @@ def _matches(name: str, globs: list[str], any_case: bool = False) -> bool:
     (fnmatch.fnmatch ignores case on Windows only): exactly, or in any case for any_case."""
     fold = str.lower if any_case else str
     base = name.rsplit("/", 1)[-1]
-    return any(fnmatch.fnmatchcase(fold(name), fold(g)) or fnmatch.fnmatchcase(fold(base), fold(g)) for g in globs)
+    return any(
+        fnmatch.fnmatchcase(fold(name), fold(g)) or fnmatch.fnmatchcase(fold(base), fold(g)) for g in globs
+    )
 
 
-def check_text(where: str, text: str, deny: list[tuple[str, re.Pattern]], email_ok: bool = False,
-               email_allowed: list[re.Pattern] = (), patterns: list[tuple[str, re.Pattern]] = PATTERNS) -> list[Hit]:
+def check_text(
+    where: str,
+    text: str,
+    deny: list[tuple[str, re.Pattern]],
+    email_ok: bool = False,
+    email_allowed: list[re.Pattern] = (),
+    patterns: list[tuple[str, re.Pattern]] = PATTERNS,
+) -> list[Hit]:
     hits = []
     for n, line in enumerate(text.splitlines(), 1):
         at = f"{where}:{n}"
@@ -162,7 +228,9 @@ def check_text(where: str, text: str, deny: list[tuple[str, re.Pattern]], email_
                 hits.append(Hit(at, f"denylisted word {term!r}", line.strip()[:160]))
         for what, rx in patterns:
             for m in rx.finditer(line):
-                if what == "an e-mail address" and (email_ok or any(a.search(m.group()) for a in email_allowed)):
+                if what == "an e-mail address" and (
+                    email_ok or any(a.search(m.group()) for a in email_allowed)
+                ):
                     continue
                 hits.append(Hit(at, what, line.strip()[:160]))
                 break
@@ -179,7 +247,7 @@ def check_files(files: list[tuple[str, bytes | None]], deny: list[tuple[str, re.
         if _matches(name, PICTURES, any_case=True) and not any(name.startswith(f) for f in PICTURE_FOLDERS):
             hits.append(Hit(name, "a picture outside " + " and ".join(PICTURE_FOLDERS), name))
         if data is None or b"\0" in data[:8192]:
-            continue                              # binary: fonts, icons, pictures (looked at by people)
+            continue  # binary: fonts, icons, pictures (looked at by people)
         hits += check_text(name, data.decode("utf-8", "replace"), deny, email_ok=_matches(name, EMAIL_OK))
     return hits
 
@@ -190,8 +258,7 @@ def check_log(range_: str, deny: list[tuple[str, re.Pattern]], *more: str) -> li
     for commit in filter(None, raw.split("\0")):
         sha, author, committer, body = (commit.split("\n", 3) + ["", "", ""])[:4]
         for who in (author, committer):
-            hits += check_text(f"commit {sha[:9]} (author)", who, deny,
-                               email_allowed=EMAIL_OK_IN_LOG)
+            hits += check_text(f"commit {sha[:9]} (author)", who, deny, email_allowed=EMAIL_OK_IN_LOG)
         for line in body.splitlines():
             hits += check_commit_line(f"commit {sha[:9]}", line, deny)
     return hits
@@ -229,13 +296,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rev", help="check this commit's tree instead of the index")
     ap.add_argument("--log", metavar="RANGE", help="also check the commit messages and authors in RANGE")
-    ap.add_argument("--commits", metavar="RANGE", help="check every commit in RANGE: its own tree and its message")
+    ap.add_argument(
+        "--commits", metavar="RANGE", help="check every commit in RANGE: its own tree and its message"
+    )
     ap.add_argument("--denylist", type=Path, default=DEFAULT_DENYLIST)
     ap.add_argument("--require-denylist", action="store_true", help="fail when the denylist is missing")
     a = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")   # hits may quote Arabic text
+            stream.reconfigure(encoding="utf-8", errors="replace")  # hits may quote Arabic text
     try:
         if a.denylist.is_file():
             deny = load_denylist(a.denylist)
@@ -256,9 +325,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     for h in hits:
         print(h)
-    what = f"{count} commit(s) {a.commits} (each tree and message)" if a.commits else         f"tree of {a.rev}" if a.rev else "tracked files"
-    print(f"check_public: {len(hits)} hit(s) in the {what}" + (f" and the commits {a.log}" if a.log else "")
-          + f" ({len(deny)} denylisted words)")
+    what = (
+        f"{count} commit(s) {a.commits} (each tree and message)"
+        if a.commits
+        else f"tree of {a.rev}"
+        if a.rev
+        else "tracked files"
+    )
+    print(
+        f"check_public: {len(hits)} hit(s) in the {what}"
+        + (f" and the commits {a.log}" if a.log else "")
+        + f" ({len(deny)} denylisted words)"
+    )
     return 1 if hits else 0
 
 

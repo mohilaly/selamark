@@ -1,6 +1,7 @@
 """A finished render describes the form as it was. Any edit to the roster, the source or the
 settings returns the run to Ready: the bar, the rows, Reveal Copies and the run's message all follow.
 Only what the window shows is tested here, so the source and the render are fakes (conftest)."""
+
 from conftest import wait_idle
 
 from selamark_app.model import Phase, RowStatus
@@ -51,8 +52,9 @@ def test_edits_after_a_render_return_the_run_to_ready(qtbot, window, fake_source
     assert_ready(m, 2)
 
 
-def test_an_edit_after_a_failed_render_clears_its_message_and_keeps_a_new_one(qtbot, window, fake_source,
-                                                                              fake_render):
+def test_an_edit_after_a_failed_render_clears_its_message_and_keeps_a_new_one(
+    qtbot, window, fake_source, fake_render
+):
     w = window()
     m = w.mark
     assert m.load_source(fake_source("black.mp4"))
@@ -68,4 +70,6 @@ def test_an_edit_after_a_failed_render_clears_its_message_and_keeps_a_new_one(qt
     render_done(qtbot, m, "edit_f")
     m.add_names(["Name One", "Name Two"])
     assert m.driver.run.phase is Phase.IDLE and [r.name for r in m.rows] == ["Name One", "Name Two"]
-    assert "already in the list" in m.rows_msg.text.text() and not m.rows_msg.isHidden(),         "a roster edit's own warning survives the run going back to Ready"
+    assert "already in the list" in m.rows_msg.text.text() and not m.rows_msg.isHidden(), (
+        "a roster edit's own warning survives the run going back to Ready"
+    )

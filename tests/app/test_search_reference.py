@@ -1,5 +1,6 @@
 """The Trace page's search when a job's original film was moved: the job's saved reference stands in for it,
 the answer says so, and "Needs the original" comes back only when neither is there."""
+
 import shutil
 import tempfile
 
@@ -8,9 +9,8 @@ from conftest import make_clip, reencode
 
 from sela_mark.embed import Settings, embed
 from selamark_app.answer import words
-from selamark_app.model import Answer, ProblemKind, SearchRequest
-from selamark_app.search import Job, search, relink_plan
-from selamark_app.model import Library
+from selamark_app.model import Answer, Library, ProblemKind, SearchRequest
+from selamark_app.search import Job, relink_plan, search
 
 pytestmark = pytest.mark.slow
 
@@ -38,7 +38,9 @@ def run(d, suspect, m, cache):
     return search(SearchRequest(suspect, (Job(m),), cache))
 
 
-def test_a_job_whose_original_was_moved_is_traced_against_its_reference(moved_job, away, tmp_path, monkeypatch):
+def test_a_job_whose_original_was_moved_is_traced_against_its_reference(
+    moved_job, away, tmp_path, monkeypatch
+):
     d, src, m, leak = moved_job
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
     (tmp_path / "temp").mkdir()
@@ -46,9 +48,9 @@ def test_a_job_whose_original_was_moved_is_traced_against_its_reference(moved_jo
     assert o.answer is Answer.MATCH and o.trace.accused == ("Name Two",)
     assert o.trace.used_reference and o.tried[0].reference
     w = words(o, None)
-    assert ("read against the job's saved reference, because its original film was not found" in w.how), w.how
+    assert "read against the job's saved reference, because its original film was not found" in w.how, w.how
     assert list((tmp_path / "temp").iterdir()) == [], "the opened reference is removed when the search ends"
-    again = run(d, leak, m, tmp_path / "cache")          # its film's track was kept: the same answer
+    again = run(d, leak, m, tmp_path / "cache")  # its film's track was kept: the same answer
     assert again.answer is Answer.MATCH and again.trace.accused == ("Name Two",)
 
 
@@ -62,7 +64,9 @@ def test_with_the_reference_gone_too_it_needs_the_original_as_before(moved_job, 
         shutil.move(tmp_path / "ref", sealed)
     assert o.answer is Answer.NEEDS_ORIGINAL and o.trace is None
     p = o.tried[0].problem
-    assert p.kind is ProblemKind.MISSING_ORIGINAL and "saved reference is not beside its key file" in p.message
+    assert (
+        p.kind is ProblemKind.MISSING_ORIGINAL and "saved reference is not beside its key file" in p.message
+    )
     assert relink_plan(Library(()), (Job(m),), o.tried, m, d / "elsewhere.mp4"), "Relink Original is offered"
 
 
@@ -107,7 +111,7 @@ def test_an_original_replaced_in_place_is_traced_against_the_reference(moved_job
     is for a job with neither. Also when the film's track was kept by an earlier search, so the
     file is first read whole when the mark is."""
     d, src, m, leak = moved_job
-    before = run(d, leak, m, tmp_path / "kept")            # with the original at hand: its track is kept
+    before = run(d, leak, m, tmp_path / "kept")  # with the original at hand: its track is kept
     assert before.answer is Answer.MATCH and not before.trace.used_reference
     request.getfixturevalue("replaced")
     for cache in ("fresh", "kept"):

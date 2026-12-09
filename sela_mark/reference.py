@@ -22,6 +22,7 @@ The encoder writes to a pipe, never to a file: Matroska is written as a stream w
 seek (no index at the end), which ffmpeg still seeks in quickly at this size; it also carries any sound
 the source has, which MPEG-TS would not (PCM, for one).
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -36,20 +37,21 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Callable, Iterable, Iterator
+from typing import BinaryIO
 
 from .errors import DiskFull, ReferenceDamaged, ReferenceFailed
 from .progress import Cancelled, CancelToken, check
 
-MAGIC = b"SELAMARK-REF\x00\x00\x00\x01"       # the format, version 1
+MAGIC = b"SELAMARK-REF\x00\x00\x00\x01"  # the format, version 1
 SALT, NONCE, TAG = 16, 12, 16
 HEADER_LEN = len(MAGIC) + SALT
-CHUNK = 1 << 20                              # bytes of the film per sealed chunk
-INFO = b"selamark saved reference v1"        # HKDF's info: a reference key is used for nothing else
-PREFIX = "selamark-reference-"               # the private folders an open reference lives in
-OWNER = "owner.pid"                          # in each: the process that opened it
+CHUNK = 1 << 20  # bytes of the film per sealed chunk
+INFO = b"selamark saved reference v1"  # HKDF's info: a reference key is used for nothing else
+PREFIX = "selamark-reference-"  # the private folders an open reference lives in
+OWNER = "owner.pid"  # in each: the process that opened it
 
 # The encode, chosen by measurement (work notes in the commit): CRF 20 with the veryfast preset keeps
 # the trace's score within a few percent of the original's and costs about 5 s per 2 minutes of 2K film
@@ -57,7 +59,15 @@ OWNER = "owner.pid"                          # in each: the process that opened 
 # never starved of bits (x264 has no minimum bit rate in its constant-quality mode).
 CRF, PRESET, QP_MAX = 20, "veryfast", 26
 
-FIELDS = {"file": str, "sha256": str, "size": int, "plain_sha256": str, "chain": str, "width": int, "height": int}
+FIELDS = {
+    "file": str,
+    "sha256": str,
+    "size": int,
+    "plain_sha256": str,
+    "chain": str,
+    "width": int,
+    "height": int,
+}
 
 
 # ---------- the encrypted format ----------
@@ -66,6 +76,7 @@ FIELDS = {"file": str, "sha256": str, "size": int, "plain_sha256": str, "chain":
 def _key(job_key: bytes, salt: bytes) -> bytes:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=INFO).derive(job_key)
 
 
@@ -73,12 +84,15 @@ def _aad(header: bytes, index: int, last: bool) -> bytes:
     return header + struct.pack(">QB", index, 1 if last else 0)
 
 
-def seal(parts: Iterable[bytes], out: BinaryIO, job_key: bytes, between: Callable[[], None] | None = None) -> int:
+def seal(
+    parts: Iterable[bytes], out: BinaryIO, job_key: bytes, between: Callable[[], None] | None = None
+) -> int:
     """Encrypt the bytes `parts` gives, in order, to `out`; return the bytes written. Streamed: at most
     two chunks are held. `between` runs once per part read (a cancel check, progress)."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     header = MAGIC + os.urandom(SALT)
-    aes = AESGCM(_key(job_key, header[len(MAGIC):]))
+    aes = AESGCM(_key(job_key, header[len(MAGIC) :]))
     out.write(header)
     written, index, buf = len(header), 0, bytearray()
 
@@ -92,7 +106,7 @@ def seal(parts: Iterable[bytes], out: BinaryIO, job_key: bytes, between: Callabl
         if between:
             between()
         buf += part
-        while len(buf) > CHUNK:                 # strictly more: the chunk that ends the film is sealed last
+        while len(buf) > CHUNK:  # strictly more: the chunk that ends the film is sealed last
             written += put(bytes(buf[:CHUNK]), False)
             del buf[:CHUNK]
             index += 1
@@ -105,12 +119,13 @@ def unseal(src: BinaryIO, job_key: bytes) -> Iterator[bytes]:
     file that is not a reference, was changed, cut short or reordered, or is not this job's."""
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     header = src.read(HEADER_LEN)
     if len(header) < HEADER_LEN or not header.startswith(MAGIC[:12]):
         raise ReferenceDamaged("it is not a saved reference")
     if not header.startswith(MAGIC):
         raise ReferenceDamaged("it was saved by a later version of SELAMARK")
-    aes = AESGCM(_key(job_key, header[len(MAGIC):]))
+    aes = AESGCM(_key(job_key, header[len(MAGIC) :]))
     step = NONCE + CHUNK + TAG
     index, record = 0, src.read(step)
     while True:
@@ -121,9 +136,12 @@ def unseal(src: BinaryIO, job_key: bytes) -> Iterator[bytes]:
         try:
             data = aes.decrypt(record[:NONCE], record[NONCE:], _aad(header, index, last))
         except InvalidTag:
-            raise ReferenceDamaged("it was changed or cut short since it was saved, or it is another job's "
-                                   "(its key does not open it)" if index == 0 else
-                                   "it was changed or cut short since it was saved") from None
+            raise ReferenceDamaged(
+                "it was changed or cut short since it was saved, or it is another job's "
+                "(its key does not open it)"
+                if index == 0
+                else "it was changed or cut short since it was saved"
+            ) from None
         yield data
         if last:
             return
@@ -139,8 +157,9 @@ def check_field(d) -> list[str]:
         return ["reference"]
     bad = [k for k, t in FIELDS.items() if not isinstance(d.get(k), t) or isinstance(d.get(k), bool)]
     name = d.get("file")
-    if isinstance(name, str) and (not name or name in (".", "..") or any(c in name for c in "/\\:\0")
-                                  or Path(name).name != name):
+    if isinstance(name, str) and (
+        not name or name in (".", "..") or any(c in name for c in "/\\:\0") or Path(name).name != name
+    ):
         bad.append("file")
     for k in ("sha256", "plain_sha256"):
         if isinstance(d.get(k), str) and not re.fullmatch(r"[0-9a-f]{64}", d[k]):
@@ -154,19 +173,22 @@ def check_field(d) -> list[str]:
 def file_name(manifest_path: Path) -> str:
     """The reference's name beside its key file: `<job>.reference` for `<job>.manifest.json`."""
     name = Path(manifest_path).name
-    return (name[:-len(".manifest.json")] if name.endswith(".manifest.json") else Path(name).stem) + ".reference"
+    return (
+        name[: -len(".manifest.json")] if name.endswith(".manifest.json") else Path(name).stem
+    ) + ".reference"
 
 
 class Status(enum.Enum):
-    NONE = "none"           # the job has no reference (made before it, or with it switched off)
-    SAVED = "saved"         # there, of the size it was saved at (proven only when opened)
-    MISSING = "missing"     # the key file names one that is not beside it
-    DAMAGED = "damaged"     # there, but not of the size it was saved at
+    NONE = "none"  # the job has no reference (made before it, or with it switched off)
+    SAVED = "saved"  # there, of the size it was saved at (proven only when opened)
+    MISSING = "missing"  # the key file names one that is not beside it
+    DAMAGED = "damaged"  # there, but not of the size it was saved at
 
 
 def status(manifest_path: Path) -> Status:
     """Whether a job's reference is there, at a glance (no decryption: a trace proves it)."""
     from .embed import Manifest
+
     m = Manifest.load(manifest_path)
     if m.reference is None:
         return Status.NONE
@@ -183,11 +205,14 @@ def status(manifest_path: Path) -> Status:
 @dataclass
 class _Progress:
     """ffmpeg's `-progress` lines, read on a thread: how far the encode is, and the last of what it said."""
+
     seconds: float = 0.0
 
     def start(self, stream) -> None:
         self._tail: list[str] = []
-        self._thread = threading.Thread(target=self._read, args=(stream,), daemon=True, name="selamark-reference")
+        self._thread = threading.Thread(
+            target=self._read, args=(stream,), daemon=True, name="selamark-reference"
+        )
         self._thread.start()
 
     def _read(self, stream) -> None:
@@ -208,13 +233,31 @@ class _Progress:
 
 
 def encoder_args() -> list[str]:
-    return ["-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF), "-x264-params", f"qpmax={QP_MAX}",
-            "-pix_fmt", "yuv420p"]
+    return [
+        "-c:v",
+        "libx264",
+        "-preset",
+        PRESET,
+        "-crf",
+        str(CRF),
+        "-x264-params",
+        f"qpmax={QP_MAX}",
+        "-pix_fmt",
+        "yuv420p",
+    ]
 
 
-def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Callable[[float], None] | None = None,
-          cancel: CancelToken | None = None, run_id: str | None = None,
-          before_naming: Callable[[], None] | None = None) -> dict:
+def write(
+    source: Path,
+    chain: str,
+    info,
+    out_path: Path,
+    key: bytes,
+    tick: Callable[[float], None] | None = None,
+    cancel: CancelToken | None = None,
+    run_id: str | None = None,
+    before_naming: Callable[[], None] | None = None,
+) -> dict:
     """Make the encrypted reference of `source` at `out_path`; return the key file's field for it.
 
     `chain` is the job's own (the frames every copy was made from) and `info` the source's `probe`.
@@ -227,15 +270,43 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
     `DiskFull` when the drive fills, `ReferenceFailed` when ffmpeg cannot make it."""
     from .detect import WORK_W
     from .video import _popen, ffmpeg_paths, working_size
+
     out_path = Path(out_path)
     w, h = working_size(info, WORK_W)
     vf = ",".join(([chain] if chain else []) + [f"scale={w}:{h}:flags=area", "format=yuv420p"])
-    cmd = [ffmpeg_paths()[0], "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:2", "-i", str(source),
-           "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, *encoder_args(), "-c:a", "copy", "-sn", "-dn",
-           "-map_metadata", "-1", "-map_chapters", "-1",
-           # The film's own timeline, unshifted: Matroska would otherwise move the picture later by the
-           # encoder's or the sound's lead-in, and a whole read would then begin with a repeated frame.
-           "-avoid_negative_ts", "disabled", "-f", "matroska", "pipe:1"]
+    cmd = [
+        ffmpeg_paths()[0],
+        "-v",
+        "error",
+        "-nostdin",
+        "-nostats",
+        "-progress",
+        "pipe:2",
+        "-i",
+        str(source),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        "-vf",
+        vf,
+        *encoder_args(),
+        "-c:a",
+        "copy",
+        "-sn",
+        "-dn",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        # The film's own timeline, unshifted: Matroska would otherwise move the picture later by the
+        # encoder's or the sound's lead-in, and a whole read would then begin with a repeated frame.
+        "-avoid_negative_ts",
+        "disabled",
+        "-f",
+        "matroska",
+        "pipe:1",
+    ]
     run = run_id if run_id and re.fullmatch(r"[0-9a-f]{8}", run_id) else os.urandom(4).hex()
     tmp = out_path.with_name(f"{out_path.name}.{run}.tmp")
     proc = _popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -266,6 +337,7 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
         except OSError as e:
             if e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)) or _full(out_path.parent):
                 from .embed import free_space
+
                 raise DiskFull(out_path.parent, free_space(out_path.parent) or 0) from e
             raise
         rc = proc.wait()
@@ -288,8 +360,15 @@ def write(source: Path, chain: str, info, out_path: Path, key: bytes, tick: Call
         if not ok:
             tmp.unlink(missing_ok=True)
     fps = info.fps
-    return {"file": out_path.name, "sha256": enc.hexdigest(), "size": size, "plain_sha256": plain.hexdigest(),
-            "chain": read_chain(fps), "width": w, "height": h}
+    return {
+        "file": out_path.name,
+        "sha256": enc.hexdigest(),
+        "size": size,
+        "plain_sha256": plain.hexdigest(),
+        "chain": read_chain(fps),
+        "width": w,
+        "height": h,
+    }
 
 
 def read_chain(fps) -> str:
@@ -318,8 +397,13 @@ def _clear_left(manifest_path: Path) -> None:
                 q.unlink(missing_ok=True)
 
 
-def make(manifest_path: Path, original: Path | None = None, progress=None, cancel: CancelToken | None = None,
-         force: bool = False) -> dict:
+def make(
+    manifest_path: Path,
+    original: Path | None = None,
+    progress=None,
+    cancel: CancelToken | None = None,
+    force: bool = False,
+) -> dict:
     """Save a reference for a job made without one, from its original film (the file its copies were
     made from: checked by its SHA-256 first, `OriginalDiffers` otherwise). The film must be the same
     file from the moment it is checked until the reference is whole (`ReferenceNotMade` otherwise, and
@@ -331,6 +415,7 @@ def make(manifest_path: Path, original: Path | None = None, progress=None, cance
     from .errors import OriginalDiffers, ReferenceNotMade
     from .progress import Meter
     from .video import probe, source_chain
+
     manifest_path = Path(manifest_path)
     _clear_left(manifest_path)
     m = Manifest.load(manifest_path)
@@ -349,13 +434,21 @@ def make(manifest_path: Path, original: Path | None = None, progress=None, cance
         if identity(original) != film:
             raise ReferenceNotMade(FILM_CHANGED)
 
-    field = write(original, chain, info, out, m.key, meter.counter("reference", max(info.duration, 1e-3)), cancel,
-                  before_naming=still)
+    field = write(
+        original,
+        chain,
+        info,
+        out,
+        m.key,
+        meter.counter("reference", max(info.duration, 1e-3)),
+        cancel,
+        before_naming=still,
+    )
     try:
         if identity(manifest_path) != before:
             raise RuntimeError("the key file changed while its reference was made; nothing was changed")
         m.reference = field
-        m.save(manifest_path)                     # a new file, then replace: the old one is whole until then
+        m.save(manifest_path)  # a new file, then replace: the old one is whole until then
     except BaseException:
         out.unlink(missing_ok=True)
         raise
@@ -370,17 +463,18 @@ def _alive(pid: int) -> bool:
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
+
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         k32.OpenProcess.restype = wintypes.HANDLE
         k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
-            return ctypes.get_last_error() != 87           # ERROR_INVALID_PARAMETER: no such process
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such process
         try:
             code = wintypes.DWORD()
-            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259   # STILL_ACTIVE
+            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259  # STILL_ACTIVE
         finally:
             k32.CloseHandle(h)
     try:
@@ -410,13 +504,14 @@ def opened(manifest_path: Path) -> Iterator[Path]:
     a cancel. `ReferenceDamaged` when it does not open as this job's reference (changed, cut short,
     another job's), FileNotFoundError when it is not there, ValueError when the job has none."""
     from .embed import Manifest
+
     m = Manifest.load(manifest_path)
     if m.reference is None:
         raise ValueError(f"job {m.job} has no saved reference")
     sealed = Path(manifest_path).parent / m.reference["file"]
     if sealed.stat().st_size != m.reference["size"]:
         raise ReferenceDamaged("it is not the size it was saved at", sealed)
-    folder = Path(tempfile.mkdtemp(prefix=PREFIX))          # private: only this user may enter it
+    folder = Path(tempfile.mkdtemp(prefix=PREFIX))  # private: only this user may enter it
     try:
         (folder / OWNER).write_text(str(os.getpid()), encoding="ascii")
         path = folder / "reference.mkv"
@@ -430,6 +525,7 @@ def opened(manifest_path: Path) -> Iterator[Path]:
                 b = self.f.read(n)
                 enc.update(b)
                 return b
+
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
         with open(sealed, "rb") as src, os.fdopen(fd, "wb") as out:
             try:
@@ -460,7 +556,7 @@ def sweep(root: Path | None = None) -> list[Path]:
             pid = int((folder / OWNER).read_text(encoding="ascii").strip())
         except (OSError, ValueError):
             pid = None
-            with contextlib.suppress(OSError):        # one being opened this moment has no owner yet
+            with contextlib.suppress(OSError):  # one being opened this moment has no owner yet
                 if time.time() - folder.stat().st_mtime < 60:
                     continue
         if pid is not None and (pid == os.getpid() or _alive(pid)):
@@ -470,4 +566,4 @@ def sweep(root: Path | None = None) -> list[Path]:
     return removed
 
 
-__all__ = ["CHUNK", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write", "Cancelled"]
+__all__ = ["CHUNK", "Cancelled", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write"]

@@ -1,14 +1,37 @@
 """The app's domain rules, without Qt or the engine."""
+
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
 from sela_mark.progress import Batch
-from selamark_app.model import (CancelledEv, ClipFacts, Failed, Finished, IllegalTransition, Library, LibraryEntry,
-                                Phase, Preferences, Problem, ProblemKind, Progressed, RecipientRow, RenderOutcome,
-                                RowStatus, Run, add_names, estimate_render, folder_problem, job_problems, parse_names,
-                                rename, rows_for_progress, timecode)
+from selamark_app.model import (
+    CancelledEv,
+    ClipFacts,
+    Failed,
+    Finished,
+    IllegalTransition,
+    Library,
+    LibraryEntry,
+    Phase,
+    Preferences,
+    Problem,
+    ProblemKind,
+    Progressed,
+    RecipientRow,
+    RenderOutcome,
+    RowStatus,
+    Run,
+    add_names,
+    estimate_render,
+    folder_problem,
+    job_problems,
+    parse_names,
+    rename,
+    rows_for_progress,
+    timecode,
+)
 
 
 def test_run_moves_through_its_phases():
@@ -40,8 +63,10 @@ def test_an_edit_returns_a_finished_run_to_idle_and_leaves_a_busy_one_alone():
     done = Run().start(0.0).apply(Finished(RenderOutcome(Path("m"), (Path("c"),))))
     back = done.edited()
     assert back.phase is Phase.IDLE and back.outcome is None and back.done == 0.0
-    for ended in (Run().start(0.0).apply(Failed(Problem(ProblemKind.LOCKED, "locked"))),
-                  Run().start(0.0).cancel().apply(CancelledEv())):
+    for ended in (
+        Run().start(0.0).apply(Failed(Problem(ProblemKind.LOCKED, "locked"))),
+        Run().start(0.0).cancel().apply(CancelledEv()),
+    ):
         assert ended.edited().phase is Phase.IDLE
     running = Run().start(0.0)
     assert running.edited() is running, "the running job keeps the form it started from"
@@ -64,8 +89,9 @@ def test_render_estimate_scales_with_the_job_and_flags_a_long_one():
     assert estimate_render(clip(60), 10, "x264", 17).bytes == pytest.approx(10 * one.bytes)
     assert estimate_render(clip(120), 1, "x264", 17).seconds == pytest.approx(2 * one.seconds)
     video = estimate_render(clip(60, audio=False), 1, "x264", 17).bytes
-    assert estimate_render(clip(60, audio=False), 1, "x264", 23).bytes == pytest.approx(video / 2, rel=0.01), \
-        "6 steps of quality halve the size"
+    assert estimate_render(clip(60, audio=False), 1, "x264", 23).bytes == pytest.approx(
+        video / 2, rel=0.01
+    ), "6 steps of quality halve the size"
     assert 50e6 < video < 200e6, "a minute of 1080p at quality 17 is tens of MB"
     assert not estimate_render(clip(12, 640, 360), 3, "x264", 17).long
     assert estimate_render(clip(2 * 3600), 10, "nvenc", 17).long, "ten copies of a feature film"
@@ -84,7 +110,7 @@ def test_names_refuse_empty_and_duplicates():
 
 def test_parse_names_from_paste_txt_and_csv():
     assert parse_names("Name One\r\n\r\nName Two\tx\n") == ["Name One", "Name Two"]
-    assert parse_names("﻿Name,Email\nName One,a@b\n\"Two, Jr\",c@d\n", csv_like=True) == ["Name One", "Two, Jr"]
+    assert parse_names('﻿Name,Email\nName One,a@b\n"Two, Jr",c@d\n', csv_like=True) == ["Name One", "Two, Jr"]
     assert parse_names("الاسم;x\nاسم تجريبي;y\n", csv_like=True) == ["اسم تجريبي"]
 
 
@@ -127,8 +153,14 @@ def test_preferences_parse_and_never_keep_keys_inside_copies(tmp_path):
 
 
 def test_library_round_trip_skips_bad_entries(tmp_path):
-    e = LibraryEntry(tmp_path / "k" / "j.manifest.json", "j", "2026-12-03T10:00:00+03:00", tmp_path / "s.mp4",
-                     ("Name One", "اسم تجريبي"), None)
+    e = LibraryEntry(
+        tmp_path / "k" / "j.manifest.json",
+        "j",
+        "2026-12-03T10:00:00+03:00",
+        tmp_path / "s.mp4",
+        ("Name One", "اسم تجريبي"),
+        None,
+    )
     lib = Library().put(e)
     text = lib.dumps().replace('"jobs": [', '"jobs": [{"job": "broken"}, ')
     back = Library.loads(text)

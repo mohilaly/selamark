@@ -1,5 +1,6 @@
 """The Windows build fails when Inno Setup fails, and never reports an installer left from an
 earlier build as this one. ISCC here is a small .cmd standing in for it."""
+
 import os
 import shutil
 import subprocess
@@ -9,8 +10,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
-pytestmark = pytest.mark.skipif(sys.platform != "win32" or not shutil.which("pwsh"),
-                                reason="the Windows installer is made on Windows, with PowerShell 7")
+pytestmark = pytest.mark.skipif(
+    sys.platform != "win32" or not shutil.which("pwsh"),
+    reason="the Windows installer is made on Windows, with PowerShell 7",
+)
 
 
 def make_installer(tmp_path, iscc_body: str):
@@ -20,10 +23,27 @@ def make_installer(tmp_path, iscc_body: str):
     out = tmp_path / "dist"
     out.mkdir(exist_ok=True)
     (tmp_path / "app").mkdir(exist_ok=True)
-    return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(ROOT / "packaging" / "make_installer.ps1"),
-                           "-Version", "9.9.9", "-SourceDir", str(tmp_path / "app"), "-OutDir", str(out),
-                           "-Iscc", str(iscc)], capture_output=True, text=True, timeout=120,
-                          env=dict(os.environ, SETUP=str(out / "selamark-9.9.9-win64-setup.exe"))),         out / "selamark-9.9.9-win64-setup.exe"
+    return subprocess.run(
+        [
+            "pwsh",
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(ROOT / "packaging" / "make_installer.ps1"),
+            "-Version",
+            "9.9.9",
+            "-SourceDir",
+            str(tmp_path / "app"),
+            "-OutDir",
+            str(out),
+            "-Iscc",
+            str(iscc),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=dict(os.environ, SETUP=str(out / "selamark-9.9.9-win64-setup.exe")),
+    ), out / "selamark-9.9.9-win64-setup.exe"
 
 
 def test_a_failed_iscc_fails_the_build_and_the_old_installer_is_not_reported(tmp_path):

@@ -6,6 +6,7 @@ sites, whose terms forbid downloading. A redirect is followed, but never to this
 local network (`refuse_local`; a test serving from 127.0.0.1 turns it off), nor to a video site. A
 file larger than the cap (the free space less a margin, at most 20 GB) stops with a sentence, and
 a fetch that fails or is cancelled leaves no partial file."""
+
 from __future__ import annotations
 
 import ipaddress
@@ -17,21 +18,38 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .model import size_text
 
-HARD_CAP = 20e9                 # bytes: never more than this, whatever the free space
-KEEP_FREE = 2e9                 # bytes left free on the cache's disk after a fetch
+HARD_CAP = 20e9  # bytes: never more than this, whatever the free space
+KEEP_FREE = 2e9  # bytes left free on the cache's disk after a fetch
 TIMEOUT_S = 20.0
-PAGE_HOSTS = ("youtube.com", "youtu.be", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "x.com",
-              "twitter.com", "t.me", "vimeo.com", "dailymotion.com")
-PAGE_WORDS = ("This is a page, not a video file. SELAMARK does not download from video sites. Download the video "
-              "yourself where the site allows it, then drop the file here.")
-LINK_WORDS = "Paste a direct link to a video file, starting with http:// or https://, with no name or password in it."
-LOCAL_WORDS = ("The link sent SELAMARK on to this computer or the local network, which it does not follow. Download "
-               "the file yourself, then drop it here.")
+PAGE_HOSTS = (
+    "youtube.com",
+    "youtu.be",
+    "facebook.com",
+    "fb.watch",
+    "instagram.com",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "t.me",
+    "vimeo.com",
+    "dailymotion.com",
+)
+PAGE_WORDS = (
+    "This is a page, not a video file. SELAMARK does not download from video sites. Download the video "
+    "yourself where the site allows it, then drop the file here."
+)
+LINK_WORDS = (
+    "Paste a direct link to a video file, starting with http:// or https://, with no name or password in it."
+)
+LOCAL_WORDS = (
+    "The link sent SELAMARK on to this computer or the local network, which it does not follow. Download "
+    "the file yourself, then drop it here."
+)
 NO_FILE_WORDS = "This link does not give a video file. Paste a link that ends at the file itself."
 
 
@@ -45,16 +63,21 @@ class FetchCancelled(Exception):
 
 def user_agent() -> str:
     from sela_mark import __version__
+
     return f"SELAMARK/{__version__}"
 
 
 def too_big_words(cap: float, by_disk: bool) -> str:
     if by_disk:
-        return (f"The file at this link is larger than this computer's free space leaves room for ({size_text(cap)} "
-                "now, keeping some space free). Make room, or download it yourself to a drive with more space, "
-                "then drop it here.")
-    return (f"The file at this link is larger than SELAMARK fetches (at most {size_text(cap)}). Download it "
-            "yourself, then drop it here.")
+        return (
+            f"The file at this link is larger than this computer's free space leaves room for ({size_text(cap)} "
+            "now, keeping some space free). Make room, or download it yourself to a drive with more space, "
+            "then drop it here."
+        )
+    return (
+        f"The file at this link is larger than SELAMARK fetches (at most {size_text(cap)}). Download it "
+        "yourself, then drop it here."
+    )
 
 
 def size_cap(folder: Path, free: float | None = None) -> tuple[float, bool]:
@@ -106,7 +129,7 @@ def checked_link(url: str) -> urllib.parse.SplitResult:
     """The link, when it is one SELAMARK fetches; FetchError otherwise. A video site is a page."""
     try:
         parts = urllib.parse.urlsplit(url.strip())
-        parts.port                                      # noqa: B018 - a port that is not a number raises
+        parts.port
     except ValueError:
         raise FetchError(LINK_WORDS) from None
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
@@ -128,12 +151,13 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
             raise FetchError(LOCAL_WORDS)
         new = super().redirect_request(req, fp, code, msg, headers, target)
         if fp is not None:
-            fp.close()                      # its body is never read
+            fp.close()  # its body is never read
         return new
 
 
 def _tls() -> ssl.SSLContext:
-    from .update import tls             # the system's trusted roots, also in a frozen app on macOS
+    from .update import tls  # the system's trusted roots, also in a frozen app on macOS
+
     return tls()
 
 
@@ -160,9 +184,16 @@ def _not_video(kind: str) -> str | None:
     return None
 
 
-def fetch(url: str, folder: Path, *, cancel: threading.Event | None = None,
-          progress: Callable[[int, int], None] | None = None, cap: float | None = None, refuse_local: bool = True,
-          timeout: float = TIMEOUT_S) -> Path:
+def fetch(
+    url: str,
+    folder: Path,
+    *,
+    cancel: threading.Event | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    cap: float | None = None,
+    refuse_local: bool = True,
+    timeout: float = TIMEOUT_S,
+) -> Path:
     """Fetch the video file at `url` into `folder` and give its path. FetchError says why not;
     FetchCancelled when `cancel` was set. Either way nothing is left in `folder`."""
     checked_link(url)
@@ -170,7 +201,9 @@ def fetch(url: str, folder: Path, *, cancel: threading.Event | None = None,
     by_disk = False
     if cap is None:
         cap, by_disk = size_cap(folder)
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_tls()), _Redirects(refuse_local))
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_tls()), _Redirects(refuse_local)
+    )
     request = urllib.request.Request(url.strip(), headers={"User-Agent": user_agent(), "Accept": "*/*"})
     part: Path | None = None
     try:
@@ -180,7 +213,11 @@ def fetch(url: str, folder: Path, *, cancel: threading.Event | None = None,
                 raise FetchError(PAGE_WORDS)
             if (why := _not_video(r.headers.get("Content-Type") or "")) is not None:
                 raise FetchError(why)
-            total = int(r.headers.get("Content-Length") or 0) if (r.headers.get("Content-Length") or "").isdigit() else 0
+            total = (
+                int(r.headers.get("Content-Length") or 0)
+                if (r.headers.get("Content-Length") or "").isdigit()
+                else 0
+            )
             if total > cap:
                 raise FetchError(too_big_words(cap, by_disk))
             path = file_name(final, folder)
@@ -211,13 +248,16 @@ def fetch(url: str, folder: Path, *, cancel: threading.Event | None = None,
             part = None
             return path
     except urllib.error.HTTPError as e:
-        raise FetchError(f"The site answered {e.code} ({e.reason}): there is no file to fetch at this link.") from None
+        raise FetchError(
+            f"The site answered {e.code} ({e.reason}): there is no file to fetch at this link."
+        ) from None
     except (urllib.error.URLError, OSError, ssl.SSLError) as e:
         reason = getattr(e, "reason", e)
         if isinstance(reason, (FetchError, FetchCancelled)):
             raise reason from None
-        raise FetchError(f"The link could not be reached: {reason}. Check the link and the connection, and try "
-                         "again.") from None
+        raise FetchError(
+            f"The link could not be reached: {reason}. Check the link and the connection, and try again."
+        ) from None
     finally:
         if part is not None:
             part.unlink(missing_ok=True)

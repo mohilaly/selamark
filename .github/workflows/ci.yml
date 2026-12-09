@@ -99,8 +99,8 @@ jobs:
         run: python packaging/fetch_ffmpeg.py --ensure windows
       - name: Install
         run: uv sync --frozen --python "${{ steps.py.outputs.python-path }}"
-      - name: Fast lane
-        run: uv run --frozen --no-sync pytest -q -m "not slow" -p no:cacheprovider
+      - name: The project's check (public, format, lint, fast lane)
+        run: python check.py
 
   fast-lane-macos:
     name: Fast lane (macos-15)
@@ -144,5 +144,5 @@ jobs:
           if-no-files-found: ignore
       - name: Install
         run: uv sync --frozen --python "${{ steps.py.outputs.python-path }}"
-      - name: Fast lane
-        run: uv run --frozen --no-sync pytest -q -m "not slow" -p no:cacheprovider
+      - name: The project's check (public, format, lint, fast lane)
+        run: python check.py

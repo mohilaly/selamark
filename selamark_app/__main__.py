@@ -1,4 +1,5 @@
 """`python -m selamark_app`, and the frozen app's entry (packaging/launcher.py)."""
+
 import multiprocessing
 import sys
 
@@ -8,8 +9,10 @@ def main() -> int:
         from pathlib import Path
 
         from selamark_app.selftest import run as selftest
+
         return selftest(Path(sys.argv[2]))
     from selamark_app.app import run
+
     return run()
 
 

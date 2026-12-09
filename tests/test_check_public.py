@@ -1,5 +1,6 @@
 """tools/check_public.py stops a push that would publish something private. The private strings
 below are built by joining parts, so this file itself passes the check."""
+
 import importlib.util
 import sys
 from pathlib import Path
@@ -29,7 +30,9 @@ def test_a_denylisted_word_is_found_as_a_whole_word_in_any_case(tmp_path):
     assert cp.check_text("a.md", "job SF_20261204", d), "an underscore ends a word: job names are found"
     assert cp.check_text("a.md", "job SF ready", d)
     assert not cp.check_text("a.md", "the sf ready", d), "cs: is case-sensitive"
-    assert not cp.check_text("a.md", "SFX and Secret Filmmaker", d), "a word inside a longer word is not a hit"
+    assert not cp.check_text("a.md", "SFX and Secret Filmmaker", d), (
+        "a word inside a longer word is not a hit"
+    )
     assert cp.check_text("a.md", "copy_r001_SecretFilm.mp4", d), "re: finds names run together"
 
 
@@ -39,44 +42,61 @@ def test_a_term_ending_in_an_underscore_matches_as_a_prefix(tmp_path):
     assert not cp.check_text("a.md", "AXY_Budget", d)
 
 
-@pytest.mark.parametrize("line, what", [
-    ("C:" + "\\Users\\someone\\Desktop\\x.mp4", "a Windows user folder"),
-    ("see /" + "Users/someone/Library", "a macOS user folder"),
-    ("/" + "home/someone/films", "a Linux home folder"),
-    ("D:\\One" + "Drive - Studio\\Projects", "a cloud-drive folder"),
-    ("\\\\" + "nas01\\films", "a network share"),
-    ("mail me at some.one" + "@" + "studio.com", "an e-mail address"),
-    ("mail me at dll" + "@" + "studio.com", "an e-mail address"),
-    ("mail me at me" + "@" + "host.dll.studio.org", "an e-mail address"),
-    ("mail me at me" + "@" + "mail.dll-studio.com", "an e-mail address"),
-    ("-----BEGIN RSA " + "PRIVATE KEY-----", "a private key"),
-    ("token gh" + "p_" + "a" * 36, "an access token"),
-])
+@pytest.mark.parametrize(
+    "line, what",
+    [
+        ("C:" + "\\Users\\someone\\Desktop\\x.mp4", "a Windows user folder"),
+        ("see /" + "Users/someone/Library", "a macOS user folder"),
+        ("/" + "home/someone/films", "a Linux home folder"),
+        ("D:\\One" + "Drive - Studio\\Projects", "a cloud-drive folder"),
+        ("\\\\" + "nas01\\films", "a network share"),
+        ("mail me at some.one" + "@" + "studio.com", "an e-mail address"),
+        ("mail me at dll" + "@" + "studio.com", "an e-mail address"),
+        ("mail me at me" + "@" + "host.dll.studio.org", "an e-mail address"),
+        ("mail me at me" + "@" + "mail.dll-studio.com", "an e-mail address"),
+        ("-----BEGIN RSA " + "PRIVATE KEY-----", "a private key"),
+        ("token gh" + "p_" + "a" * 36, "an access token"),
+    ],
+)
 def test_generic_patterns_find_private_paths_addresses_and_keys(line, what):
     assert whats(cp.check_text("a.md", line, [])) == [what]
 
 
-@pytest.mark.parametrize("line", [
-    "C:" + "\\Users\\Public\\Documents",
-    "%LOCALAPPDATA%\\Programs\\selamark",
-    "~/Library/Application Support/SELA",
-    "/" + "Users/<you>/Downloads",
-    "/" + "home/runner/work",
-    "someone" + "@" + "example.com",
-    "https://github.com/owner/repo/releases",
-    "external 'OpenProcess" + "@" + "kernel32.dll stdcall';",
-])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "C:" + "\\Users\\Public\\Documents",
+        "%LOCALAPPDATA%\\Programs\\selamark",
+        "~/Library/Application Support/SELA",
+        "/" + "Users/<you>/Downloads",
+        "/" + "home/runner/work",
+        "someone" + "@" + "example.com",
+        "https://github.com/owner/repo/releases",
+        "external 'OpenProcess" + "@" + "kernel32.dll stdcall';",
+    ],
+)
 def test_ordinary_text_passes(line):
     assert cp.check_text("a.md", line, []) == []
 
 
 def test_files_that_must_never_be_committed():
-    files = [("keys/job.manifest" + ".json", b"{}"), ("keys/job.checks" + ".jsonl", b""),
-             ("clip.mp" + "4", b"\0\0"), ("docs/frame.pn" + "g", b"\0"), ("docs/images/mark.png", b"\0"),
-             ("selamark_app/assets/icons/app.png", b"\0"), ("notes/.env", b"X=1")]
+    files = [
+        ("keys/job.manifest" + ".json", b"{}"),
+        ("keys/job.checks" + ".jsonl", b""),
+        ("clip.mp" + "4", b"\0\0"),
+        ("docs/frame.pn" + "g", b"\0"),
+        ("docs/images/mark.png", b"\0"),
+        ("selamark_app/assets/icons/app.png", b"\0"),
+        ("notes/.env", b"X=1"),
+    ]
     hit = {h.where for h in cp.check_files(files, [])}
-    assert hit == {"keys/job.manifest" + ".json", "keys/job.checks" + ".jsonl", "clip.mp" + "4",
-                   "docs/frame.pn" + "g", "notes/.env"}
+    assert hit == {
+        "keys/job.manifest" + ".json",
+        "keys/job.checks" + ".jsonl",
+        "clip.mp" + "4",
+        "docs/frame.pn" + "g",
+        "notes/.env",
+    }
 
 
 def test_licence_files_may_carry_their_authors_addresses():
@@ -92,26 +112,32 @@ def test_this_repository_passes_its_generic_checks():
 
 # Words of a team's own process, not of the product: made-up lines of each kind. The parts are
 # joined so this file passes the check.
-@pytest.mark.parametrize("line", [
-    "The br" + "ief (1 Jan 2030): a sample. Come back " + "only at us" + "er test.",
-    "- **Page** (a sample, since the us" + "er test of 1 Jan 2030).",
-    "When you are done, tell the ag" + "ent: \"a sample\".",
-    "Co" + "uncil notes: a sample.",
-    "a sample rule (Sam" + ", 1 Jan 2030)",
-    "\"\"\"Case 1 (GP" + "T-5): a sample",
-    "\"\"\"As Op" + "us set it up: a sample",
-    "Case 2 (Gem" + "ini 3): a sample",
-])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The br" + "ief (1 Jan 2030): a sample. Come back " + "only at us" + "er test.",
+        "- **Page** (a sample, since the us" + "er test of 1 Jan 2030).",
+        "When you are done, tell the ag" + 'ent: "a sample".',
+        "Co" + "uncil notes: a sample.",
+        "a sample rule (Sam" + ", 1 Jan 2030)",
+        '"""Case 1 (GP' + "T-5): a sample",
+        '"""As Op' + "us set it up: a sample",
+        "Case 2 (Gem" + "ini 3): a sample",
+    ],
+)
 def test_internal_wording_is_found_without_a_denylist(line):
     assert cp.check_text("docs/a.md", line, []), line
 
 
-@pytest.mark.parametrize("line", [
-    "The results are taken in the suspect's order.",
-    "a User-Agent header",
-    "a sales agent's screener",
-    "## 0.8.0 (4 December 2026)",
-])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The results are taken in the suspect's order.",
+        "a User-Agent header",
+        "a sales agent's screener",
+        "## 0.8.0 (4 December 2026)",
+    ],
+)
 def test_ordinary_words_near_the_internal_ones_pass(line):
     assert cp.check_text("docs/a.md", line, []) == []
 
@@ -132,9 +158,23 @@ def _repo(tmp_path):
     repo.mkdir()
 
     def git(*args):
-        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c",
-                               "user.email=test" + "@" + "users.noreply.github.com", "-c", "commit.gpgsign=false",
-                               *args], check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test" + "@" + "users.noreply.github.com",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     git("init", "-q")
     (repo / "README.md").write_text("selamark\n", encoding="utf-8")
@@ -180,6 +220,7 @@ def test_names_match_the_same_way_on_every_system():
     any case."""
     mail = b"Copyright 2002 Some One <some.one" + b"@" + b"courtesan.com>"
     assert cp.check_files([("docs/my-license.txt", mail)], []), "not a licence file the exemption names"
-    assert cp.check_files([("packaging/licenses/ffmpeg-libraries.txt", mail)], []) == [], \
+    assert cp.check_files([("packaging/licenses/ffmpeg-libraries.txt", mail)], []) == [], (
         "the third-party licence texts the app ships"
+    )
     assert cp.check_files([("clips/Leak.MP" + "4", b"\0\0")], []), "a video, whatever the case of its name"

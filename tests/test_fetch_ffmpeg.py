@@ -2,6 +2,7 @@
 a source pinned by its commit or SHA-256 (or the system's own), and is attached to each release;
 the programs it makes are pinned by their SHA-256, so a cached or rebuilt ffmpeg that differs stops
 the build instead of shipping."""
+
 import hashlib
 import importlib.util
 import os
@@ -15,7 +16,7 @@ import pytest
 ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location("fetch_ffmpeg", ROOT / "packaging" / "fetch_ffmpeg.py")
 fetch_ffmpeg = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = fetch_ffmpeg       # its dataclass looks itself up there
+sys.modules[spec.name] = fetch_ffmpeg  # its dataclass looks itself up there
 spec.loader.exec_module(fetch_ffmpeg)
 
 PINNED = re.compile(r"[0-9a-f]{64}")
@@ -23,11 +24,13 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def is_pinned(s) -> bool:
-    return s.url.startswith("https://") and bool((s.commit and COMMIT.fullmatch(s.commit)) or
-                                                 (s.sha256 and PINNED.fullmatch(s.sha256)))
+    return s.url.startswith("https://") and bool(
+        (s.commit and COMMIT.fullmatch(s.commit)) or (s.sha256 and PINNED.fullmatch(s.sha256))
+    )
 
 
 # -- every library a build links is a pinned source ------------------------------------------------
+
 
 def test_every_library_each_build_links_is_a_source_pinned_by_commit_or_sha256():
     assert set(fetch_ffmpeg.LINKED) == {"windows", "macos"}
@@ -40,8 +43,11 @@ def test_every_library_each_build_links_is_a_source_pinned_by_commit_or_sha256()
 
 def enabled(system: str) -> list[str]:
     """The libraries a configuration turns on (--enable-indev=lavfi picks one of FFmpeg's own parts)."""
-    return [a.removeprefix("--enable-") for a in fetch_ffmpeg.CONFIGURE[system]
-            if a.startswith("--enable-") and "=" not in a and a not in ("--enable-gpl", "--enable-version3")]
+    return [
+        a.removeprefix("--enable-")
+        for a in fetch_ffmpeg.CONFIGURE[system]
+        if a.startswith("--enable-") and "=" not in a and a not in ("--enable-gpl", "--enable-version3")
+    ]
 
 
 @pytest.mark.parametrize("system", ["windows", "macos"])
@@ -54,8 +60,9 @@ def test_every_library_the_configuration_enables_is_a_pinned_source_or_the_syste
     for lib in enabled(system):
         owner = fetch_ffmpeg.EXTERNAL[system].get(lib)
         assert owner, f"{system}: --enable-{lib} names no source"
-        assert owner == "system" or (owner in fetch_ffmpeg.LINKED[system] and is_pinned(fetch_ffmpeg.SOURCES[owner])), \
-            f"{system}: --enable-{lib} is {owner}, not a pinned source of this build"
+        assert owner == "system" or (
+            owner in fetch_ffmpeg.LINKED[system] and is_pinned(fetch_ffmpeg.SOURCES[owner])
+        ), f"{system}: --enable-{lib} is {owner}, not a pinned source of this build"
     for lib in ("libx264", "libdav1d"):
         assert lib in enabled(system)
     assert ("nvenc" if system == "windows" else "videotoolbox") in enabled(system)
@@ -78,7 +85,9 @@ def test_the_toolchains_are_pinned():
     assert fetch_ffmpeg.XCODE == "/Applications/Xcode_16.4.app"
     assert fetch_ffmpeg.MACOS_MIN == "15.0"
     spec_text = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
-    assert f'"LSMinimumSystemVersion": "{fetch_ffmpeg.MACOS_MIN}"' in spec_text, "ffmpeg runs wherever the app does"
+    assert f'"LSMinimumSystemVersion": "{fetch_ffmpeg.MACOS_MIN}"' in spec_text, (
+        "ffmpeg runs wherever the app does"
+    )
 
 
 def test_the_programs_each_build_makes_are_pinned():
@@ -89,8 +98,12 @@ def test_the_programs_each_build_makes_are_pinned():
 
 # -- the linker's own account of what went in ------------------------------------------------------
 
-DIRS = {"ffmpeg": Path("/b/ffmpeg"), "prefix": Path("/b/prefix"), "toolchain": Path("/b/llvm-mingw"),
-        "system": (Path("/Applications/Xcode_16.4.app"), Path("/usr/lib"), Path("/System/Library"))}
+DIRS = {
+    "ffmpeg": Path("/b/ffmpeg"),
+    "prefix": Path("/b/prefix"),
+    "toolchain": Path("/b/llvm-mingw"),
+    "system": (Path("/Applications/Xcode_16.4.app"), Path("/usr/lib"), Path("/System/Library")),
+}
 
 MINGW_LIB = "/b/llvm-mingw/x86_64-w64-mingw32/lib/"
 # lld's --verbose log, as llvm-mingw's linker writes it: every file on the link line it reads, by
@@ -139,8 +152,9 @@ LD64_MAP = """\
 def test_every_file_a_build_links_comes_from_a_pinned_source():
     win = fetch_ffmpeg.link_owners(LLD_LOG, "windows", DIRS)
     assert set(win.values()) == {"ffmpeg", "x264", "dav1d", "zlib", "mingw-w64", "llvm-runtime"}, win
-    assert win["/b/prefix/lib/libx264.a"] == "x264" and win[MINGW_LIB + "libmingwex.a"] == "mingw-w64", \
+    assert win["/b/prefix/lib/libx264.a"] == "x264" and win[MINGW_LIB + "libmingwex.a"] == "mingw-w64", (
         "a loaded member counts as its archive, by the archive's path on the link line"
+    )
     assert win["libavcodec/libavcodec.a"] == "ffmpeg" and win["fftools/ffmpeg.o"] == "ffmpeg"
     assert MINGW_LIB + "libunwind.a" not in win, "an archive read but nothing taken from it adds nothing"
     assert fetch_ffmpeg.unpinned(win, "windows") == []
@@ -149,20 +163,37 @@ def test_every_file_a_build_links_comes_from_a_pinned_source():
     assert fetch_ffmpeg.unpinned(mac, "macos") == []
 
 
-@pytest.mark.parametrize("system, lines, text", [
-    ("windows", "ld.lld: Reading /usr/lib/x86_64-linux-gnu/libbz2.a\nld.lld: Loaded libbz2.a(bzlib.o) for BZ2_bzlibVersion\n",
-     "/usr/lib/x86_64-linux-gnu/libbz2.a"),
-    ("windows", "ld.lld: Reading /b/prefix/lib/libfoo.a\nld.lld: Loaded libfoo.a(foo.o) for foo\n", "/b/prefix/lib/libfoo.a"),
-    ("windows", f"ld.lld: Reading {MINGW_LIB}libomp.a\nld.lld: Loaded libomp.a(kmp.o) for __kmpc_fork_call\n",
-     "libomp.a"),                          # the toolchain's OpenMP runtime: its source is not attached
-    ("windows", f"ld.lld: Reading {MINGW_LIB}libc++.a\nld.lld: Loaded libc++.a(new.o) for _Znwy\n", None),
-    ("windows", "ld.lld: Reading /b/prefix/lib/libtwice.a\nld.lld: Reading /opt/libtwice.a\n"
-                "ld.lld: Loaded libtwice.a(x.o) for x\n", "libtwice.a"),
-    ("windows", "ld.lld: Loaded libghost.a(x.o) for x\n", "libghost.a"),
-    ("windows", "ld.lld: Reading /opt/other/thing.o\n", "/opt/other/thing.o"),
-    ("macos", "[  9] /opt/homebrew/lib/liblzma.a[1](lzma.o)\n", "/opt/homebrew/lib/liblzma.a"),
-    ("macos", "[  9] /b/prefix/lib/libdav1d.a[7](lib.c.o)\n", None),
-])
+@pytest.mark.parametrize(
+    "system, lines, text",
+    [
+        (
+            "windows",
+            "ld.lld: Reading /usr/lib/x86_64-linux-gnu/libbz2.a\nld.lld: Loaded libbz2.a(bzlib.o) for BZ2_bzlibVersion\n",
+            "/usr/lib/x86_64-linux-gnu/libbz2.a",
+        ),
+        (
+            "windows",
+            "ld.lld: Reading /b/prefix/lib/libfoo.a\nld.lld: Loaded libfoo.a(foo.o) for foo\n",
+            "/b/prefix/lib/libfoo.a",
+        ),
+        (
+            "windows",
+            f"ld.lld: Reading {MINGW_LIB}libomp.a\nld.lld: Loaded libomp.a(kmp.o) for __kmpc_fork_call\n",
+            "libomp.a",
+        ),  # the toolchain's OpenMP runtime: its source is not attached
+        ("windows", f"ld.lld: Reading {MINGW_LIB}libc++.a\nld.lld: Loaded libc++.a(new.o) for _Znwy\n", None),
+        (
+            "windows",
+            "ld.lld: Reading /b/prefix/lib/libtwice.a\nld.lld: Reading /opt/libtwice.a\n"
+            "ld.lld: Loaded libtwice.a(x.o) for x\n",
+            "libtwice.a",
+        ),
+        ("windows", "ld.lld: Loaded libghost.a(x.o) for x\n", "libghost.a"),
+        ("windows", "ld.lld: Reading /opt/other/thing.o\n", "/opt/other/thing.o"),
+        ("macos", "[  9] /opt/homebrew/lib/liblzma.a[1](lzma.o)\n", "/opt/homebrew/lib/liblzma.a"),
+        ("macos", "[  9] /b/prefix/lib/libdav1d.a[7](lib.c.o)\n", None),
+    ],
+)
 def test_a_library_from_no_pinned_source_stops_the_build(system, lines, text):
     """A library that came from somewhere else (installed on the build machine, built here but not
     pinned, part of the toolchain but not of the sources attached, an archive the log cannot tell
@@ -184,14 +215,24 @@ def test_a_link_log_that_names_nothing_is_refused():
         fetch_ffmpeg.check_links({"ffmpeg_g": "nothing here\n"}, "windows", DIRS)
 
 
-@pytest.mark.parametrize("system, deps, ok", [
-    ("windows", ["KERNEL32.dll", "bcrypt.dll", "api-ms-win-crt-runtime-l1-1-0.dll"], True),
-    ("windows", ["KERNEL32.dll", "libwinpthread-1.dll"], False),
-    ("windows", ["zlib1.dll"], False),
-    ("macos", ["/usr/lib/libSystem.B.dylib", "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox"], True),
-    ("macos", ["/opt/homebrew/opt/x264/lib/libx264.164.dylib"], False),
-    ("macos", ["@rpath/libdav1d.7.dylib"], False),
-])
+@pytest.mark.parametrize(
+    "system, deps, ok",
+    [
+        ("windows", ["KERNEL32.dll", "bcrypt.dll", "api-ms-win-crt-runtime-l1-1-0.dll"], True),
+        ("windows", ["KERNEL32.dll", "libwinpthread-1.dll"], False),
+        ("windows", ["zlib1.dll"], False),
+        (
+            "macos",
+            [
+                "/usr/lib/libSystem.B.dylib",
+                "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox",
+            ],
+            True,
+        ),
+        ("macos", ["/opt/homebrew/opt/x264/lib/libx264.164.dylib"], False),
+        ("macos", ["@rpath/libdav1d.7.dylib"], False),
+    ],
+)
 def test_the_programs_load_only_the_systems_own_libraries(system, deps, ok):
     assert (fetch_ffmpeg.foreign_libraries(deps, system) == []) is ok
 
@@ -207,13 +248,22 @@ def a_release(tmp_path, skip=(), wrong=(), unlisted=(), tarball="pinned"):
     gate's hashing reports the pin for it (or its own hash, with tarball="its own")."""
     out = tmp_path / "out"
     out.mkdir()
-    names = [f"selamark-{VERSION}-win64-setup.exe", f"selamark-{VERSION}-macos-arm64.dmg", *fetch_ffmpeg.assets()]
+    names = [
+        f"selamark-{VERSION}-win64-setup.exe",
+        f"selamark-{VERSION}-macos-arm64.dmg",
+        *fetch_ffmpeg.assets(),
+    ]
     pins = {s.asset: s.sha256 for s in fetch_ffmpeg.SOURCES.values() if s.sha256}
 
     def hashes(p: Path):
         if not p.is_file():
             return None
-        return pins[p.name] if p.name in pins and tarball == "pinned" else hashlib.sha256(p.read_bytes()).hexdigest()
+        return (
+            pins[p.name]
+            if p.name in pins and tarball == "pinned"
+            else hashlib.sha256(p.read_bytes()).hexdigest()
+        )
+
     lines = []
     for name in names:
         if name in skip:
@@ -222,8 +272,10 @@ def a_release(tmp_path, skip=(), wrong=(), unlisted=(), tarball="pinned"):
         if name not in unlisted:
             lines.append(f"{'0' * 64 if name in wrong else hashes(out / name)}  {name}")
     (out / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    notices = "\n".join(f"| [`{n}`](https://github.com/mohilaly/selamark/releases/download/v{VERSION}/{n}) | x |"
-                        for n in fetch_ffmpeg.assets())
+    notices = "\n".join(
+        f"| [`{n}`](https://github.com/mohilaly/selamark/releases/download/v{VERSION}/{n}) | x |"
+        for n in fetch_ffmpeg.assets()
+    )
     return out, notices, hashes
 
 
@@ -248,8 +300,12 @@ def test_the_release_carries_every_source_archive():
 @pytest.mark.parametrize("case", ["missing", "unlisted", "wrong hash", "not in the notices"])
 def test_the_gate_stops_a_release_without_one_of_its_sources(tmp_path, case):
     name = fetch_ffmpeg.SOURCES["x264"].asset
-    release = a_release(tmp_path, skip=[name] if case == "missing" else (), unlisted=[name] if case == "unlisted" else (),
-                        wrong=[name] if case == "wrong hash" else ())
+    release = a_release(
+        tmp_path,
+        skip=[name] if case == "missing" else (),
+        unlisted=[name] if case == "unlisted" else (),
+        wrong=[name] if case == "wrong hash" else (),
+    )
     notices = None
     if case == "not in the notices":
         notices = "\n".join(line for line in release[1].splitlines() if name not in line)
@@ -277,6 +333,7 @@ def test_the_gate_stops_a_release_without_its_installers(tmp_path):
 
 # -- the pinned build in packaging/ffmpeg ----------------------------------------------------------
 
+
 @pytest.fixture
 def stand_in(monkeypatch):
     """build() makes two small files, pinned as the windows build; it counts its runs."""
@@ -288,10 +345,17 @@ def stand_in(monkeypatch):
         (out / "ffmpeg.exe").write_bytes(b"ffmpeg")
         (out / "ffprobe.exe").write_bytes(b"ffprobe")
         return fetch_ffmpeg.check(system, out)
+
     monkeypatch.setattr(fetch_ffmpeg, "build", build)
     monkeypatch.setattr(fetch_ffmpeg, "can_build", lambda system: True)
-    monkeypatch.setitem(fetch_ffmpeg.BINARIES, "windows", {"ffmpeg.exe": hashlib.sha256(b"ffmpeg").hexdigest(),
-                                                           "ffprobe.exe": hashlib.sha256(b"ffprobe").hexdigest()})
+    monkeypatch.setitem(
+        fetch_ffmpeg.BINARIES,
+        "windows",
+        {
+            "ffmpeg.exe": hashlib.sha256(b"ffmpeg").hexdigest(),
+            "ffprobe.exe": hashlib.sha256(b"ffprobe").hexdigest(),
+        },
+    )
     return runs
 
 
@@ -305,7 +369,9 @@ def test_every_build_checks_the_ffmpeg_already_there(stand_in, tmp_path):
     assert stand_in == ["windows"], "the pinned build is kept as it is"
     (out / "ffmpeg.exe").write_bytes(b"another ffmpeg")
     fetch_ffmpeg.ensure("windows", out)
-    assert (out / "ffmpeg.exe").read_bytes() == b"ffmpeg" and len(stand_in) == 2, "a replaced ffmpeg is built again"
+    assert (out / "ffmpeg.exe").read_bytes() == b"ffmpeg" and len(stand_in) == 2, (
+        "a replaced ffmpeg is built again"
+    )
     (out / "ffprobe.exe").unlink()
     fetch_ffmpeg.ensure("windows", out)
     assert (out / "ffprobe.exe").read_bytes() == b"ffprobe" and len(stand_in) == 3, "a missing ffprobe too"
@@ -326,13 +392,17 @@ def test_where_it_cannot_be_built_the_message_says_how_to_get_it(tmp_path, monke
 def test_both_build_scripts_always_check():
     """Each build script runs the check as a line of its own: a comment naming it is not a check."""
     root = ROOT / "packaging"
-    win, mac = (root / "build_win.ps1").read_text(encoding="utf-8"), (root / "build_mac.sh").read_text(encoding="utf-8")
+    win, mac = (
+        (root / "build_win.ps1").read_text(encoding="utf-8"),
+        (root / "build_mac.sh").read_text(encoding="utf-8"),
+    )
     runs = re.compile(r"^uv run python packaging[\\/]fetch_ffmpeg\.py(\s|$)", re.M)
     assert runs.search(win) and "Test-Path packaging\\ffmpeg" not in win
     assert runs.search(mac) and "[ -x packaging/ffmpeg" not in mac
 
 
 # -- the real build, where this machine has it -----------------------------------------------------
+
 
 def the_pinned_build() -> tuple[str, Path]:
     system = "windows" if sys.platform == "win32" else "macos" if sys.platform == "darwin" else None
@@ -352,18 +422,32 @@ def test_the_pinned_build_loads_only_the_systems_own_libraries():
     system, d = the_pinned_build()
     for name in fetch_ffmpeg.BINARIES[system]:
         data = (d / name).read_bytes()
-        deps, minos = (fetch_ffmpeg.pe_imports(data), None) if system == "windows" else fetch_ffmpeg.macho_libraries(data)
+        deps, minos = (
+            (fetch_ffmpeg.pe_imports(data), None)
+            if system == "windows"
+            else fetch_ffmpeg.macho_libraries(data)
+        )
         assert deps and fetch_ffmpeg.foreign_libraries(deps, system) == [], deps
         if system == "macos":
             assert minos == fetch_ffmpeg.MACOS_MIN
-    conf = subprocess.run([str(d / f"ffmpeg{fetch_ffmpeg.EXE[system]}"), "-hide_banner", "-buildconf"],
-                          capture_output=True, text=True, check=True).stdout
+    conf = subprocess.run(
+        [str(d / f"ffmpeg{fetch_ffmpeg.EXE[system]}"), "-hide_banner", "-buildconf"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     for a in fetch_ffmpeg.CONFIGURE[system]:
         assert a.split("=")[0] in conf, a
 
 
-@pytest.mark.parametrize("args, name", [(["-n", "src_vmaf_v0.6.1.json"], "src_vmaf_v0_6_1_json"),
-                                        ([], "__1_model_json"), (["-n", "plain"], "plain")])
+@pytest.mark.parametrize(
+    "args, name",
+    [
+        (["-n", "src_vmaf_v0.6.1.json"], "src_vmaf_v0_6_1_json"),
+        ([], "__1_model_json"),
+        (["-n", "plain"], "plain"),
+    ],
+)
 def test_the_builds_xxd_writes_the_c_array_libvmaf_compiles_its_models_from(tmp_path, args, name):
     """libvmaf runs `xxd -i -n src_<model file> IN OUT`; like xxd, the name becomes a C name."""
     xxd = tmp_path / "xxd"
@@ -388,14 +472,22 @@ def listing(kind: str, names) -> str:
 def test_the_release_gate_names_a_missing_vp9_decoder(system, tmp_path, monkeypatch):
     """VP9 (WebM, most web downloads) is among the decoders of the films selamark reads: a build
     without it does not ship. Both release jobs run this gate on the programs they package."""
+
     def run(cmd, **k):
         kind = cmd[-1][1:]
         if kind == "filters":
             out = (fetch_ffmpeg.OLD_FILTERS / f"{system}.txt").read_text(encoding="utf-8")
         else:
-            out = listing(kind, [n for n in fetch_ffmpeg.NEEDS[kind] + fetch_ffmpeg.NEEDS_ON[system].get(kind, ())
-                                 if n != "vp9"])
+            out = listing(
+                kind,
+                [
+                    n
+                    for n in fetch_ffmpeg.NEEDS[kind] + fetch_ffmpeg.NEEDS_ON[system].get(kind, ())
+                    if n != "vp9"
+                ],
+            )
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
     monkeypatch.setattr(fetch_ffmpeg.subprocess, "run", run)
     assert fetch_ffmpeg.missing_components(system, tmp_path) == ["decoder vp9"]
     assert fetch_ffmpeg.release_needs(system, tmp_path) == ["decoder vp9"]
@@ -406,19 +498,29 @@ def test_the_release_gate_names_a_filter_of_the_earlier_build_that_is_missing(tm
     def run(cmd, **k):
         kind = cmd[-1][1:]
         if kind == "filters":
-            out = (fetch_ffmpeg.OLD_FILTERS / "windows.txt").read_text(encoding="utf-8").replace(" zscale ", " zscalf ")
+            out = (
+                (fetch_ffmpeg.OLD_FILTERS / "windows.txt")
+                .read_text(encoding="utf-8")
+                .replace(" zscale ", " zscalf ")
+            )
         else:
             out = listing(kind, fetch_ffmpeg.NEEDS[kind] + fetch_ffmpeg.NEEDS_ON["windows"].get(kind, ()))
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
     monkeypatch.setattr(fetch_ffmpeg.subprocess, "run", run)
     assert "filter zscale" in fetch_ffmpeg.release_needs("windows", tmp_path)
 
 
 def test_both_release_jobs_run_the_gate_on_the_programs_they_package():
     import yaml
+
     flow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
     for job, system in (("windows", "windows"), ("macos", "macos")):
         runs = [s.get("run", "") for s in flow["jobs"][job]["steps"]]
-        gate = next(i for i, r in enumerate(runs) if f"fetch_ffmpeg.py --needs {system} packaging/ffmpeg/{system}" in r)
+        gate = next(
+            i
+            for i, r in enumerate(runs)
+            if f"fetch_ffmpeg.py --needs {system} packaging/ffmpeg/{system}" in r
+        )
         build = next(i for i, r in enumerate(runs) if "build_win.ps1" in r or "build_mac.sh" in r)
         assert gate < build, job

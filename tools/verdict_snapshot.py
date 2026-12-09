@@ -3,6 +3,7 @@ engine can be compared field by field (the evidence for the UI is left out: it i
 
     uv run python tools/verdict_snapshot.py MANIFEST ORIGINAL OUT.json SUSPECT [SUSPECT ...]
 """
+
 from __future__ import annotations
 
 import json
@@ -12,10 +13,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sela_mark.detect import detect  # noqa: E402
+from sela_mark.detect import detect
 
-FIELDS = ("verdict", "usable_bits", "total_bits", "mapped_frames", "speed", "epsilon", "tests", "presence",
-          "rows", "accused")
+FIELDS = (
+    "verdict",
+    "usable_bits",
+    "total_bits",
+    "mapped_frames",
+    "speed",
+    "epsilon",
+    "tests",
+    "presence",
+    "rows",
+    "accused",
+)
 
 
 def main(argv: list[str]) -> int:

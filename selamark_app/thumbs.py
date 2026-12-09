@@ -3,6 +3,7 @@
 Made on a worker thread with the engine's `grab_frame` and kept on disk (JPEG, named by the file's
 path, size and time), so a picture made once comes back at once, also after a restart.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -17,12 +18,12 @@ from sela_mark.video import grab_frame, probe
 
 from .viewer import to_qimage
 
-WIDTH = 320                 # big enough to read a name card on hover; table cells show it smaller
-AT = 0.12                   # how far into the file the picture is taken
+WIDTH = 320  # big enough to read a name card on hover; table cells show it smaller
+AT = 0.12  # how far into the file the picture is taken
 
 
 class Thumbs(QObject):
-    ready = Signal(str)                     # the path whose picture is ready
+    ready = Signal(str)  # the path whose picture is ready
 
     def __init__(self, folder: Path):
         super().__init__()
@@ -39,7 +40,9 @@ class Thumbs(QObject):
             st = path.stat()
         except OSError:
             return None
-        key = hashlib.sha1(f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}|{WIDTH}|{AT}".encode()).hexdigest()
+        key = hashlib.sha1(
+            f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}|{WIDTH}|{AT}".encode()
+        ).hexdigest()
         return self.folder / f"{key[:24]}.jpg"
 
     def get(self, path: Path) -> QImage | None:
@@ -72,7 +75,7 @@ class Thumbs(QObject):
                 self._todo.remove(path)
             try:
                 self.ready.emit(str(path))
-            except RuntimeError:        # the page closed meanwhile
+            except RuntimeError:  # the page closed meanwhile
                 return
 
     def _make(self, path: Path) -> QImage | None:
@@ -87,7 +90,7 @@ class Thumbs(QObject):
             info = probe(path)
             h = max(2, round(WIDTH * info.height / max(1, info.width) / 2) * 2)
             img = to_qimage(grab_frame(path, info.duration * AT, (WIDTH, h), info=info))
-        except Exception:       # noqa: BLE001 - a missing picture is not an error worth a word
+        except Exception:
             return None
         self.folder.mkdir(parents=True, exist_ok=True)
         img.save(str(out), "JPG", 88)

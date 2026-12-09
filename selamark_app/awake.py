@@ -3,6 +3,7 @@
 The engine's child process makes the request, so the request ends with that process however it
 ends: finished, failed, cancelled, killed after a Cancel, or stopped because the app quit.
 """
+
 from __future__ import annotations
 
 import os
@@ -20,6 +21,7 @@ CAFFEINATE = "/usr/bin/caffeinate"
 def keep_awake() -> Iterator[None]:
     if sys.platform == "win32":
         import ctypes
+
         set_state = ctypes.windll.kernel32.SetThreadExecutionState
         set_state.argtypes, set_state.restype = [ctypes.c_uint32], ctypes.c_uint32
         set_state(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
@@ -29,8 +31,12 @@ def keep_awake() -> Iterator[None]:
             set_state(ES_CONTINUOUS)
     elif sys.platform == "darwin":
         # -w: caffeinate also lets go by itself the moment this process ends.
-        hold = subprocess.Popen([CAFFEINATE, "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        hold = subprocess.Popen(
+            [CAFFEINATE, "-i", "-w", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         try:
             yield
         finally:

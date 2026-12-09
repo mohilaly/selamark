@@ -1,4 +1,5 @@
 """Make the Windows .ico and the macOS .iconset (iconutil turns it into .icns) from the app's 1024 px icon."""
+
 import sys
 from pathlib import Path
 

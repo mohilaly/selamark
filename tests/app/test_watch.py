@@ -2,11 +2,12 @@
 traced by itself once it has stopped growing, once, also across a restart; what was there before
 is traced only when asked. A link to a video file is fetched, traced, and its answer names the
 link. Searches are faked (test_trace_many's `searches`); links are served from 127.0.0.1."""
+
 import threading
 
 from conftest import wait_idle
-from test_fetch import VIDEO, server  # noqa: F401 - a fixture
-from test_trace_many import named, nothing, page, said, searches  # noqa: F401 - a fixture
+from test_fetch import VIDEO, server
+from test_trace_many import named, nothing, page, said, searches
 
 from selamark_app import fetch
 
@@ -29,7 +30,8 @@ def inbox(tmp_path, *before: str):
 
 
 def test_a_video_that_lands_in_the_folder_is_traced_once_it_is_still_and_once_only(
-        window, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    window, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     answers, held, asked = searches
     folder = inbox(tmp_path, "before.mp4")
     w, t = page(window, monkeypatch)
@@ -56,7 +58,9 @@ def test_a_video_that_lands_in_the_folder_is_traced_once_it_is_still_and_once_on
     assert asked == ["new.mp4", "plain.mp4"], "each traced once; the one there before not at all"
 
 
-def test_a_file_still_growing_waits_until_it_is_still(window, fake_source, searches, monkeypatch, qtbot, tmp_path):
+def test_a_file_still_growing_waits_until_it_is_still(
+    window, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     answers, held, asked = searches
     folder = inbox(tmp_path)
     w, t = page(window, monkeypatch)
@@ -64,7 +68,7 @@ def test_a_file_still_growing_waits_until_it_is_still(window, fake_source, searc
     t.watch_folder(folder)
     answers["copying.mp4"] = nothing()
     p = folder / "copying.mp4"
-    for _ in range(12):                     # 1.2 s of a file growing; the watch waits 0.3 s of stillness
+    for _ in range(12):  # 1.2 s of a file growing; the watch waits 0.3 s of stillness
         with open(p, "ab") as f:
             f.write(b"x" * 1000)
         qtbot.wait(100)
@@ -74,8 +78,9 @@ def test_a_file_still_growing_waits_until_it_is_still(window, fake_source, searc
     assert t.files[0].facts.size_bytes == 12_000, "traced whole"
 
 
-def test_a_file_joins_the_queue_while_another_is_traced(window, fake_source, searches, monkeypatch, qtbot,
-                                                        tmp_path):
+def test_a_file_joins_the_queue_while_another_is_traced(
+    window, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     answers, held, asked = searches
     folder = inbox(tmp_path)
     w, t = page(window, monkeypatch)
@@ -94,8 +99,9 @@ def test_a_file_joins_the_queue_while_another_is_traced(window, fake_source, sea
     assert asked == ["dropped.mp4", "landed.mp4"]
 
 
-def test_a_restart_keeps_the_folder_and_does_not_trace_a_file_again(window, make_store, fake_source, searches,
-                                                                     monkeypatch, qtbot, tmp_path):
+def test_a_restart_keeps_the_folder_and_does_not_trace_a_file_again(
+    window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     answers, held, asked = searches
     folder = inbox(tmp_path, "before.mp4")
     w = window(make_store())
@@ -108,9 +114,9 @@ def test_a_restart_keeps_the_folder_and_does_not_trace_a_file_again(window, make
     (folder / "first.mp4").write_bytes(b"a video")
     qtbot.waitUntil(lambda: asked == ["first.mp4"], timeout=5_000)
     wait_idle(qtbot, t)
-    t.watch.shutdown()                      # the app is closed
+    t.watch.shutdown()  # the app is closed
 
-    w2 = window(make_store())               # and opened again over what it saved
+    w2 = window(make_store())  # and opened again over what it saved
     t2 = w2.trace
     monkeypatch.setattr(t2, "jobs", lambda: ("a job",))
     fast(t2)
@@ -123,7 +129,8 @@ def test_a_restart_keeps_the_folder_and_does_not_trace_a_file_again(window, make
 
 
 def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next_start(
-        window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     """A file was written down as traced the moment it was handed to the page. One waiting behind
     another trace when the app closed was then skipped for good: at the next start, and by Trace
     What Is There."""
@@ -143,7 +150,7 @@ def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next
     qtbot.waitUntil(lambda: len(t.files) == 2, timeout=5_000)
     assert said(t) == [("long.mp4", "Tracing…"), ("waiting.mp4", "Waiting")]
     assert t.watch.there() == (0, 0), "what is waiting its turn is not handed over a second time"
-    t.watch.shutdown()                      # the app is closed with one traced half-way and one waiting
+    t.watch.shutdown()  # the app is closed with one traced half-way and one waiting
     held["long.mp4"].set()
     wait_idle(qtbot, t)
 
@@ -160,7 +167,7 @@ def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next
     t2.watch.shutdown()
 
     del asked[:]
-    w3 = window(make_store())               # once its trace has ended it is not traced again
+    w3 = window(make_store())  # once its trace has ended it is not traced again
     t3 = w3.trace
     monkeypatch.setattr(t3, "jobs", lambda: ("a job",))
     fast(t3)
@@ -169,7 +176,8 @@ def test_a_file_still_waiting_its_turn_when_the_app_closes_is_traced_at_the_next
 
 
 def test_a_watched_file_whose_trace_was_stopped_is_traced_at_the_next_start(
-        window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     """Stop and Quit while a watched file is traced: it has no answer, so it is not written down as
     traced, and the next start traces it."""
     answers, held, asked = searches
@@ -184,7 +192,7 @@ def test_a_watched_file_whose_trace_was_stopped_is_traced_at_the_next_start(
     held["half.mp4"] = threading.Event()
     (folder / "half.mp4").write_bytes(b"a video")
     qtbot.waitUntil(lambda: asked == ["half.mp4"], timeout=5_000)
-    t.driver.cancel()                       # as Stop and Quit asks
+    t.driver.cancel()  # as Stop and Quit asks
     wait_idle(qtbot, t)
     assert said(t) == [("half.mp4", "Not traced")]
     qtbot.wait(600)
@@ -226,21 +234,25 @@ def test_trace_what_is_there_and_stop_watching(window, fake_source, searches, mo
     assert len(asked) == 2, "a folder no longer watched is left alone"
 
 
-def test_choosing_the_folder_opens_a_folder_window(window, fake_source, searches, monkeypatch, qtbot, tmp_path):
+def test_choosing_the_folder_opens_a_folder_window(
+    window, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     folder = inbox(tmp_path)
     w, t = page(window, monkeypatch)
     fast(t)
     from selamark_app import trace_page
+
     monkeypatch.setattr(trace_page.QFileDialog, "getExistingDirectory", lambda *a, **k: str(folder))
     t.watch_btn.click()
     assert t.watch.folder == folder and t.store.watch_folder() == folder
 
 
-def test_a_link_is_fetched_then_traced_and_its_answer_names_the_link(window, fake_source, searches, monkeypatch,
-                                                                    qtbot, server):  # noqa: F811
+def test_a_link_is_fetched_then_traced_and_its_answer_names_the_link(
+    window, fake_source, searches, monkeypatch, qtbot, server
+):
     answers, held, asked = searches
     w, t = page(window, monkeypatch)
-    t.link_refuse_local = False             # the test's server is on this computer
+    t.link_refuse_local = False  # the test's server is on this computer
     assert "address" in t.link_field.toolTip(), "the field says the site sees this computer's address"
     url = f"{server.url}/film.mp4"
     answers["film.mp4"] = named("Name One")
@@ -264,8 +276,7 @@ def test_a_page_link_is_refused_in_plain_words(window, fake_source, searches, mo
     assert t.suspect_msg.text.text() == fetch.PAGE_WORDS and not t.fetch_row.isVisible() and not asked
 
 
-def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, monkeypatch, qtbot,
-                                                 server):  # noqa: F811
+def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, monkeypatch, qtbot, server):
     answers, held, asked = searches
     w, t = page(window, monkeypatch)
     t.link_refuse_local = False
@@ -279,7 +290,9 @@ def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, 
     assert not links.exists() or not list(links.iterdir()), "no partial file is left"
 
 
-def test_files_fetched_before_are_cleared_when_the_app_starts(window, make_store, fake_source, searches, monkeypatch):
+def test_files_fetched_before_are_cleared_when_the_app_starts(
+    window, make_store, fake_source, searches, monkeypatch
+):
     store = make_store()
     links = store.data_dir / "cache" / "links"
     links.mkdir(parents=True)
@@ -300,7 +313,8 @@ def test_the_left_column_still_fits_the_window(window, tmp_path):
 
 
 def test_what_was_asked_for_and_not_traced_when_the_app_closes_is_traced_at_the_next_start(
-        window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path):
+    window, make_store, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     """Trace What Is There hands over the files that were there before. They stayed written down as
     "there before", so one still waiting its turn when the app closed was skipped at the next start."""
     answers, held, asked = searches
@@ -315,7 +329,7 @@ def test_what_was_asked_for_and_not_traced_when_the_app_closes_is_traced_at_the_
     held["a.mp4"] = threading.Event()
     t.trace_what_is_there()
     qtbot.waitUntil(lambda: asked == ["a.mp4"], timeout=5_000)
-    t.watch.shutdown()                      # closed with a.mp4 traced half-way and b.mp4 waiting
+    t.watch.shutdown()  # closed with a.mp4 traced half-way and b.mp4 waiting
     t.driver.cancel()
     wait_idle(qtbot, t)
 
@@ -330,8 +344,9 @@ def test_what_was_asked_for_and_not_traced_when_the_app_closes_is_traced_at_the_
     t2.watch.shutdown()
 
 
-def test_after_cancel_another_upload_at_the_same_name_is_traced(window, fake_source, searches, monkeypatch, qtbot,
-                                                                tmp_path):
+def test_after_cancel_another_upload_at_the_same_name_is_traced(
+    window, fake_source, searches, monkeypatch, qtbot, tmp_path
+):
     """A watched file whose trace was cancelled kept its name held for as long as the app was open:
     another upload at that name was skipped, and Trace What Is There said everything was traced."""
     answers, held, asked = searches
@@ -356,7 +371,9 @@ def test_after_cancel_another_upload_at_the_same_name_is_traced(window, fake_sou
     qtbot.waitUntil(lambda: asked == ["up.mp4"], timeout=8_000)
     wait_idle(qtbot, t)
     qtbot.wait(700)
-    assert asked == ["up.mp4"], "the new upload is traced; the stopped one beside it still waits to be asked for"
+    assert asked == ["up.mp4"], (
+        "the new upload is traced; the stopped one beside it still waits to be asked for"
+    )
     assert t.watch.there() == (1, 0), "and Trace What Is There still knows it was not traced"
     qtbot.waitUntil(lambda: asked == ["up.mp4", "next.mp4"], timeout=8_000)
     wait_idle(qtbot, t)

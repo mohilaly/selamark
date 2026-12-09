@@ -11,6 +11,7 @@ each page of the trace reports to PNG:
 Every path the app shows is under DIR/Demo (the films, and its Copies and Keys folders; default
 work/screens), so pick a DIR whose path you are happy to see in the pictures, e.g. a Documents folder.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,13 +26,15 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from datetime import UTC
 
-from selamark_app import model, runner, theme  # noqa: E402
-from selamark_app.main_window import MainWindow  # noqa: E402
-from selamark_app.store import Store  # noqa: E402
-from selamark_app.widgets import Sheet  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt
+from PySide6.QtWidgets import QApplication
+
+from selamark_app import model, runner, theme
+from selamark_app.main_window import MainWindow
+from selamark_app.store import Store
+from selamark_app.widgets import Sheet
 
 OUT = ROOT / "work" / "screens"
 if "--out" in sys.argv:
@@ -44,9 +47,33 @@ NAMES = ["Name One", "Name Two", "اسم تجريبي", "Name Four"]
 def make_clip(path: Path, seconds: int = 12, size: str = "1280x720") -> None:
     if path.exists():
         return
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=24:d={seconds}",
-                    "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:v", "libx264", "-crf", "16",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=s={size}:r=24:d={seconds}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={seconds}",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(path),
+        ],
+        check=True,
+    )
 
 
 def wait(app: QApplication, pred, timeout: float = 300) -> None:
@@ -86,8 +113,15 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     theme.apply(app)
     store = Store(QSettings(str(state / "settings.ini"), QSettings.Format.IniFormat), state / "data")
-    store.save_prefs(replace(store.default_prefs(), copies_dir=COPIES, keys_dir=KEYS,
-                             header="Private screening copy", footer="Copy issued to {name}. Do not share."))
+    store.save_prefs(
+        replace(
+            store.default_prefs(),
+            copies_dir=COPIES,
+            keys_dir=KEYS,
+            header="Private screening copy",
+            footer="Copy issued to {name}. Do not share.",
+        )
+    )
     w = MainWindow(store)
     w.resize(1600, 1000)
     w.show()
@@ -121,8 +155,14 @@ def main() -> int:
     wait(app, lambda: m.driver.run.done > 0.35 or not m.driver.busy, 120)
     shot(app, w, "02-mark-rendering")
     wait(app, lambda: not m.driver.busy, 300)
-    wait(app, lambda: all(m.model.data(m.model.index(i, 2), Qt.ItemDataRole.DecorationRole) is not None
-                          for i in range(len(NAMES))), 60)
+    wait(
+        app,
+        lambda: all(
+            m.model.data(m.model.index(i, 2), Qt.ItemDataRole.DecorationRole) is not None
+            for i in range(len(NAMES))
+        ),
+        60,
+    )
     shot(app, w, "03-mark-done")
 
     copy = m.outcome.copies[1]
@@ -130,10 +170,30 @@ def main() -> int:
     more = [(src, "Demo_Festival", ["Name Five", "Name Six"])]
     other_src = DEMO / "Demo_Other_Film.mp4"
     if not other_src.exists():
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                        "life=s=320x180:r=24:mold=10:ratio=0.4:life_color=#5aa0ff:death_color=#14182a", "-t", "12",
-                        "-vf", "scale=1280:720:flags=neighbor", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                        str(other_src)], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "life=s=320x180:r=24:mold=10:ratio=0.4:life_color=#5aa0ff:death_color=#14182a",
+                "-t",
+                "12",
+                "-vf",
+                "scale=1280:720:flags=neighbor",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                str(other_src),
+            ],
+            check=True,
+        )
     main_job = m.outcome.manifest
     more.append((other_src, "Demo_Other_Film", ["Name Seven"]))
     for film, job, names in more:
@@ -145,13 +205,32 @@ def main() -> int:
         m.render()
         wait(app, lambda: not m.driver.busy, 300)
     leak = DEMO / "state" / "found_online.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", str(copy), "-vf", "scale=854:-2",
-                    "-c:v", "libx264", "-b:v", "700k", "-an", str(leak)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            "1",
+            "-i",
+            str(copy),
+            "-vf",
+            "scale=854:-2",
+            "-c:v",
+            "libx264",
+            "-b:v",
+            "700k",
+            "-an",
+            str(leak),
+        ],
+        check=True,
+    )
     w.show_page(1)
     shot(app, w, "04-trace-empty")
     t = w.trace
     t.load_suspect(leak)
-    wait(app, lambda: t.driver.run.stage == "mark" and t.driver.run.done > 0.4 or not t.driver.busy, 120)
+    wait(app, lambda: (t.driver.run.stage == "mark" and t.driver.run.done > 0.4) or not t.driver.busy, 120)
     shot(app, w, "05-trace-running")
     wait(app, lambda: not t.driver.busy, 300)
     expect(t, "MATCH")
@@ -171,22 +250,80 @@ def main() -> int:
     pdf_pages(t.export_pdf(OUT / "trace-report-exact.pdf"), "14-report-exact")
 
     excerpt = DEMO / "state" / "excerpt_online.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "4", "-t", "3", "-i", str(copy), "-vf", "scale=640:-2",
-                    "-c:v", "libx264", "-b:v", "300k", "-an", str(excerpt)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            "4",
+            "-t",
+            "3",
+            "-i",
+            str(copy),
+            "-vf",
+            "scale=640:-2",
+            "-c:v",
+            "libx264",
+            "-b:v",
+            "300k",
+            "-an",
+            str(excerpt),
+        ],
+        check=True,
+    )
     traced(app, t, excerpt, "TOO DAMAGED TO TELL")
     shot(app, w, "06g-trace-excerpt")
 
     unmarked = DEMO / "state" / "unmarked_online.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", "scale=854:-2", "-c:v", "libx264",
-                    "-b:v", "700k", "-an", str(unmarked)], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(src),
+            "-vf",
+            "scale=854:-2",
+            "-c:v",
+            "libx264",
+            "-b:v",
+            "700k",
+            "-an",
+            str(unmarked),
+        ],
+        check=True,
+    )
     traced(app, t, unmarked, "NO MARK FOUND")
     shot(app, w, "06b-trace-not-ours")
     pdf_pages(t.export_pdf(OUT / "trace-report-not-ours.pdf"), "15-report-not-ours")
 
     other = DEMO / "state" / "other_film.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=1280x720:r=24", "-t", "12",
-                    "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(other)], check=True)
-    traced(app, t, other, "NOT OUR FILM", "NO MARK FOUND")     # motion may line up by chance
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "mandelbrot=s=1280x720:r=24",
+            "-t",
+            "12",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            str(other),
+        ],
+        check=True,
+    )
+    traced(app, t, other, "NOT OUR FILM", "NO MARK FOUND")  # motion may line up by chance
     shot(app, w, "06h-trace-not-our-film")
     traced(app, t, other_src, "SOURCE FILE")
     shot(app, w, "06j-trace-source-file")
@@ -198,7 +335,11 @@ def main() -> int:
     w.set_library(w.library.put(replace(entry, original=None)))
 
     w.show_page(2)
-    wait(app, lambda: w.jobs.model.data(w.jobs.model.index(0, 1), Qt.ItemDataRole.DecorationRole) is not None, 60)
+    wait(
+        app,
+        lambda: w.jobs.model.data(w.jobs.model.index(0, 1), Qt.ItemDataRole.DecorationRole) is not None,
+        60,
+    )
     shot(app, w, "07-jobs")
 
     dlg = w.open_prefs()
@@ -214,9 +355,16 @@ def main() -> int:
     from datetime import datetime, timezone
 
     from selamark_app.update import Release
-    offer = w._offer(Release("0.9.0", datetime(2027, 1, 15, tzinfo=timezone.utc),
-                             "## What's new\n\n- Faster traces of long files\n- Clearer answers when a file is "
-                             "too short to read", "https://github.com/mohilaly/selamark/releases/tag/v0.9.0"))
+
+    offer = w._offer(
+        Release(
+            "0.9.0",
+            datetime(2027, 1, 15, tzinfo=UTC),
+            "## What's new\n\n- Faster traces of long files\n- Clearer answers when a file is "
+            "too short to read",
+            "https://github.com/mohilaly/selamark/releases/tag/v0.9.0",
+        )
+    )
     shot(app, w, "12-update-offer")
     offer.dismiss()
 
@@ -240,7 +388,11 @@ def main() -> int:
     gone.wait()
     crashed = model.MarkJob(long_src, "crashed", ("Name One",), COPIES, KEYS, run_id="0a1b2c3d")
     runner.record_render(store.renders_dir, crashed, [gone.pid], time.time() - 60)
-    for f in (KEYS / "crashed.lock", COPIES / ".crashed.lock", COPIES / "crashed_r001_NameOne.mp4.0a1b2c3d.partial"):
+    for f in (
+        KEYS / "crashed.lock",
+        COPIES / ".crashed.lock",
+        COPIES / "crashed_r001_NameOne.mp4.0a1b2c3d.partial",
+    ):
         f.write_text(crashed.run_id, encoding="utf-8")
     w2 = MainWindow(store)
     w2.resize(1600, 1000)
@@ -252,8 +404,13 @@ def main() -> int:
 
 
 def frames(app: QApplication, t) -> None:
-    wait(app, lambda: t.pair.left.image is not None and t.pair.right.image is not None
-         or bool(t.pair.left.notice), 60)
+    wait(
+        app,
+        lambda: (
+            (t.pair.left.image is not None and t.pair.right.image is not None) or bool(t.pair.left.notice)
+        ),
+        60,
+    )
 
 
 def evidence(app: QApplication, t) -> None:

@@ -1,4 +1,5 @@
 """Start the desktop app."""
+
 from __future__ import annotations
 
 import os
@@ -26,17 +27,19 @@ def run(argv: list[str] | None = None) -> int:
         scale = 100
     if scale != 100 and "QT_SCALE_FACTOR" not in os.environ:
         os.environ["QT_SCALE_FACTOR"] = f"{scale / 100:g}"
-    if sys.platform == "win32":                 # own taskbar group and icon, not python.exe's
+    if sys.platform == "win32":  # own taskbar group and icon, not python.exe's
         import ctypes
+
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SELA.selamark")
     app = QApplication(argv if argv is not None else sys.argv)
-    app.setApplicationDisplayName(app_title())      # Qt adds it to a window's title unless the title ends with it
+    app.setApplicationDisplayName(app_title())  # Qt adds it to a window's title unless the title ends with it
     # The colours chosen in Preferences, before any page is read: some take theirs as they load.
     theme.set_colours(*stored_colours(stored))
     theme.apply(app)
     from .main_window import MainWindow
+
     w = MainWindow()
     w.show()
-    w.show_update_outcome()              # after Update Now: whether it worked
-    w.check_updates_on_launch()          # at most once a day, if Preferences allow it
+    w.show_update_outcome()  # after Update Now: whether it worked
+    w.check_updates_on_launch()  # at most once a day, if Preferences allow it
     return app.exec()

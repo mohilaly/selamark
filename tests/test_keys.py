@@ -16,7 +16,7 @@ def test_innocent_scores_respect_bound():
     """Empirical false-alarm rate of innocent codewords must stay under the Chernoff bound."""
     rng = np.random.default_rng(1)
     p = biases(KEY, 200, 0.05)
-    y = np.tanh(rng.normal(size=200))          # an arbitrary observation vector
+    y = np.tanh(rng.normal(size=200))  # an arbitrary observation vector
     scores = np.array([score(y, codeword(KEY, f"x{i}", p), p) for i in range(20000)])
     for s in (5.0, 10.0, 15.0):
         empirical = np.mean(scores >= s)

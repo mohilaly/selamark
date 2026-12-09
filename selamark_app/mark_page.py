@@ -1,5 +1,6 @@
 """Mark page, in the order of work: the film and who gets a copy, the preview, the copy's settings,
 and the render bar."""
+
 from __future__ import annotations
 
 import os
@@ -13,10 +14,27 @@ from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QComboBox,
-                               QDoubleSpinBox, QFileDialog, QFrame,
-                               QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QMenu, QScrollArea, QSplitter,
-                               QStyledItemDelegate, QStyleOptionViewItem, QTableView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QAbstractSpinBox,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLineEdit,
+    QMenu,
+    QScrollArea,
+    QSplitter,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sela_mark.embed import Settings
 from sela_mark.errors import NoFfmpeg
@@ -24,36 +42,126 @@ from sela_mark.video import available_filters
 
 from . import engine, theme, thumbs
 from .driver import RunDriver
-from .model import (ADVANCED_WORDS, CARD_FADE_S, CARD_MEET, CARD_OFF_S, CARD_OPACITY, CARD_PLACES, CARD_SHOW_S, CARD_SIZE,
-                    CARD_XY, ENCODER_LABEL, ENCODER_NAME, MARK_PATTERNS, MARK_STRENGTHS, MARK_TESTED, PATTERN_HINT,
-                    REFERENCE_NOTE, STAGE_WORDS, TESTED_TIP, CancelledEv, CardLook,
-                    ClipFacts, Failed, Finished, Kept, LibraryEntry, MarkJob, Phase, Preferences, ProblemKind,
-                    Progressed, RecipientRow, RenderEstimate, RenderOutcome, RowStatus, Run, add_names, clock_text,
-                    duration_text, estimate_render, folder_problem, job_problems, kept_words, mark_bench, mark_choice,
-                    mark_tested, mark_words, parse_names, pattern_name, pattern_text, remove, rename, rows_after, rows_for_progress,
-                    pre_filter_problem, quality_line, quality_words, size_text, span_text, suggest_job,
-                    unproven_words)
+from .model import (
+    ADVANCED_WORDS,
+    CARD_FADE_S,
+    CARD_MEET,
+    CARD_OFF_S,
+    CARD_OPACITY,
+    CARD_PLACES,
+    CARD_SHOW_S,
+    CARD_SIZE,
+    CARD_XY,
+    ENCODER_LABEL,
+    ENCODER_NAME,
+    MARK_PATTERNS,
+    MARK_STRENGTHS,
+    MARK_TESTED,
+    PATTERN_HINT,
+    REFERENCE_NOTE,
+    STAGE_WORDS,
+    TESTED_TIP,
+    CancelledEv,
+    CardLook,
+    ClipFacts,
+    Failed,
+    Finished,
+    Kept,
+    LibraryEntry,
+    MarkJob,
+    Phase,
+    Preferences,
+    ProblemKind,
+    Progressed,
+    RecipientRow,
+    RenderEstimate,
+    RenderOutcome,
+    RowStatus,
+    Run,
+    add_names,
+    clock_text,
+    duration_text,
+    estimate_render,
+    folder_problem,
+    job_problems,
+    kept_words,
+    mark_bench,
+    mark_choice,
+    mark_tested,
+    mark_words,
+    parse_names,
+    pattern_name,
+    pattern_text,
+    pre_filter_problem,
+    quality_line,
+    quality_words,
+    remove,
+    rename,
+    rows_after,
+    rows_for_progress,
+    size_text,
+    span_text,
+    suggest_job,
+    unproven_words,
+)
 from .runner import EngineProcess, kept_after_stop, record_render, render_leftovers, run_render
 from .store import Store
 from .theme import C
 from .viewer import Viewer
-from .widgets import (REMOVE_KEY, ActionBar, AnchorGrid, ChoiceBox, DropZone, DurationBox, ElidedLabel, EmptyState, FactsGrid,
-                      HugLabel,
-                      InlineMessage, Panel, PathField, QualityBox, Section, Segmented, Sheet, SliderBox,
-                      Switch, button, eat_wheel, form, label, plain_tip, reveal, set_prop, shortcut, show_row,
-                      table_header, tool_button)
+from .widgets import (
+    REMOVE_KEY,
+    ActionBar,
+    AnchorGrid,
+    ChoiceBox,
+    DropZone,
+    DurationBox,
+    ElidedLabel,
+    EmptyState,
+    FactsGrid,
+    HugLabel,
+    InlineMessage,
+    Panel,
+    PathField,
+    QualityBox,
+    Section,
+    Segmented,
+    Sheet,
+    SliderBox,
+    Switch,
+    button,
+    eat_wheel,
+    form,
+    label,
+    plain_tip,
+    reveal,
+    set_prop,
+    shortcut,
+    show_row,
+    table_header,
+    tool_button,
+)
 
 # A section's form in the right panel: its margins, the gap between rows, the width of its labels.
 # The panel is 320 px at its narrowest: every row must fit in what the labels leave.
-FORM = dict(margins=(12, 8, 12, 10), gap=5, label_w=68)   # gap 5: every row of the three sections fits 1440 by 900 with the Mac's fonts too
-LEFT_MIN_W = 300            # the left column: its two rows of buttons must fit
+FORM = dict(
+    margins=(12, 8, 12, 10), gap=5, label_w=68
+)  # gap 5: every row of the three sections fits 1440 by 900 with the Mac's fonts too
+LEFT_MIN_W = 300  # the left column: its two rows of buttons must fit
 # What "Also mark the sound" does and costs, as tested (bench/audio_bench_results.md, tests/test_sound.py).
-SOUND_WORDS = ("A second hidden mark in the first sound track, so a copy can also be named by its sound. That track is "
-               "re-encoded as AAC. Tested on digital copies, not yet on a recording of a speaker.")
+SOUND_WORDS = (
+    "A second hidden mark in the first sound track, so a copy can also be named by its sound. That track is "
+    "re-encoded as AAC. Tested on digital copies, not yet on a recording of a speaker."
+)
 VIDEO_FILTER = "Video files (*.mp4 *.mov *.mxf *.mkv *.avi *.m4v *.webm *.mpg *.ts);;All files (*)"
-STATUS_COLOR = {RowStatus.READY: C["dim"], RowStatus.QUEUED: C["faint"], RowStatus.ENCODING: C["accent"],
-                RowStatus.CHECKING: C["accent"], RowStatus.DONE: C["green"], RowStatus.FAILED: C["red"],
-                RowStatus.CANCELLED: C["faint"]}
+STATUS_COLOR = {
+    RowStatus.READY: C["dim"],
+    RowStatus.QUEUED: C["faint"],
+    RowStatus.ENCODING: C["accent"],
+    RowStatus.CHECKING: C["accent"],
+    RowStatus.DONE: C["green"],
+    RowStatus.FAILED: C["red"],
+    RowStatus.CANCELLED: C["faint"],
+}
 
 
 def read_text_file(path: Path) -> str:
@@ -101,12 +209,14 @@ class RecipientsModel(QAbstractTableModel):
         super().__init__()
         self.rows: tuple[RecipientRow, ...] = ()
         self.files: list[str] = []
-        self.copies: tuple[Path, ...] = ()     # the finished copies, once a render is done
+        self.copies: tuple[Path, ...] = ()  # the finished copies, once a render is done
         self.editable = True
         self.pictures = pictures
         pictures.ready.connect(self._picture_ready)
 
-    def set_rows(self, rows: tuple[RecipientRow, ...], files: list[str], copies: tuple[Path, ...] = ()) -> None:
+    def set_rows(
+        self, rows: tuple[RecipientRow, ...], files: list[str], copies: tuple[Path, ...] = ()
+    ) -> None:
         if len(rows) != len(self.rows):
             self.beginResetModel()
             self.rows, self.files, self.copies = rows, files, copies
@@ -153,11 +263,11 @@ class RecipientsModel(QAbstractTableModel):
             return r.progress
         if role == Qt.ItemDataRole.DecorationRole and col == 1 and index.row() < len(self.copies):
             return thumbs.icon(self.pictures, self.copies[index.row()])
-        if role == Qt.ItemDataRole.ToolTipRole:     # every cell of a row names its copy's file
+        if role == Qt.ItemDataRole.ToolTipRole:  # every cell of a row names its copy's file
             rename = "\nDouble-click the name to rename" if col == 1 and self.editable else ""
             if index.row() < len(self.files):
                 text = f"Copy for {r.name}\n{self.files[index.row()]}{rename}"
-                if index.row() < len(self.copies):      # with its picture, once that is made
+                if index.row() < len(self.copies):  # with its picture, once that is made
                     tip = thumbs.tooltip(self.pictures, self.copies[index.row()], text)
                     return tip if tip != text else plain_tip(text)
                 return plain_tip(text)
@@ -215,11 +325,12 @@ class StepBox(QDoubleSpinBox):
 @dataclass
 class QueueRun:
     """The queue being made: what is left of it, and how each job has gone so far."""
+
     pending: list[MarkJob]
     total: int
     index: int = 0
     current: MarkJob | None = None
-    stopping: bool = False              # Cancel (or Stop and Quit) was asked for: no further job is started
+    stopping: bool = False  # Cancel (or Stop and Quit) was asked for: no further job is started
     made: list[MarkJob] = field(default_factory=list)
     failed: list[tuple[MarkJob, str]] = field(default_factory=list)
 
@@ -229,9 +340,9 @@ def count(n: int, one: str, many: str | None = None) -> str:
 
 
 class MarkPage(QWidget):
-    job_made = Signal(object)              # LibraryEntry
-    card_default_saved = Signal(object)    # Preferences: this card is what new jobs start with
-    queue_changed = Signal(int)            # how many jobs wait in the queue
+    job_made = Signal(object)  # LibraryEntry
+    card_default_saved = Signal(object)  # Preferences: this card is what new jobs start with
+    queue_changed = Signal(int)  # how many jobs wait in the queue
     busy_changed = Signal(bool)
 
     def __init__(self, store: Store, prefs: Preferences):
@@ -240,13 +351,13 @@ class MarkPage(QWidget):
         self.facts: ClipFacts | None = None
         self.rows: tuple[RecipientRow, ...] = ()
         self.job: MarkJob | None = None
-        self._record: Path | None = None    # the running render's record (runner.record_render)
-        self._stop_bar: str | None = None   # what the bar says after a hard stop that kept copies
+        self._record: Path | None = None  # the running render's record (runner.record_render)
+        self._stop_bar: str | None = None  # what the bar says after a hard stop that kept copies
         self._auto_job = ""
-        self.queue: list[MarkJob] = store.queue()       # jobs set up and waiting to be made (Add to Queue)
-        self._queue_run: QueueRun | None = None         # while the queue is being made
-        self._queue_shown = -1                          # the count `queue_changed` last gave
-        self._made_anyway = False       # the run was stopped hard, but its copies and key are all there
+        self.queue: list[MarkJob] = store.queue()  # jobs set up and waiting to be made (Add to Queue)
+        self._queue_run: QueueRun | None = None  # while the queue is being made
+        self._queue_shown = -1  # the count `queue_changed` last gave
+        self._made_anyway = False  # the run was stopped hard, but its copies and key are all there
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self._build()
@@ -264,7 +375,9 @@ class MarkPage(QWidget):
         self.drop = DropZone("Drop the film here", f"or click to browse ({shortcut('Ctrl+O')})")
         self.drop.dropped.connect(self.load_source)
         self.drop.browse.connect(self.browse_source)
-        self.facts_grid = FactsGrid(["File", "Folder", "Picture", "Duration", "Size"], paths=("File", "Folder"))
+        self.facts_grid = FactsGrid(
+            ["File", "Folder", "Picture", "Duration", "Size"], paths=("File", "Folder")
+        )
         self.source_msg = InlineMessage()
         src_body = QWidget()
         sb = QVBoxLayout(src_body)
@@ -275,8 +388,12 @@ class MarkPage(QWidget):
         sb.addWidget(self.facts_grid)
         sb.addStretch(1)
         self.facts_grid.set({})
-        self.source_panel = Panel("Film", src_body, [tool_button("", "folder", f"Open the film ({shortcut('Ctrl+O')})",
-                                                                 "tool", self.browse_source)], step=1)
+        self.source_panel = Panel(
+            "Film",
+            src_body,
+            [tool_button("", "folder", f"Open the film ({shortcut('Ctrl+O')})", "tool", self.browse_source)],
+            step=1,
+        )
 
         self.viewer = Viewer()
         self.viewer.card_changed.connect(self._select_row_named)
@@ -311,7 +428,9 @@ class MarkPage(QWidget):
         # What the page has to say about the job (what is missing, what was made, what went wrong):
         # across the whole width, just above the bar that acts on it.
         self.rows_msg = InlineMessage()
-        self.rows_msg.close_btn.clicked.connect(self._sync_msg_wrap)    # closed by its own button: no empty strip
+        self.rows_msg.close_btn.clicked.connect(
+            self._sync_msg_wrap
+        )  # closed by its own button: no empty strip
         self.msg_wrap = QFrame()
         self.msg_wrap.setObjectName("JobMessage")
         mw = QVBoxLayout(self.msg_wrap)
@@ -324,12 +443,15 @@ class MarkPage(QWidget):
         self.cancel_btn = button("Cancel", "danger", None, self.cancel)
         self.reveal_btn = button("Reveal Copies", None, "reveal", self.reveal_copies)
         self.queue_btn = button("Add to Queue", None, "queue-add", self.add_to_queue)
-        self.queue_btn.setToolTip("Keep this job for later and set up the next one. Render Queue makes them one "
-                                  f"after another ({shortcut('Ctrl+Shift+R')})")
+        self.queue_btn.setToolTip(
+            "Keep this job for later and set up the next one. Render Queue makes them one "
+            f"after another ({shortcut('Ctrl+Shift+R')})"
+        )
         self.queue_view_btn = button("", "flat", "queue", self.show_queue)
         self.queue_view_btn.setToolTip("The jobs in the queue: take one out, or clear them")
-        self.bar = ActionBar(self.render_btn, self.cancel_btn, [self.queue_view_btn, self.reveal_btn],
-                             beside=[self.queue_btn])
+        self.bar = ActionBar(
+            self.render_btn, self.cancel_btn, [self.queue_view_btn, self.reveal_btn], beside=[self.queue_btn]
+        )
         root.addWidget(self.bar)
 
     def _build_inspector(self) -> QWidget:
@@ -341,8 +463,10 @@ class MarkPage(QWidget):
         self.header.setPlaceholderText("Small line above the name (optional)")
         self.footer = QLineEdit()
         self.footer.setPlaceholderText("Bottom line (optional)")
-        self.footer.setToolTip("A line under the name, the same on every copy. Write {name} in it where the "
-                               "recipient's name should come again.")
+        self.footer.setToolTip(
+            "A line under the name, the same on every copy. Write {name} in it where the "
+            "recipient's name should come again."
+        )
         self.header.setToolTip("A small line above the name, the same on every copy")
         for w in (self.header, self.footer):
             w.textChanged.connect(self._card_settings_changed)
@@ -371,8 +495,9 @@ class MarkPage(QWidget):
 
         # Position: nine spots on a small picture. The name can also be dragged in the preview;
         # its exact spot, as two numbers, is there for whoever asks for it.
-        self.card_place = AnchorGrid(CARD_PLACES, "Click a spot to put the name there. You can also drag the name "
-                                                  "in the preview.")
+        self.card_place = AnchorGrid(
+            CARD_PLACES, "Click a spot to put the name there. You can also drag the name in the preview."
+        )
         self.card_place.picked.connect(self._place_picked)
         percent = (CARD_XY[0] * 100, CARD_XY[1] * 100)
         self.card_x = spin(StepBox(), percent, 1, " %", 1, "The name's centre, from the left edge")
@@ -394,44 +519,84 @@ class MarkPage(QWidget):
         for box in (self.card_x, self.card_y):
             box.setMinimumWidth(60)
         self.card_fine = row(label("X", "key"), (self.card_x, 1), label("Y", "key"), (self.card_y, 1))
-        self.card_fine.setToolTip("The name's centre: X from the left edge, Y from the top, in percent of the picture")
-        self.card_size = SliderBox(*CARD_SIZE, 1, " %", tip="Every line of the card. At 100% the name is 11% of "
-                                                              "the picture's height.")
-        self.card_opacity = SliderBox(*CARD_OPACITY, 1, " %", tip="How solid the name is. The header and the "
-                                                                  "footer are a little stronger.")
-        self.card_when = Segmented(["All the time", "Now and then"],
-                                   ["The name is on the picture from the first frame to the last",
-                                    "The name comes and goes: on for a while, off for a while, again and again. "
-                                    "Play the preview to see it."])
+        self.card_fine.setToolTip(
+            "The name's centre: X from the left edge, Y from the top, in percent of the picture"
+        )
+        self.card_size = SliderBox(
+            *CARD_SIZE,
+            1,
+            " %",
+            tip="Every line of the card. At 100% the name is 11% of the picture's height.",
+        )
+        self.card_opacity = SliderBox(
+            *CARD_OPACITY,
+            1,
+            " %",
+            tip="How solid the name is. The header and the footer are a little stronger.",
+        )
+        self.card_when = Segmented(
+            ["All the time", "Now and then"],
+            [
+                "The name is on the picture from the first frame to the last",
+                "The name comes and goes: on for a while, off for a while, again and again. "
+                "Play the preview to see it.",
+            ],
+        )
         self.card_when.currentIndexChanged.connect(self._look_edited)
-        self.card_show = DurationBox(*CARD_SHOW_S, tip="How long the name stays on the picture each time. "
-                                                       "Type 5, 1:30 or 2 min.")
+        self.card_show = DurationBox(
+            *CARD_SHOW_S, tip="How long the name stays on the picture each time. Type 5, 1:30 or 2 min."
+        )
         self.card_off = DurationBox(*CARD_OFF_S, tip="How long the name stays away before it comes back")
         for box in (self.card_show, self.card_off):
             box.setMinimumWidth(60)
         self.card_times = row((self.card_show, 1), label("off for", "key"), (self.card_off, 1))
-        self.card_fade = SliderBox(*CARD_FADE_S, 0.1, " s", 1, "How long it takes to fade in, and to fade out. "
-                                                               "0 cuts.")
+        self.card_fade = SliderBox(
+            *CARD_FADE_S, 0.1, " s", 1, "How long it takes to fade in, and to fade out. 0 cuts."
+        )
         for w in (self.card_size, self.card_opacity, self.card_show, self.card_off, self.card_fade):
             w.valueChanged.connect(self._look_edited)
         self.card_default_act = QAction("Save as Default", self)
         self.card_default_act.setToolTip("New jobs start with this: its lines, look and timing")
         self.card_default_act.triggered.connect(self._save_card_default)
         self.card_reset_act = QAction("Reset", self)
-        self.card_reset_act.setToolTip("Back to the look SELAMARK comes with: a name on each side, all the time")
+        self.card_reset_act.setToolTip(
+            "Back to the look SELAMARK comes with: a name on each side, all the time"
+        )
         self.card_reset_act.triggered.connect(self._reset_card)
-        self.card_menu_btn = tool_button("", "more", "Save this look as the default for new jobs, or reset it", "tool",
-                                         self._card_menu)
-        self.card_widgets = [self.header, self.footer, self.card_place, self.card_x, self.card_y, self.card_both,
-                             self.fine_btn, self.card_size, self.card_opacity, self.card_when, self.card_show,
-                             self.card_off, self.card_fade]
+        self.card_menu_btn = tool_button(
+            "", "more", "Save this look as the default for new jobs, or reset it", "tool", self._card_menu
+        )
+        self.card_widgets = [
+            self.header,
+            self.footer,
+            self.card_place,
+            self.card_x,
+            self.card_y,
+            self.card_both,
+            self.fine_btn,
+            self.card_size,
+            self.card_opacity,
+            self.card_when,
+            self.card_show,
+            self.card_off,
+            self.card_fade,
+        ]
         self._look = CardLook()
-        self.card_form = vis = form([
-            label("On every copy, with the recipient's own name:", "hint", wrap=True),
-            ("Header", self.header), ("Footer", self.footer),
-            ("Position", place), ("Exact", self.card_fine),
-            ("Size", self.card_size), ("Opacity", self.card_opacity),
-            ("Show", self.card_when), ("On for", self.card_times), ("Fade", self.card_fade)], **FORM)
+        self.card_form = vis = form(
+            [
+                label("On every copy, with the recipient's own name:", "hint", wrap=True),
+                ("Header", self.header),
+                ("Footer", self.footer),
+                ("Position", place),
+                ("Exact", self.card_fine),
+                ("Size", self.card_size),
+                ("Opacity", self.card_opacity),
+                ("Show", self.card_when),
+                ("On for", self.card_times),
+                ("Fade", self.card_fade),
+            ],
+            **FORM,
+        )
 
         self.job_name = QLineEdit()
         self.job_name.setPlaceholderText("Short name: letters, digits, _ . -")
@@ -446,9 +611,15 @@ class MarkPage(QWidget):
         self.crf.valueChanged.connect(self._output_changed)
         self.quality_note = ElidedLabel("", "hint")
         # How many copies are made at once decides how long the job takes: on the page, in sight.
-        self.parallel = SliderBox(1, 16, 1, " copies", box_w=84,
-                                  tip="How many copies are made at the same time, from one read of the film. More "
-                                      "is faster, until the computer has no more to give.")
+        self.parallel = SliderBox(
+            1,
+            16,
+            1,
+            " copies",
+            box_w=84,
+            tip="How many copies are made at the same time, from one read of the film. More "
+            "is faster, until the computer has no more to give.",
+        )
         self.parallel.valueChanged.connect(self._output_changed)
         self.folder_msg = InlineMessage()
         # The sound: a second hidden mark, off as a job comes (it changes the film's sound).
@@ -457,65 +628,129 @@ class MarkPage(QWidget):
         self.audio_note = label(SOUND_WORDS, "hint", wrap=True)
         self.more_btn = button("More settings…", "link", None, self._show_more)
         self.more_btn.setToolTip("Where the secret key is kept, and the encoder")
-        self.more_note = HugLabel("", "hint")           # what More settings holds now; both in the section's header
-        self.save_form = out = form([("Job name", self.job_name), ("Save to", self.copies), self.folder_msg,
-                                     ("Quality", self.crf), self.quality_note,
-                                     ("At once", self.parallel)], **FORM)
-        private = row((label("PRIVATE", "private"), 0, Qt.AlignmentFlag.AlignTop),
-                      (label("This folder holds the secret key that names whose copy leaked. Never share it, and "
-                             "never send it with the copies.", "hint", wrap=True), 1))
+        self.more_note = HugLabel("", "hint")  # what More settings holds now; both in the section's header
+        self.save_form = out = form(
+            [
+                ("Job name", self.job_name),
+                ("Save to", self.copies),
+                self.folder_msg,
+                ("Quality", self.crf),
+                self.quality_note,
+                ("At once", self.parallel),
+            ],
+            **FORM,
+        )
+        private = row(
+            (label("PRIVATE", "private"), 0, Qt.AlignmentFlag.AlignTop),
+            (
+                label(
+                    "This folder holds the secret key that names whose copy leaked. Never share it, and "
+                    "never send it with the copies.",
+                    "hint",
+                    wrap=True,
+                ),
+                1,
+            ),
+        )
         self.keys_msg = InlineMessage()
         self.keys_msg.close_btn.clicked.connect(self._refit_sheet)
         self.save_reference = Switch("Save a small reference of the film with the key")
         self.save_reference.setChecked(True)
         self.save_reference.toggled.connect(self._output_changed)
-        self.more_form = form([
-            ("Key folder", self.keys), ("", self.keys_msg), ("", private),
-            ("Reference", row(self.save_reference,
-                              (label("Save a small reference of the film with the key", wrap=True), 1), spacing=8)),
-            ("", label(REFERENCE_NOTE, "hint", wrap=True)),
-            ("Encoder", self.encoder),
-            ("", label("What turns the film into each copy. The one picked for you is the fastest this computer "
-                       "has.", "hint", wrap=True)),
-            ("Sound", row(self.audio, (label("Also mark the sound"), 1), spacing=8)),
-            ("", self.audio_note)], (0, 6, 0, 2))
+        self.more_form = form(
+            [
+                ("Key folder", self.keys),
+                ("", self.keys_msg),
+                ("", private),
+                (
+                    "Reference",
+                    row(
+                        self.save_reference,
+                        (label("Save a small reference of the film with the key", wrap=True), 1),
+                        spacing=8,
+                    ),
+                ),
+                ("", label(REFERENCE_NOTE, "hint", wrap=True)),
+                ("Encoder", self.encoder),
+                (
+                    "",
+                    label(
+                        "What turns the film into each copy. The one picked for you is the fastest this computer "
+                        "has.",
+                        "hint",
+                        wrap=True,
+                    ),
+                ),
+                ("Sound", row(self.audio, (label("Also mark the sound"), 1), spacing=8)),
+                ("", self.audio_note),
+            ],
+            (0, 6, 0, 2),
+        )
 
         # The hidden mark: one choice of three, said in plain words, with what its tests showed.
         # The page offers only settings that were put through the attack bench: the three
         # strengths here, and in Advanced how often the pattern changes. A job from elsewhere (the
         # queue, an older version) may hold another number: it is shown as it is, as not tested.
-        self.strength = Segmented([name for _, name, _ in MARK_STRENGTHS],
-                                  [f"{a:g} grey levels of 255" for a, _, _ in MARK_STRENGTHS])
+        self.strength = Segmented(
+            [name for _, name, _ in MARK_STRENGTHS],
+            [f"{a:g} grey levels of 255" for a, _, _ in MARK_STRENGTHS],
+        )
         self.strength.currentIndexChanged.connect(self._strength_picked)
         self.mark_tag = label("", "tag")
         self.mark_note = label("", "hint", wrap=True)
-        self._alpha = MARK_TESTED[0]                # the strength, in grey levels: a choice's, or a job's own
+        self._alpha = MARK_TESTED[0]  # the strength, in grey levels: a choice's, or a job's own
         # The pattern: how often it changes and into how many parts the picture is cut, picked together.
-        self.pattern = eat_wheel(ChoiceBox([((seg, n), pattern_text(seg, n)) for seg, n, _ in MARK_PATTERNS],
-                                           lambda v: f"{pattern_text(*v)} (not offered)"))
+        self.pattern = eat_wheel(
+            ChoiceBox(
+                [((seg, n), pattern_text(seg, n)) for seg, n, _ in MARK_PATTERNS],
+                lambda v: f"{pattern_text(*v)} (not offered)",
+            )
+        )
         self.pattern.valueChanged.connect(self._mark_changed)
         self.pre_filter = QLineEdit()
         self.pre_filter.setPlaceholderText("e.g. delogo=x=1:y=238:w=262:h=40")
         self.pre_filter.editingFinished.connect(self._pre_filter_changed)
-        self.pre_filter_msg = InlineMessage()       # on the page; `filter_msg` says it beside the field
+        self.pre_filter_msg = InlineMessage()  # on the page; `filter_msg` says it beside the field
         self.filter_msg = InlineMessage()
         self.filter_msg.close_btn.clicked.connect(self._refit_sheet)
-        self._sheet: Sheet | None = None            # More settings or Advanced, while one is open
+        self._sheet: Sheet | None = None  # More settings or Advanced, while one is open
         self.adv_btn = button("Advanced…", "link", None, self._show_advanced)
         self.adv_btn.setToolTip("The hidden mark's pattern, and a filter to run on the film first")
-        self.adv_note = ElidedLabel("", "hint")         # what in Advanced is not as it comes
-        mark = form([label("A hidden fingerprint, different in every copy: it is how the Trace page can tell "
-                           "whose copy leaked.", "hint", wrap=True),
-                     self.strength,
-                     row(self.mark_tag, (self.adv_note, 1), self.adv_btn, spacing=8),
-                     self.mark_note, self.pre_filter_msg], **FORM)
-        self.adv_form = form([
-            ("Pattern", self.pattern),
-            ("", label(PATTERN_HINT, "hint", wrap=True)),
-            ("Pre-filter", self.pre_filter), ("", self.filter_msg),
-            ("", label("For experts: an ffmpeg filter run on the film before it is marked, such as one that "
-                       "removes a logo.", "hint", wrap=True))], (0, 6, 0, 2))
-        for f in (self.more_form, self.adv_form):       # shown in a sheet when asked for; the page's till then
+        self.adv_note = ElidedLabel("", "hint")  # what in Advanced is not as it comes
+        mark = form(
+            [
+                label(
+                    "A hidden fingerprint, different in every copy: it is how the Trace page can tell "
+                    "whose copy leaked.",
+                    "hint",
+                    wrap=True,
+                ),
+                self.strength,
+                row(self.mark_tag, (self.adv_note, 1), self.adv_btn, spacing=8),
+                self.mark_note,
+                self.pre_filter_msg,
+            ],
+            **FORM,
+        )
+        self.adv_form = form(
+            [
+                ("Pattern", self.pattern),
+                ("", label(PATTERN_HINT, "hint", wrap=True)),
+                ("Pre-filter", self.pre_filter),
+                ("", self.filter_msg),
+                (
+                    "",
+                    label(
+                        "For experts: an ffmpeg filter run on the film before it is marked, such as one that "
+                        "removes a logo.",
+                        "hint",
+                        wrap=True,
+                    ),
+                ),
+            ],
+            (0, 6, 0, 2),
+        )
+        for f in (self.more_form, self.adv_form):  # shown in a sheet when asked for; the page's till then
             f.setParent(self)
             f.hide()
 
@@ -523,9 +758,11 @@ class MarkPage(QWidget):
         lay = QVBoxLayout(body)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.sections = [Section("Name on the picture", vis, extras=[self.visible, self.card_menu_btn]),
-                         Section("Save", out, extras=[self.more_note, self.more_btn]),
-                         Section("Hidden mark", mark)]
+        self.sections = [
+            Section("Name on the picture", vis, extras=[self.visible, self.card_menu_btn]),
+            Section("Save", out, extras=[self.more_note, self.more_btn]),
+            Section("Hidden mark", mark),
+        ]
         for s in self.sections:
             lay.addWidget(s)
         lay.addStretch(1)
@@ -559,14 +796,22 @@ class MarkPage(QWidget):
             b.setIconSize(QSize(16, 16))
             b.setToolTip(tip)
             return b
+
         self.add_btn = tool("Add", "add", "Add the typed name", self.add_from_input, "bar-accent")
         self.add_btn.setIcon(theme.icon("add", C["accent"], C["accent_hi"]))
-        self.paste_btn = tool("Paste List", "paste", f"Add one name per line from the clipboard ({paste})",
-                              self.paste_names)
-        self.import_btn = tool("Import File", "import", "Add names from a CSV or TXT file",
-                               lambda: self.import_names())
-        self.remove_btn = tool("", "trash", f"Remove the selected names ({shortcut(REMOVE_KEY)})",
-                               self.remove_selected, "bar-danger")
+        self.paste_btn = tool(
+            "Paste List", "paste", f"Add one name per line from the clipboard ({paste})", self.paste_names
+        )
+        self.import_btn = tool(
+            "Import File", "import", "Add names from a CSV or TXT file", lambda: self.import_names()
+        )
+        self.remove_btn = tool(
+            "",
+            "trash",
+            f"Remove the selected names ({shortcut(REMOVE_KEY)})",
+            self.remove_selected,
+            "bar-danger",
+        )
         self.thumbs = thumbs.Thumbs(self.store.data_dir / "thumbs")
         self.model = RecipientsModel(self.thumbs)
         self.model.rename_requested.connect(self.rename_row)
@@ -576,8 +821,9 @@ class MarkPage(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked |
-                                   QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.table.setEditTriggers(
+            QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed
+        )
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(24)
         self.table.setWordWrap(False)
@@ -588,16 +834,22 @@ class MarkPage(QWidget):
         h.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 44)
         self.table.setColumnWidth(3, 92)
-        self.table.setColumnHidden(2, True)     # a narrow list: each row's tooltip names its file
+        self.table.setColumnHidden(2, True)  # a narrow list: each row's tooltip names its file
         self.table.setIconSize(QSize(48, 27))
         self.table.selectionModel().selectionChanged.connect(self._selection_changed)
-        for key in (QKeySequence.StandardKey.Delete, QKeySequence(Qt.Key.Key_Backspace)):   # a Mac's delete key
+        for key in (
+            QKeySequence.StandardKey.Delete,
+            QKeySequence(Qt.Key.Key_Backspace),
+        ):  # a Mac's delete key
             QShortcut(key, self.table, self.remove_selected, context=Qt.ShortcutContext.WidgetShortcut)
-        self.empty = EmptyState("users", "No one yet",
-                                "Type a name above and press Enter,\n"
-                                f"paste a list ({paste}),\n"
-                                "or import a CSV or TXT file.\n"
-                                "Each person gets their own copy.")
+        self.empty = EmptyState(
+            "users",
+            "No one yet",
+            "Type a name above and press Enter,\n"
+            f"paste a list ({paste}),\n"
+            "or import a CSV or TXT file.\n"
+            "Each person gets their own copy.",
+        )
 
         tools = QFrame()
         tools.setObjectName("ToolRow")
@@ -619,7 +871,9 @@ class MarkPage(QWidget):
         b = QVBoxLayout(body)
         b.setContentsMargins(0, 0, 0, 0)
         b.setSpacing(0)
-        self.names_hint = label("Click a name to see that person's copy. Double-click to rename.", "hint", wrap=True)
+        self.names_hint = label(
+            "Click a name to see that person's copy. Double-click to rename.", "hint", wrap=True
+        )
         self.names_hint.setContentsMargins(10, 5, 10, 5)
         b.addWidget(tools)
         b.addWidget(self.names_hint)
@@ -651,8 +905,10 @@ class MarkPage(QWidget):
             self.pattern.setValue(MARK_TESTED[1:])
             self._mark_changed()
             self._output_changed()
-        self.set_encoders([p.encoder] if first else [self.encoder.itemData(i) for i in range(self.encoder.count())],
-                          p.encoder)
+        self.set_encoders(
+            [p.encoder] if first else [self.encoder.itemData(i) for i in range(self.encoder.count())],
+            p.encoder,
+        )
         self._folders_changed()
 
     def set_encoders(self, names: list[str], preferred: str | None = None) -> None:
@@ -671,7 +927,9 @@ class MarkPage(QWidget):
     # ---------- source ----------
 
     def browse_source(self) -> None:
-        got, _ = QFileDialog.getOpenFileName(self, "Open source video", self.store.last_folder("source"), VIDEO_FILTER)
+        got, _ = QFileDialog.getOpenFileName(
+            self, "Open source video", self.store.last_folder("source"), VIDEO_FILTER
+        )
         if got:
             self.load_source(Path(got))
 
@@ -681,14 +939,19 @@ class MarkPage(QWidget):
         self.source_msg.clear()
         try:
             facts = engine.clip_facts(path)
-        except Exception as e:      # noqa: BLE001 - any unreadable file is a message, not a crash
+        except Exception as e:
             self.source_msg.show_message(engine.explain(e).message)
             return False
         self.store.save_last_folder("source", path)
         self.facts = facts
         said = facts_text(facts)
-        self.facts_grid.set({**said, "Picture": f"{said['Picture']} · {said['Frame rate']}"
-                                                + (", interlaced" if facts.interlaced else "")})
+        self.facts_grid.set(
+            {
+                **said,
+                "Picture": f"{said['Picture']} · {said['Frame rate']}"
+                + (", interlaced" if facts.interlaced else ""),
+            }
+        )
         self.facts_grid.setToolTip("\n".join(f"{k}: {v}" for k, v in said.items()))
         self.drop.set_text(facts.path.name, "Drop another video to replace it")
         self.viewer.load(facts, self.pre_filter.text().strip() or None)
@@ -745,14 +1008,20 @@ class MarkPage(QWidget):
     def paste_names(self) -> None:
         names = parse_names(QGuiApplication.clipboard().text())
         if not names:
-            self._set_rows(self.rows, "The clipboard has no names. Copy a column of names (one per line) first.")
+            self._set_rows(
+                self.rows, "The clipboard has no names. Copy a column of names (one per line) first."
+            )
             return
         self.add_names(names)
 
     def import_names(self, path: Path | None = None) -> None:
         if path is None:
-            got, _ = QFileDialog.getOpenFileName(self, "Import recipients", self.store.last_folder("names"),
-                                                 "Name lists (*.csv *.txt);;All files (*)")
+            got, _ = QFileDialog.getOpenFileName(
+                self,
+                "Import recipients",
+                self.store.last_folder("names"),
+                "Name lists (*.csv *.txt);;All files (*)",
+            )
             if not got:
                 return
             path = Path(got)
@@ -763,8 +1032,11 @@ class MarkPage(QWidget):
             self._set_rows(self.rows, f"Can't read {path.name}: {e.strerror or e}.")
             return
         if not names:
-            self._set_rows(self.rows, f"{path.name} has no names in it. Put one name per line, or names in the "
-                                      "first column of a CSV.")
+            self._set_rows(
+                self.rows,
+                f"{path.name} has no names in it. Put one name per line, or names in the "
+                "first column of a CSV.",
+            )
             return
         self.add_names(names)
 
@@ -803,7 +1075,11 @@ class MarkPage(QWidget):
 
     def _refresh_rows(self) -> None:
         try:
-            files = [f for _, f in engine.output_names(self.job_name.text().strip(), self._names())] if self.rows else []
+            files = (
+                [f for _, f in engine.output_names(self.job_name.text().strip(), self._names())]
+                if self.rows
+                else []
+            )
         except ValueError:
             files = ["–"] * len(self.rows)
         done = self.outcome is not None and self.rows and all(r.status is RowStatus.DONE for r in self.rows)
@@ -819,8 +1095,11 @@ class MarkPage(QWidget):
     # ---------- inspector ----------
 
     def preview_settings(self) -> Settings:
-        return Settings(header=self.header.text().strip() or None, footer=self.footer.text().strip() or None,
-                        **self._look.settings())
+        return Settings(
+            header=self.header.text().strip() or None,
+            footer=self.footer.text().strip() or None,
+            **self._look.settings(),
+        )
 
     # The card's look: `_look` holds it; the controls show it and change it.
 
@@ -830,8 +1109,17 @@ class MarkPage(QWidget):
     def set_look(self, look: CardLook) -> None:
         """Show `look` in the controls and on the viewer's card."""
         self._look = look = look.valid()
-        boxes = (self.card_x, self.card_y, self.card_both, self.card_size, self.card_opacity, self.card_when,
-                 self.card_show, self.card_off, self.card_fade)
+        boxes = (
+            self.card_x,
+            self.card_y,
+            self.card_both,
+            self.card_size,
+            self.card_opacity,
+            self.card_when,
+            self.card_show,
+            self.card_off,
+            self.card_fade,
+        )
         for w in boxes:
             w.blockSignals(True)
         self.card_place.set_spot(look.x, look.y, look.both)
@@ -860,16 +1148,26 @@ class MarkPage(QWidget):
             x = 0.5 - CARD_MEET if x < 0.5 else 0.5 + CARD_MEET
         y = round(self.card_y.value() / 100, 4) if typed is self.card_y else look.y
         show = round(self.card_show.value(), 1)
-        self.set_look(CardLook(x, y, self.card_both.isChecked(), self.card_size.value(), self.card_opacity.value(),
-                               self.card_when.currentIndex() == 1, show, round(show + self.card_off.value(), 1),
-                               self.card_fade.value()))
+        self.set_look(
+            CardLook(
+                x,
+                y,
+                self.card_both.isChecked(),
+                self.card_size.value(),
+                self.card_opacity.value(),
+                self.card_when.currentIndex() == 1,
+                show,
+                round(show + self.card_off.value(), 1),
+                self.card_fade.value(),
+            )
+        )
 
     def _place_picked(self, name: str) -> None:
         _, x, y = next(p for p in CARD_PLACES if p[0] == name)
         self.set_look(replace(self._look, x=x, y=y))
 
     def _card_dragged(self, x: float, y: float) -> None:
-        if not self.driver.busy:        # the copies being made have the card they started with
+        if not self.driver.busy:  # the copies being made have the card they started with
             self.set_look(replace(self._look, x=x, y=y))
 
     def _reset_card(self) -> None:
@@ -877,11 +1175,18 @@ class MarkPage(QWidget):
 
     def _save_card_default(self) -> None:
         """New jobs start with this card. The main window keeps the preferences and stores them."""
-        self.card_default_saved.emit(replace(self.prefs, visible=self.visible.isChecked(),
-                                             header=self.header.text().strip(), footer=self.footer.text().strip(),
-                                             card=self._look))
-        self.rows_msg.show_message("Saved: new jobs start with this name on the picture (its lines, look and "
-                                   "timing).", "info")
+        self.card_default_saved.emit(
+            replace(
+                self.prefs,
+                visible=self.visible.isChecked(),
+                header=self.header.text().strip(),
+                footer=self.footer.text().strip(),
+                card=self._look,
+            )
+        )
+        self.rows_msg.show_message(
+            "Saved: new jobs start with this name on the picture (its lines, look and timing).", "info"
+        )
         self._sync_msg_wrap()
 
     def _card_menu(self) -> QMenu:
@@ -904,9 +1209,15 @@ class MarkPage(QWidget):
             w.setEnabled(on)
         exact = self.fine_btn.isChecked()
         self.fine_btn.setText("Hide exact position" if exact else "Exact position")
-        for w, shown in ((self.card_fine, exact), (self.card_x, exact), (self.card_y, exact),
-                         (self.card_times, look.timed), (self.card_show, look.timed), (self.card_off, look.timed),
-                         (self.card_fade, look.timed)):      # only a card that comes and goes has times
+        for w, shown in (
+            (self.card_fine, exact),
+            (self.card_x, exact),
+            (self.card_y, exact),
+            (self.card_times, look.timed),
+            (self.card_show, look.timed),
+            (self.card_off, look.timed),
+            (self.card_fade, look.timed),
+        ):  # only a card that comes and goes has times
             show_row(self.card_form, w, shown)
         self.viewer.set_card_settings(self.preview_settings(), on)
         self._edited()
@@ -931,10 +1242,15 @@ class MarkPage(QWidget):
         self.mark_tag.setToolTip(TESTED_TIP if tested else bench or "No test was run with these settings")
         set_prop(self.mark_tag, "state", "" if tested else "off")
         self.mark_note.setText(mark_words(a, seg, tiles))
-        own = (([f"strength {a:g}"] if i < 0 else [])
-               + ([f"{pattern_name(seg, tiles) or pattern_text(seg, tiles)} pattern"]
-                  if (seg, tiles) != MARK_TESTED[1:] else [])
-               + (["a pre-filter"] if self.pre_filter.text().strip() else []))
+        own = (
+            ([f"strength {a:g}"] if i < 0 else [])
+            + (
+                [f"{pattern_name(seg, tiles) or pattern_text(seg, tiles)} pattern"]
+                if (seg, tiles) != MARK_TESTED[1:]
+                else []
+            )
+            + (["a pre-filter"] if self.pre_filter.text().strip() else [])
+        )
         self.adv_note.setText(f"changed: {', '.join(own)}" if own else "")
         self._edited()
 
@@ -942,7 +1258,9 @@ class MarkPage(QWidget):
         return self._open(Sheet(self, "More settings", "", [("Done", None)], body=self.more_form))
 
     def _show_advanced(self) -> Sheet:
-        return self._open(Sheet(self, "Hidden mark: advanced", ADVANCED_WORDS, [("Done", None)], body=self.adv_form))
+        return self._open(
+            Sheet(self, "Hidden mark: advanced", ADVANCED_WORDS, [("Done", None)], body=self.adv_form)
+        )
 
     def _open(self, sheet: Sheet) -> Sheet:
         self._sheet = sheet
@@ -970,7 +1288,7 @@ class MarkPage(QWidget):
         try:
             have = available_filters()
         except (OSError, NoFfmpeg, subprocess.SubprocessError):
-            have = None             # no ffmpeg to ask: the render says so itself
+            have = None  # no ffmpeg to ask: the render says so itself
         return pre_filter_problem(self.pre_filter.text(), have)
 
     def _pre_filter_changed(self) -> None:
@@ -989,7 +1307,11 @@ class MarkPage(QWidget):
         More settings holds."""
         self.parallel.box.setSuffix(" copy" if self.parallel.value() == 1 else " copies")
         crf, enc = self.crf.value(), self.encoder.currentData() or "x264"
-        each = f" · about {size_text(estimate_render(self.facts, 1, enc, crf).bytes)} a copy" if self.facts else ""
+        each = (
+            f" · about {size_text(estimate_render(self.facts, 1, enc, crf).bytes)} a copy"
+            if self.facts
+            else ""
+        )
         self.quality_note.setText(quality_line(crf) + each)
         self.quality_note.setToolTip(quality_words(crf) + (" The size is an estimate." if each else ""))
         self._say_more()
@@ -998,10 +1320,12 @@ class MarkPage(QWidget):
     def _say_more(self) -> None:
         """Beside More settings: what in it is not as it comes (as the preferences have it)."""
         p, enc = self.prefs, self.encoder.currentData() or "x264"
-        own = ((["the key folder"] if self.keys.path() != p.keys_dir else [])
-               + (["no reference"] if not self.save_reference.isChecked() else [])
-               + ([ENCODER_NAME.get(enc, enc)] if enc != p.encoder else [])
-               + (["sound marked"] if self.audio.isChecked() else []))
+        own = (
+            (["the key folder"] if self.keys.path() != p.keys_dir else [])
+            + (["no reference"] if not self.save_reference.isChecked() else [])
+            + ([ENCODER_NAME.get(enc, enc)] if enc != p.encoder else [])
+            + (["sound marked"] if self.audio.isChecked() else [])
+        )
         self.more_note.setText(f"changed: {', '.join(own)}" if own else "")
 
     def _job_changed(self) -> None:
@@ -1017,7 +1341,9 @@ class MarkPage(QWidget):
         if not has_sound:
             self.audio.setChecked(False)
         self.audio.setEnabled(has_sound)
-        self.audio_note.setText(SOUND_WORDS if has_sound else "This film has no sound, so there is none to mark.")
+        self.audio_note.setText(
+            SOUND_WORDS if has_sound else "This film has no sound, so there is none to mark."
+        )
 
     def _folders_changed(self) -> None:
         self._edited()
@@ -1034,16 +1360,27 @@ class MarkPage(QWidget):
     # ---------- render ----------
 
     def current_job(self) -> MarkJob:
-        return MarkJob(source=self.facts.path, job=self.job_name.text().strip(), names=tuple(self._names()),
-                       copies_dir=self.copies.path(), keys_dir=self.keys.path(), visible=self.visible.isChecked(),
-                       header=self.header.text().strip() or None, footer=self.footer.text().strip() or None,
-                       card=self._look,
-                       encoder=self.encoder.currentData() or "x264", crf=self.crf.value(),
-                       parallel=self.parallel.value(), alpha=round(self._alpha, 2),
-                       seg_seconds=self.pattern.value()[0], tiles=self.pattern.value()[1],
-                       pre_filter=self.pre_filter.text().strip() or None,
-                       save_reference=self.save_reference.isChecked(), cache_dir=self.store.data_dir / "cache",
-                       audio=self.audio.isChecked() and bool(self.facts and self.facts.has_audio))
+        return MarkJob(
+            source=self.facts.path,
+            job=self.job_name.text().strip(),
+            names=tuple(self._names()),
+            copies_dir=self.copies.path(),
+            keys_dir=self.keys.path(),
+            visible=self.visible.isChecked(),
+            header=self.header.text().strip() or None,
+            footer=self.footer.text().strip() or None,
+            card=self._look,
+            encoder=self.encoder.currentData() or "x264",
+            crf=self.crf.value(),
+            parallel=self.parallel.value(),
+            alpha=round(self._alpha, 2),
+            seg_seconds=self.pattern.value()[0],
+            tiles=self.pattern.value()[1],
+            pre_filter=self.pre_filter.text().strip() or None,
+            save_reference=self.save_reference.isChecked(),
+            cache_dir=self.store.data_dir / "cache",
+            audio=self.audio.isChecked() and bool(self.facts and self.facts.has_audio),
+        )
 
     def _take_typing(self) -> None:
         """A number is taken when its box is left or Enter is pressed. A shortcut (Ctrl+R) leaves
@@ -1076,8 +1413,13 @@ class MarkPage(QWidget):
         self._take_typing()
         if not self._take_name():
             return None
-        problems = job_problems(self.facts is not None, self.job_name.text().strip(), self.rows, self.copies.path(),
-                                self.keys.path())
+        problems = job_problems(
+            self.facts is not None,
+            self.job_name.text().strip(),
+            self.rows,
+            self.copies.path(),
+            self.keys.path(),
+        )
         if why := self._pre_filter_problem():
             problems.append(why)
         if problems:
@@ -1086,16 +1428,22 @@ class MarkPage(QWidget):
         job = self.current_job()
         clash = [p for p in engine.expected_outputs(job) if p.exists()]
         if clash:
-            self._set_rows(self.rows, f"Job “{job.job}” already has copies or a key here ({clash[0].name}). "
-                                      "Give the job a new name, or choose other folders.")
+            self._set_rows(
+                self.rows,
+                f"Job “{job.job}” already has copies or a key here ({clash[0].name}). "
+                "Give the job a new name, or choose other folders.",
+            )
             return None
         est = self._estimate()
         free = free_space(job.copies_dir)
         if free is not None and free < est.space_needed:
-            self._set_rows(self.rows, f"Not enough free space for these copies: they need about "
-                                      f"{size_text(est.space_needed)} (estimate, with room to spare), and the drive "
-                                      f"holding {job.copies_dir} has {size_text(free)} free. Free up space there, "
-                                      "or choose another copies folder.")
+            self._set_rows(
+                self.rows,
+                f"Not enough free space for these copies: they need about "
+                f"{size_text(est.space_needed)} (estimate, with room to spare), and the drive "
+                f"holding {job.copies_dir} has {size_text(free)} free. Free up space there, "
+                "or choose another copies folder.",
+            )
             return None
         return job
 
@@ -1111,11 +1459,14 @@ class MarkPage(QWidget):
         est = self._estimate()
         if est.long:
             f, n = self.facts, len(job.names)
-            Sheet(self, "This is a long render",
-                  f"Making {n} {'copy' if n == 1 else 'copies'} of this {clock_text(f.duration)} source at "
-                  f"{f.width}×{f.height} takes {span_text(est.seconds)} and needs about {size_text(est.bytes)} "
-                  f"of disk (estimates). The finished copies appear in {job.copies_dir} when all are done.",
-                  [("Cancel", None), ("Render", lambda: self._start(job))])
+            Sheet(
+                self,
+                "This is a long render",
+                f"Making {n} {'copy' if n == 1 else 'copies'} of this {clock_text(f.duration)} source at "
+                f"{f.width}×{f.height} takes {span_text(est.seconds)} and needs about {size_text(est.bytes)} "
+                f"of disk (estimates). The finished copies appear in {job.copies_dir} when all are done.",
+                [("Cancel", None), ("Render", lambda: self._start(job))],
+            )
             return False
         return self._start(job)
 
@@ -1123,15 +1474,17 @@ class MarkPage(QWidget):
         if self.driver.busy:
             return False
         self.job = job
-        self._stop_bar = None       # what the bar says after a hard stop that kept copies
+        self._stop_bar = None  # what the bar says after a hard stop that kept copies
         self._made_anyway = False
         self._set_rows(rows_after(self.rows, Phase.IDLE))
         self.viewer.pause()
-        target = run_render if self.store.job_key is None else partial(run_render, key=self.store.job_key(job.job))
+        target = (
+            run_render if self.store.job_key is None else partial(run_render, key=self.store.job_key(job.job))
+        )
         started = time.time()
         proc = EngineProcess(target, job, leftovers_of=render_leftovers(job))
         self.driver.start(proc)
-        try:        # what to clean up if the app dies with the render; a clean end removes it
+        try:  # what to clean up if the app dies with the render; a clean end removes it
             self._record = record_render(self.store.renders_dir, job, (os.getpid(), proc.pid), started)
         except OSError:
             self._record = None
@@ -1161,15 +1514,19 @@ class MarkPage(QWidget):
         mine = set(engine.expected_outputs(job))
         for q in self.queue:
             if mine & set(engine.expected_outputs(q)):
-                self._set_rows(self.rows, f"A job named “{q.job}” with these folders is already in the queue. Give "
-                                          "this one another name, or take that one out (the queue's button, right).")
+                self._set_rows(
+                    self.rows,
+                    f"A job named “{q.job}” with these folders is already in the queue. Give "
+                    "this one another name, or take that one out (the queue's button, right).",
+                )
                 return False
         self.queue.append(job)
         self.store.save_queue(self.queue)
         self.rows_msg.show_message(
             f"“{job.job}” is in the queue ({count(len(job.names), 'copy', 'copies')}). Set up the next job: open "
             "another source, or change the job name and the recipients. Render Queue makes them one after another.",
-            "info")
+            "info",
+        )
         self._sync_msg_wrap()
         self._refresh_bar(self.driver.run)
         return True
@@ -1183,19 +1540,28 @@ class MarkPage(QWidget):
         typed = self.add_input.text().strip()
         if typed and page_too is not False:
             if self.driver.run.phase is Phase.IDLE and self.facts is not None:
-                self._take_name()   # one the list will not take holds the page's own job, not the queue
-            else:                   # the page holds no job this name could be part of: say so, drop nothing
-                self._set_rows(self.rows, f"“{typed}” is still in the box and in none of the queued jobs. Clear "
-                                          "the box, or put the name in a job of its own, then render the queue.")
+                self._take_name()  # one the list will not take holds the page's own job, not the queue
+            else:  # the page holds no job this name could be part of: say so, drop nothing
+                self._set_rows(
+                    self.rows,
+                    f"“{typed}” is still in the box and in none of the queued jobs. Clear "
+                    "the box, or put the name in a job of its own, then render the queue.",
+                )
                 return False
         page = self._page_job()
         if page is not None and page not in self.queue and page_too is None:
-            Sheet(self, "The job on this page is not in the queue",
-                  f"The queue has {count(len(self.queue), 'job')}. “{page.job}” "
-                  f"({count(len(page.names), 'copy', 'copies')}), set up on this page, is not one of them. The "
-                  "page shows each queued job as it is made, so what is set up here now will be replaced.",
-                  [("Cancel", None), ("Render the Queue Only", lambda: self.render_queue(False)),
-                   ("Add It and Render", lambda: self.render_queue(True))])
+            Sheet(
+                self,
+                "The job on this page is not in the queue",
+                f"The queue has {count(len(self.queue), 'job')}. “{page.job}” "
+                f"({count(len(page.names), 'copy', 'copies')}), set up on this page, is not one of them. The "
+                "page shows each queued job as it is made, so what is set up here now will be replaced.",
+                [
+                    ("Cancel", None),
+                    ("Render the Queue Only", lambda: self.render_queue(False)),
+                    ("Add It and Render", lambda: self.render_queue(True)),
+                ],
+            )
             return False
         if page_too and page is not None and page not in self.queue and not self.add_to_queue():
             return False
@@ -1215,7 +1581,7 @@ class MarkPage(QWidget):
             run.current, run.index = run.pending.pop(0), run.index + 1
             try:
                 why = self._queue_start(run.current)
-            except Exception as e:      # noqa: BLE001 - one job that cannot be prepared must not stop the rest
+            except Exception as e:
                 why = f"It could not be prepared ({e})."
             if why is None:
                 return
@@ -1234,7 +1600,9 @@ class MarkPage(QWidget):
         if ready is None:
             return self.rows_msg.text.text()
         if ready != job:
-            return "It cannot be put on the page as it was queued. Take it out of the queue and set it up again."
+            return (
+                "It cannot be put on the page as it was queued. Take it out of the queue and set it up again."
+            )
         return None if self._start(job) else "The engine did not start."
 
     def show_job(self, job: MarkJob) -> bool:
@@ -1242,7 +1610,7 @@ class MarkPage(QWidget):
         cannot be read (the Film panel says why)."""
         if not self.load_source(job.source):
             return False
-        self.add_input.clear()          # a name typed for the job that was here is not this one's
+        self.add_input.clear()  # a name typed for the job that was here is not this one's
         self._auto_job = ""
         self.job_name.setText(job.job)
         self.copies.set_path(job.copies_dir)
@@ -1252,7 +1620,7 @@ class MarkPage(QWidget):
         self.header.setText(job.header or "")
         self.footer.setText(job.footer or "")
         self.set_look(job.card)
-        if self.encoder.findData(job.encoder) < 0:         # not found on this computer (yet): the render says so
+        if self.encoder.findData(job.encoder) < 0:  # not found on this computer (yet): the render says so
             self.encoder.addItem(ENCODER_LABEL.get(job.encoder, job.encoder), job.encoder)
         self.encoder.setCurrentIndex(self.encoder.findData(job.encoder))
         self.crf.setValue(job.crf)
@@ -1288,15 +1656,34 @@ class MarkPage(QWidget):
         run, self._queue_run = self._queue_run, None
         made, left = count(len(run.made), "job"), count(len(self.queue), "job")
         if cancelled:
-            text, tone = (f"Queue stopped: {made} made. " +
-                          (f"{left} still in the queue, starting with “{self.queue[0].job}”. Render Queue goes "
-                           "on from there." if self.queue else "Nothing is left in the queue.")), "warning"
+            text, tone = (
+                (
+                    f"Queue stopped: {made} made. "
+                    + (
+                        f"{left} still in the queue, starting with “{self.queue[0].job}”. Render Queue goes "
+                        "on from there."
+                        if self.queue
+                        else "Nothing is left in the queue."
+                    )
+                ),
+                "warning",
+            )
         elif run.failed:
-            text, tone = (f"Queue finished: {len(run.made)} of {count(run.total, 'job')} made. Still in the queue: "
-                          + " ".join(f"“{j.job}”: {why}" for j, why in run.failed)), "warning"
+            text, tone = (
+                (
+                    f"Queue finished: {len(run.made)} of {count(run.total, 'job')} made. Still in the queue: "
+                    + " ".join(f"“{j.job}”: {why}" for j, why in run.failed)
+                ),
+                "warning",
+            )
         else:
-            text, tone = (f"Queue finished: {made} made. Each job's copies are in its copies folder, and its key "
-                          "in its keys folder: keep the keys private."), "info"
+            text, tone = (
+                (
+                    f"Queue finished: {made} made. Each job's copies are in its copies folder, and its key "
+                    "in its keys folder: keep the keys private."
+                ),
+                "info",
+            )
         self.rows_msg.show_message(text, tone)
         self._sync_msg_wrap()
         self._refresh_bar(self.driver.run)
@@ -1307,8 +1694,10 @@ class MarkPage(QWidget):
         head = menu.addAction(f"{count(len(self.queue), 'job')} in the queue, made in this order")
         head.setEnabled(False)
         for i, job in enumerate(self.queue):
-            sub = menu.addMenu(f"{i + 1}.   {job.job}   ·   {count(len(job.names), 'copy', 'copies')}   ·   "
-                               f"{job.source.name}")
+            sub = menu.addMenu(
+                f"{i + 1}.   {job.job}   ·   {count(len(job.names), 'copy', 'copies')}   ·   "
+                f"{job.source.name}"
+            )
             sub.addAction("Edit (take it out of the queue)", partial(self.edit_queued, job))
             sub.addAction("Remove from the Queue", partial(self.remove_queued, job))
         menu.addSeparator()
@@ -1327,8 +1716,11 @@ class MarkPage(QWidget):
         """Back onto the page, to change it and queue it again."""
         if not self.driver.busy and self.show_job(job):
             self.remove_queued(job)
-            self.rows_msg.show_message(f"“{job.job}” is out of the queue and on this page. Change it, then Add to "
-                                       "Queue again" + ("." if self.queue else ", or render it now."), "info")
+            self.rows_msg.show_message(
+                f"“{job.job}” is out of the queue and on this page. Change it, then Add to "
+                "Queue again" + ("." if self.queue else ", or render it now."),
+                "info",
+            )
             self._sync_msg_wrap()
 
     def clear_queue(self) -> None:
@@ -1338,12 +1730,16 @@ class MarkPage(QWidget):
             self._refresh_bar(self.driver.run)
 
     def _estimate(self) -> RenderEstimate:
-        return estimate_render(self.facts, len(self.rows), self.encoder.currentData() or "x264", self.crf.value())
+        return estimate_render(
+            self.facts, len(self.rows), self.encoder.currentData() or "x264", self.crf.value()
+        )
 
     def _preflight(self) -> str:
         enc = self.encoder.currentData() or "x264"
-        return (f"H.264 MP4 ({ENCODER_NAME.get(enc, enc)})   ·   about {size_text(self._estimate().bytes)} in total "
-                "(estimate)   ·   finished copies appear when all are done")
+        return (
+            f"H.264 MP4 ({ENCODER_NAME.get(enc, enc)})   ·   about {size_text(self._estimate().bytes)} in total "
+            "(estimate)   ·   finished copies appear when all are done"
+        )
 
     def cancel(self) -> None:
         self.driver.cancel()
@@ -1360,7 +1756,7 @@ class MarkPage(QWidget):
 
     def _on_run(self, run: Run, ev) -> None:
         if run.phase is Phase.CANCELLING and self._queue_run is not None:
-            self._queue_run.stopping = True         # however this job ends, the queue goes no further
+            self._queue_run.stopping = True  # however this job ends, the queue goes no further
         if run.phase is Phase.IDLE:
             self.rows = rows_after(self.rows, Phase.IDLE)
             self._refresh_rows()
@@ -1374,14 +1770,27 @@ class MarkPage(QWidget):
             self._refresh_rows()
             n = len(ev.outcome.copies)
             note = ev.outcome.reference_note
-            self.rows_msg.show_message(f"{n} {'copy' if n == 1 else 'copies'} ready in {self.job.copies_dir}. "
-                                       f"The key is in {self.job.keys_dir}: keep it private."
-                                       + (f" {note}" if note else ""), "warning" if note else "info")
+            self.rows_msg.show_message(
+                f"{n} {'copy' if n == 1 else 'copies'} ready in {self.job.copies_dir}. "
+                f"The key is in {self.job.keys_dir}: keep it private." + (f" {note}" if note else ""),
+                "warning" if note else "info",
+            )
             self._sync_msg_wrap()
-            self.job_made.emit(LibraryEntry(ev.outcome.manifest.resolve(), self.job.job,
-                                            datetime.now().astimezone().isoformat(timespec="seconds"),
-                                            self.job.source.resolve(), self.job.names, self.job.copies_dir.resolve()))
-        elif isinstance(ev, (Failed, CancelledEv)) and (kept := self._kept_after(ev)) is not None and kept.anything:
+            self.job_made.emit(
+                LibraryEntry(
+                    ev.outcome.manifest.resolve(),
+                    self.job.job,
+                    datetime.now().astimezone().isoformat(timespec="seconds"),
+                    self.job.source.resolve(),
+                    self.job.names,
+                    self.job.copies_dir.resolve(),
+                )
+            )
+        elif (
+            isinstance(ev, (Failed, CancelledEv))
+            and (kept := self._kept_after(ev)) is not None
+            and kept.anything
+        ):
             self._show_kept(kept, ev)
         elif isinstance(ev, Failed):
             self.rows = rows_after(self.rows, Phase.FAILED)
@@ -1392,13 +1801,18 @@ class MarkPage(QWidget):
             self._refresh_rows()
             empty = kept.unproven if kept else ()
             if ev.leftovers:
-                self.rows_msg.show_message("Render cancelled, but some partial files could not be removed yet: "
-                                           f"{ev.leftovers[0]}. Delete them once nothing is using them."
-                                           + unproven_words(empty), "warning",
-                                           ("Show", lambda: reveal(ev.leftovers[0])))
+                self.rows_msg.show_message(
+                    "Render cancelled, but some partial files could not be removed yet: "
+                    f"{ev.leftovers[0]}. Delete them once nothing is using them." + unproven_words(empty),
+                    "warning",
+                    ("Show", lambda: reveal(ev.leftovers[0])),
+                )
             elif empty:
-                self.rows_msg.show_message("Render cancelled. No copies were kept." + unproven_words(empty), "warning",
-                                           ("Show", lambda: reveal(empty[0])))
+                self.rows_msg.show_message(
+                    "Render cancelled. No copies were kept." + unproven_words(empty),
+                    "warning",
+                    ("Show", lambda: reveal(empty[0])),
+                )
             else:
                 self.rows_msg.show_message("Render cancelled. No copies were kept.", "info")
             self._sync_msg_wrap()
@@ -1425,27 +1839,44 @@ class MarkPage(QWidget):
         cancelled = isinstance(ev, CancelledEv)
         made = set(self.job.names) - set(kept.missing)
         stopped = RowStatus.CANCELLED if cancelled else RowStatus.FAILED
-        self.rows = tuple(replace(r, status=RowStatus.DONE if r.name in made else stopped,
-                                  progress=1.0 if r.name in made else 0.0) for r in self.rows)
+        self.rows = tuple(
+            replace(
+                r,
+                status=RowStatus.DONE if r.name in made else stopped,
+                progress=1.0 if r.name in made else 0.0,
+            )
+            for r in self.rows
+        )
         self._refresh_rows()
         text, tone, self._stop_bar = kept_words(kept, self.job.copies_dir, self.job.keys_dir, cancelled)
         if ev.leftovers:
-            text += (f" Some of its partial files could not be removed yet: {ev.leftovers[0]}. Delete them once "
-                     "nothing is using them.")
+            text += (
+                f" Some of its partial files could not be removed yet: {ev.leftovers[0]}. Delete them once "
+                "nothing is using them."
+            )
         shown = kept.copies[0] if kept.copies else kept.key
         self.rows_msg.show_message(text, tone, ("Show", lambda: reveal(shown)))
         self._sync_msg_wrap()
         self._made_anyway = kept.complete
-        if kept.complete:       # a finished job, as after any render that ends normally
-            self.job_made.emit(LibraryEntry(kept.key.resolve(), self.job.job,
-                                            datetime.now().astimezone().isoformat(timespec="seconds"),
-                                            self.job.source.resolve(), self.job.names, self.job.copies_dir.resolve()))
+        if kept.complete:  # a finished job, as after any render that ends normally
+            self.job_made.emit(
+                LibraryEntry(
+                    kept.key.resolve(),
+                    self.job.job,
+                    datetime.now().astimezone().isoformat(timespec="seconds"),
+                    self.job.source.resolve(),
+                    self.job.names,
+                    self.job.copies_dir.resolve(),
+                )
+            )
 
     def _show_problem(self, p, leftovers: tuple[Path, ...] = (), unproven: tuple[Path, ...] = ()) -> None:
         text, action = p.message, None
         if leftovers:
-            text += (f" Some of its partial files could not be removed yet: {leftovers[0]}. Delete them once "
-                     "nothing is using them.")
+            text += (
+                f" Some of its partial files could not be removed yet: {leftovers[0]}. Delete them once "
+                "nothing is using them."
+            )
             action = ("Show", lambda: reveal(leftovers[0]))
         if unproven:
             text += unproven_words(unproven)
@@ -1453,9 +1884,11 @@ class MarkPage(QWidget):
         if p.kind is ProblemKind.LOCKED and p.path:
             action = ("Show Lock File", lambda: reveal(p.path))
         elif p.kind is ProblemKind.NAME_TOO_LONG and p.text in self._names():
-            i = self._names().index(p.text)         # only this name failed: the others are ready to go again
-            self.rows = tuple(RecipientRow(r.name, RowStatus.FAILED if j == i else RowStatus.READY)
-                              for j, r in enumerate(self.rows))
+            i = self._names().index(p.text)  # only this name failed: the others are ready to go again
+            self.rows = tuple(
+                RecipientRow(r.name, RowStatus.FAILED if j == i else RowStatus.READY)
+                for j, r in enumerate(self.rows)
+            )
             self._refresh_rows()
             self.table.selectRow(i)
         elif p.kind is ProblemKind.KEYS_FOLDER:
@@ -1466,15 +1899,24 @@ class MarkPage(QWidget):
     def _refresh_bar(self, run: Run) -> None:
         busy = run.busy
         queued, making = len(self.queue), self._queue_run
-        typed = bool(self.add_input.text().strip())     # a name not yet added: Render adds it
-        some = bool(self.facts and (self.rows or typed))    # a film and someone to get a copy: something to make
+        typed = bool(self.add_input.text().strip())  # a name not yet added: Render adds it
+        some = bool(
+            self.facts and (self.rows or typed)
+        )  # a film and someone to get a copy: something to make
         self.render_btn.setEnabled(not busy and (some or bool(queued)))
         n = len(self.rows)
-        self.render_btn.setText(f"Render Queue ({queued})" if queued else
-                                f"Render {count(n, 'Copy', 'Copies')}" if n else "Render Copies")
+        self.render_btn.setText(
+            f"Render Queue ({queued})"
+            if queued
+            else f"Render {count(n, 'Copy', 'Copies')}"
+            if n
+            else "Render Copies"
+        )
         self.render_btn.setToolTip(
-            f"Make every job in the queue, one after another ({shortcut('Ctrl+R')})" if queued else
-            f"Make one marked copy per recipient ({shortcut('Ctrl+R')})")
+            f"Make every job in the queue, one after another ({shortcut('Ctrl+R')})"
+            if queued
+            else f"Make one marked copy per recipient ({shortcut('Ctrl+R')})"
+        )
         self.queue_btn.setEnabled(not busy and some)
         self.queue_view_btn.setVisible(bool(queued))
         self.queue_view_btn.setEnabled(not busy)
@@ -1485,36 +1927,58 @@ class MarkPage(QWidget):
         self.cancel_btn.setEnabled(run.phase is Phase.RUNNING)
         self.model.editable = not busy
         self.reveal_btn.setVisible(run.phase is Phase.DONE)
-        for w in (self.add_input, self.add_btn, self.paste_btn, self.import_btn, self.drop, self.inspector_body):
+        for w in (
+            self.add_input,
+            self.add_btn,
+            self.paste_btn,
+            self.import_btn,
+            self.drop,
+            self.inspector_body,
+        ):
             w.setEnabled(not busy)
         self.remove_btn.setEnabled(not busy and bool(self.table.selectionModel().selectedRows()))
         if run.phase is Phase.RUNNING:
             words = STAGE_WORDS.get(run.stage, "Starting the engine")
             if making is not None:
                 words = f"Job {making.index} of {making.total}   ·   {making.current.job}   ·   {words}"
-            self.bar.show_progress(run.done, f"{words}   ·   {run.done:.0%}", duration_text(run.seconds_left(time.monotonic())))
+            self.bar.show_progress(
+                run.done, f"{words}   ·   {run.done:.0%}", duration_text(run.seconds_left(time.monotonic()))
+            )
         elif run.phase is Phase.CANCELLING:
             self.bar.show_progress(run.done, "Cancelling: removing partial copies…")
         elif run.phase is Phase.DONE:
             self.bar.show_progress(1, f"{n} {'copy' if n == 1 else 'copies'} made", "", "done")
         elif run.phase is Phase.FAILED:
-            self.bar.show_progress(run.done, self._stop_bar or "Render stopped: see the message above", "", "failed")
+            self.bar.show_progress(
+                run.done, self._stop_bar or "Render stopped: see the message above", "", "failed"
+            )
         elif run.phase is Phase.CANCELLED:
-            self.bar.show_progress(0, self._stop_bar or ("Cancelled. No copies were kept." if not run.leftovers
-                                                         else "Cancelled."))
+            self.bar.show_progress(
+                0,
+                self._stop_bar or ("Cancelled. No copies were kept." if not run.leftovers else "Cancelled."),
+            )
         elif queued:
             copies = sum(len(q.names) for q in self.queue)
             page = self._page_job()
             self.bar.show_progress(
-                0, f"{count(queued, 'job')} in the queue   ·   {count(copies, 'copy', 'copies')}", "", "",
-                "Render Queue makes them one after another" +
-                ("   ·   the job on this page is not in the queue" if page is not None and page not in self.queue
-                 else ""))
+                0,
+                f"{count(queued, 'job')} in the queue   ·   {count(copies, 'copy', 'copies')}",
+                "",
+                "",
+                "Render Queue makes them one after another"
+                + (
+                    "   ·   the job on this page is not in the queue"
+                    if page is not None and page not in self.queue
+                    else ""
+                ),
+            )
         elif self.facts and n:
-            self.bar.show_progress(0, f"Ready to make {n} {'copy' if n == 1 else 'copies'}", "", "", self._preflight())
+            self.bar.show_progress(
+                0, f"Ready to make {n} {'copy' if n == 1 else 'copies'}", "", "", self._preflight()
+            )
         elif self.facts and typed:
             self.bar.show_progress(0, "Press Enter to add the name (Render adds it too)")
-        elif self.facts:        # the one next thing to do, and where it is
+        elif self.facts:  # the one next thing to do, and where it is
             self.bar.show_progress(0, "Next: add who gets a copy (2, on the left)")
         else:
             self.bar.show_progress(0, ("Next" if n else "Start here") + ": open the film (1, top left)")

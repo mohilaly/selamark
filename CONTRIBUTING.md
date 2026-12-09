@@ -8,6 +8,7 @@ Python 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/). ffmpeg and ffprobe on 
 
 ```
 uv sync
+python check.py                  # the one check before a push: public check, ruff format and lint, fast lane (CI runs the same)
 uv run pytest -q -m "not slow"   # fast lane: pure and fake-engine tests, under a minute; run it after every change
 uv run pytest -q                 # everything: real ffmpeg films, renders and traces (about 6 to 11 minutes)
 uv run python -m selamark_app    # the app
@@ -18,7 +19,7 @@ uv run python -m sela_mark.cli embed ...   # the command line, see README
 
 - **No secrets in git.** A job manifest holds the secret key and the names: it lives in a private keys folder outside this repository, never beside the copies, never committed (`*.manifest.json` is ignored).
 - **No real people or footage in git.** Tests and the bench use test names (`r001`, "Name One") and synthetic or local, ignored media (`work/`, `evidence/`).
-- **Check before you push:** `uv run python tools/check_public.py` must pass, and for a branch `uv run python tools/check_public.py --commits origin/main..HEAD`, which checks every commit's own tree and message (a pushed branch publishes its whole history, not only its last tree). It looks for private paths, e-mail addresses, manifests, keys and media, internal process wording, and the words in a local denylist when there is one (`internal/public-denylist.txt`, never committed). CI runs it on every pull request's commits too.
+- **Check before you push:** `python check.py` must pass (its steps are in `check.toml`; old lint findings are recorded per file at the end of `ruff.toml` and only shrink), and so must `uv run python tools/check_public.py`, and for a branch `uv run python tools/check_public.py --commits origin/main..HEAD`, which checks every commit's own tree and message (a pushed branch publishes its whole history, not only its last tree). It looks for private paths, e-mail addresses, manifests, keys and media, internal process wording, and the words in a local denylist when there is one (`internal/public-denylist.txt`, never committed). CI runs it on every pull request's commits too.
 - **Claims need a measurement.** Any robustness, speed or invisibility claim in the README names the bench run, test or measurement behind it. Simulated is not field-tested: say which.
 - **A pass needs the right names and the right verdict.** Never loosen a bench case or a test to make it pass without saying so in the commit.
 

@@ -2,6 +2,7 @@
 strongly each second agrees with a recipient, and how every recipient stands against the bar
 for naming. Pure (NumPy, no Qt), so the Trace page and the PDF report draw the same numbers.
 """
+
 from __future__ import annotations
 
 import math
@@ -14,16 +15,17 @@ from sela_mark.detect import Evidence
 
 from .model import TraceOutcome, Verdict, clock_text, odds_text
 
-CONTINUOUS = 2          # frames of slack between two time-map pairs on one unbroken stretch
-DETAIL_PAD = 0.15       # context shown either side of a short excerpt, as a share of its length
-FULL_SCALE = 1.28       # grey levels of difference drawn at full colour: 100x amplified
-HEAT_ALPHA = 0.85       # the strongest mark still lets the picture show through
+CONTINUOUS = 2  # frames of slack between two time-map pairs on one unbroken stretch
+DETAIL_PAD = 0.15  # context shown either side of a short excerpt, as a share of its length
+FULL_SCALE = 1.28  # grey levels of difference drawn at full colour: 100x amplified
+HEAT_ALPHA = 0.85  # the strongest mark still lets the picture show through
 
 
 @dataclass(frozen=True)
 class Moment:
     """A place in a trace: a suspect frame, the original frame it shows, or both (frames count on
     the original's clock)."""
+
     suspect: int | None
     original: int | None
 
@@ -41,8 +43,11 @@ class TimeMap:
         self.step = float(self.s[1] - self.s[0]) if len(self.s) > 1 else 1.0
         self.suspect_frames, self.n_frames = ev.suspect_frames, ev.n_frames
         ok = self.o >= 0
-        self.joined = ok[:-1] & ok[1:] & (np.abs((self.o[1:] - self.o[:-1]) - (self.s[1:] - self.s[:-1]) * speed)
-                                          <= CONTINUOUS)
+        self.joined = (
+            ok[:-1]
+            & ok[1:]
+            & (np.abs((self.o[1:] - self.o[:-1]) - (self.s[1:] - self.s[:-1]) * speed) <= CONTINUOUS)
+        )
 
     def at_suspect(self, j: int) -> Moment:
         j = min(self.suspect_frames - 1, max(0, j))
@@ -50,7 +55,9 @@ class TimeMap:
         if k < len(self.joined) and self.joined[k]:
             t = (j - self.s[k]) / (self.s[k + 1] - self.s[k])
             return Moment(j, self._orig(self.o[k] + t * (self.o[k + 1] - self.o[k])))
-        near = [i for i in (k, k + 1) if i < len(self.s) and self.o[i] >= 0 and abs(j - self.s[i]) <= self.step]
+        near = [
+            i for i in (k, k + 1) if i < len(self.s) and self.o[i] >= 0 and abs(j - self.s[i]) <= self.step
+        ]
         if not near:
             return Moment(j, None)
         i = min(near, key=lambda i: abs(j - self.s[i]))
@@ -82,6 +89,7 @@ class Column:
     """One slice of the timeline: how much of it the suspect covers, how much the mark was read
     from, and how it agrees with a recipient's code (+ for, - against; about N(0, 1) for someone
     whose copy it is not)."""
+
     inside: float
     read: float
     z: float
@@ -99,13 +107,18 @@ def columns(ev: Evidence, track: list[float] | None, first: int, stop: int, n: i
         a = i * count // n
         b = max(a + 1, (i + 1) * count // n)
         e = q[a:b].sum()
-        out.append(Column(float(cov[a:b].mean()), float(rd[a:b].mean()),
-                          float(c[a:b].sum() / math.sqrt(e)) if e > 0 else 0.0))
+        out.append(
+            Column(
+                float(cov[a:b].mean()),
+                float(rd[a:b].mean()),
+                float(c[a:b].sum() / math.sqrt(e)) if e > 0 else 0.0,
+            )
+        )
     return out
 
 
 BLOCK_SECONDS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600)
-BLOCKS = 90             # about this many blocks across the evidence lane, whatever the length
+BLOCKS = 90  # about this many blocks across the evidence lane, whatever the length
 
 
 def block_segments(ev: Evidence, seconds: float) -> int:
@@ -116,9 +129,14 @@ def block_segments(ev: Evidence, seconds: float) -> int:
     return max(1, round(block * float(Fraction(ev.fps)) / ev.seg_frames))
 
 
-def blocks(ev: Evidence, track: list[float] | None, first: int, stop: int, per: int) -> list[tuple[int, int, Column]]:
+def blocks(
+    ev: Evidence, track: list[float] | None, first: int, stop: int, per: int
+) -> list[tuple[int, int, Column]]:
     """Segments first..stop-1 in blocks of `per`: (first segment, stop segment, column) each."""
-    return [(a, min(a + per, stop), columns(ev, track, a, min(a + per, stop), 1)[0]) for a in range(first, stop, per)]
+    return [
+        (a, min(a + per, stop), columns(ev, track, a, min(a + per, stop), 1)[0])
+        for a in range(first, stop, per)
+    ]
 
 
 def running_total(ev: Evidence, track: list[float]) -> np.ndarray:
@@ -131,7 +149,10 @@ def clips(ev: Evidence) -> list[tuple[int, int]]:
     """The stretches of the original the suspect covers, as frames [lo, hi), in film order."""
     cov = np.r_[False, np.array(ev.covered) > 0, False].astype(np.int8)
     edges = np.flatnonzero(np.diff(cov))
-    return [(int(a) * ev.seg_frames, min(ev.n_frames, int(b) * ev.seg_frames)) for a, b in zip(edges[::2], edges[1::2])]
+    return [
+        (int(a) * ev.seg_frames, min(ev.n_frames, int(b) * ev.seg_frames))
+        for a, b in zip(edges[::2], edges[1::2])
+    ]
 
 
 def coverage_words(ev: Evidence) -> str:
@@ -145,8 +166,10 @@ def coverage_words(ev: Evidence) -> str:
         return "No part of the suspect file lined up with the film."
     held = sum(ev.covered) / fps
     read = sum(1 for r in ev.read if r)
-    return (f"The suspect holds {clock_text(held)} of the film's {clock_text(film)} ({held / film:.0%}); "
-            f"the mark was read in {read:,} of those {seconds:,} seconds.")
+    return (
+        f"The suspect holds {clock_text(held)} of the film's {clock_text(film)} ({held / film:.0%}); "
+        f"the mark was read in {read:,} of those {seconds:,} seconds."
+    )
 
 
 def detail_range(ev: Evidence) -> tuple[int, int]:
@@ -184,6 +207,7 @@ def odds_bar(o: TraceOutcome) -> float:
 class Standing:
     """One recipient against the bar: the chance that naming them would be wrong (counted over
     every recipient and every job read, as the card gives it), as 1 in 10^strength."""
+
     id: str
     name: str
     strength: float
@@ -195,19 +219,31 @@ def standings(o: TraceOutcome, recipients: tuple[str, ...]) -> list[Standing]:
     """Every recipient, strongest first. An exact copy names its file; every other copy differs."""
     if o.verdict is Verdict.EXACT:
         hit = o.rows[0]
-        return [Standing(hit.id, hit.name, math.inf, True, "identical file")] + \
-            [Standing("", n, 0.0, False, "different file") for n in recipients if n != hit.name]
-    return [Standing(r.id, r.name, max(0.0, -counted(o, r.log10_bound)), r.accused,
-                     odds_text(counted(o, r.log10_bound))) for r in o.rows]
+        return [Standing(hit.id, hit.name, math.inf, True, "identical file")] + [
+            Standing("", n, 0.0, False, "different file") for n in recipients if n != hit.name
+        ]
+    return [
+        Standing(
+            r.id,
+            r.name,
+            max(0.0, -counted(o, r.log10_bound)),
+            r.accused,
+            odds_text(counted(o, r.log10_bound)),
+        )
+        for r in o.rows
+    ]
 
 
 @dataclass(frozen=True, eq=False)
 class CodeData:
     """One recipient's hidden code against what was read from the suspect: a column for each
     segment of the film, a row for each tile of the picture."""
-    given: np.ndarray               # (segments, tiles) of +1 and -1: the sign each tile was painted with
-    read: np.ndarray | None         # (segments, tiles), -1 to 1, 0 where nothing was read; None: the file was not read
-    covered: np.ndarray             # per segment: is it in the suspect
+
+    given: np.ndarray  # (segments, tiles) of +1 and -1: the sign each tile was painted with
+    read: (
+        np.ndarray | None
+    )  # (segments, tiles), -1 to 1, 0 where nothing was read; None: the file was not read
+    covered: np.ndarray  # per segment: is it in the suspect
     seg_frames: int
     fps: float
     who: str
@@ -221,12 +257,21 @@ def code_data(ev: Evidence, given: np.ndarray, who: str) -> CodeData:
     """The code `given` to `who`'s copy (the engine's `recipient_code`) beside the bits the trace read."""
     n = min(len(given), len(ev.covered))
     # Nothing read (None) is an exact copy's alone: its words say "byte for byte".
-    read = None if ev.exact else (np.array(ev.soft, np.float32).reshape(-1, given.shape[1])[:n] if ev.soft
-                                  else np.zeros(given[:n].shape, np.float32))
-    return CodeData(given[:n], read, np.array(ev.covered[:n]) > 0, ev.seg_frames, float(Fraction(ev.fps)), who)
+    read = (
+        None
+        if ev.exact
+        else (
+            np.array(ev.soft, np.float32).reshape(-1, given.shape[1])[:n]
+            if ev.soft
+            else np.zeros(given[:n].shape, np.float32)
+        )
+    )
+    return CodeData(
+        given[:n], read, np.array(ev.covered[:n]) > 0, ev.seg_frames, float(Fraction(ev.fps)), who
+    )
 
 
-CODE_ROWS = 8               # a strip draws a row of bits for each part of the picture, up to this many parts
+CODE_ROWS = 8  # a strip draws a row of bits for each part of the picture, up to this many parts
 
 
 def code_dense(d: CodeData) -> bool:
@@ -273,13 +318,17 @@ def code_words(d: CodeData, others: list[float], named: bool = True) -> str:
     every = d.seg_frames / d.fps
     each = f"{d.given.shape[1]} bits every {every:g} s"
     if d.read is None:
-        return (f"The file is byte for byte the copy made for {d.who}: this is the code that copy carries, {each}. "
-                "Nothing needed reading.")
+        return (
+            f"The file is byte for byte the copy made for {d.who}: this is the code that copy carries, {each}. "
+            "Nothing needed reading."
+        )
     read, same = code_counts(d)
     if not read:
         return f"The code of the copy made for {d.who}, {each}. No bit could be read from this file."
-    out = (f"{same:,} of the {read:,} bits read from this file are the ones the copy made for {d.who} carries "
-           f"({same / read:.0%}).")
+    out = (
+        f"{same:,} of the {read:,} bits read from this file are the ones the copy made for {d.who} carries "
+        f"({same / read:.0%})."
+    )
     if others:
         lo, hi = min(others), max(others)
         fit = f"{lo:.0%}" if round(lo * 100) == round(hi * 100) else f"{lo:.0%} to {hi:.0%}"

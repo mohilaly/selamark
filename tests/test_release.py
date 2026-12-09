@@ -1,5 +1,6 @@
 """The release build: its notes come from CHANGELOG.md, and the installers it names are the ones
 the docs name."""
+
 import importlib.util
 import re
 import sys
@@ -31,8 +32,12 @@ def test_the_release_build_names_the_installers_the_docs_name():
     flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert f"selamark-$VERSION{win}" in flow and f"selamark-$VERSION{mac}" in flow
     assert "> SHA256SUMS.txt" in flow
-    assert "selamark-$Version-win64-setup.exe" in (ROOT / "packaging" / "make_installer.ps1").read_text(encoding="utf-8")
-    assert "selamark-$VER-macos-arm64.dmg" in (ROOT / "packaging" / "build_mac.sh").read_text(encoding="utf-8")
+    assert "selamark-$Version-win64-setup.exe" in (ROOT / "packaging" / "make_installer.ps1").read_text(
+        encoding="utf-8"
+    )
+    assert "selamark-$VER-macos-arm64.dmg" in (ROOT / "packaging" / "build_mac.sh").read_text(
+        encoding="utf-8"
+    )
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"selamark-<version>{win}" in readme and f"selamark-<version>{mac}" in readme
 
@@ -76,15 +81,24 @@ def test_the_installers_name_the_app_in_capitals():
     iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
     assert '#define AppName "SELAMARK"' in iss and "AppName={#AppName}" in iss
     assert re.search(r'^Name: "\{group\}\\{#AppName\}"', iss, re.M), "the Start menu entry"
-    assert "UsePreviousGroup=no" in iss and re.search(r'^Type: files; Name: "\{group\}\\selamark\.lnk"', iss, re.M), \
-        "an upgrade replaces the entry an earlier version made in lower case"
+    assert "UsePreviousGroup=no" in iss and re.search(
+        r'^Type: files; Name: "\{group\}\\selamark\.lnk"', iss, re.M
+    ), "an upgrade replaces the entry an earlier version made in lower case"
     assert "filesandordirs" not in iss, "and removes nothing else a person may have put in that folder"
-    assert "AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}" in iss, "the same app to Windows: it upgrades in place"
+    assert "AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}" in iss, (
+        "the same app to Windows: it upgrades in place"
+    )
     spec = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
-    assert 'name="SELAMARK.app"' in spec and '"CFBundleDisplayName": "SELAMARK"' in spec and '"CFBundleName": "SELAMARK"' in spec
+    assert (
+        'name="SELAMARK.app"' in spec
+        and '"CFBundleDisplayName": "SELAMARK"' in spec
+        and '"CFBundleName": "SELAMARK"' in spec
+    )
     assert 'bundle_identifier="sa.sela.selamark"' in spec, "the same app to macOS: its settings stay"
     for script in ("build_mac.sh", "build_win.ps1"):
         text = (ROOT / "packaging" / script).read_text(encoding="utf-8")
         assert "selamark.app" not in text and "'selamark'" not in text, script
     flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert "selamark.app" not in flow and flow.count("SELAMARK.app") >= 4, "the release tests the app under its name"
+    assert "selamark.app" not in flow and flow.count("SELAMARK.app") >= 4, (
+        "the release tests the app under its name"
+    )

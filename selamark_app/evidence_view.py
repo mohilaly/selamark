@@ -6,6 +6,7 @@ Frames and the mark come from a loader thread (latest request first, then the ex
 time), so scrubbing never waits on ffmpeg. The painters take a palette, so the PDF report draws
 the very same pictures on paper.
 """
+
 from __future__ import annotations
 
 import math
@@ -18,17 +19,49 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QMouseEvent, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QToolTip, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetrics,
+    QImage,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QToolButton,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sela_mark.detect import Evidence, mark_given, mark_residual
 from sela_mark.video import grab_frame
 
 from . import theme
-from .evidence import (CodeData, Column, Moment, Standing, TimeMap, block_segments, blocks, clips, code_dense,
-                       code_shares, code_window, parts_across,
-                       detail_range, heat_rgba, running_total)
+from .evidence import (
+    CodeData,
+    Column,
+    Moment,
+    Standing,
+    TimeMap,
+    block_segments,
+    blocks,
+    clips,
+    code_dense,
+    code_shares,
+    code_window,
+    detail_range,
+    heat_rgba,
+    parts_across,
+    running_total,
+)
 from .model import timecode
 from .theme import C
 from .viewer import Scrubber, to_qimage
@@ -36,30 +69,76 @@ from .widgets import ElidedLabel, label, tool_button
 
 MAX_FRAME = (1280, 720)
 CACHE = 64
-DIM = 150                   # how far the picture under the revealed mark is darkened (of 255)
-REVEAL_CAPTION = "FOUND IN THE SUSPECT  ·  suspect minus original, amplified 100×  ·  includes compression noise"
+DIM = 150  # how far the picture under the revealed mark is darkened (of 255)
+REVEAL_CAPTION = (
+    "FOUND IN THE SUSPECT  ·  suspect minus original, amplified 100×  ·  includes compression noise"
+)
 
 
 def given_caption(name: str) -> str:
     """Over the right-hand picture: the mark is drawn from the key, not read from a file."""
     return f"PAINTED INTO THE COPY FOR {name}  ·  made from the job's key, amplified 100×"
 
-SCREEN = dict(base="#141416", lane="#18181b", grid="#2a2a30", text=C["text"], dim=C["dim"], faint=C["faint"],
-              clip="#2f4b6c", clip_edge="#4f79a8", clip_text="#d5e3f3", agree=C["green"], against=C["red"],
-              neutral="#3e3e45", unread="#26262b", hatch="#34343a", accent=C["accent"], info=C["blue"],
-              bar="#55555d", named=C["green"], select="#2a2620", track="#232327", head="#1e1e22",
-              one="#f0963c", zero="#3c8cf0")
-PRINT = dict(base="#ffffff", lane="#f4f4f6", grid="#d6d6dc", text="#1d1d20", dim="#5f5f68", faint="#9a9aa3",
-             clip="#d3e0ef", clip_edge="#7d9cc0", clip_text="#1f3a5a", agree="#2e8b57", against="#c0392b",
-             neutral="#cfcfd5", unread="#ececef", hatch="#d8d8dd", accent="#d08a1e", info="#2f6fb8",
-             bar="#b9b9c1", named="#2e8b57", select="#fbf1e0", track="#ececf0", head="#ececf0",
-             one="#d9822b", zero="#2f6fb8")
+
+SCREEN = dict(
+    base="#141416",
+    lane="#18181b",
+    grid="#2a2a30",
+    text=C["text"],
+    dim=C["dim"],
+    faint=C["faint"],
+    clip="#2f4b6c",
+    clip_edge="#4f79a8",
+    clip_text="#d5e3f3",
+    agree=C["green"],
+    against=C["red"],
+    neutral="#3e3e45",
+    unread="#26262b",
+    hatch="#34343a",
+    accent=C["accent"],
+    info=C["blue"],
+    bar="#55555d",
+    named=C["green"],
+    select="#2a2620",
+    track="#232327",
+    head="#1e1e22",
+    one="#f0963c",
+    zero="#3c8cf0",
+)
+PRINT = dict(
+    base="#ffffff",
+    lane="#f4f4f6",
+    grid="#d6d6dc",
+    text="#1d1d20",
+    dim="#5f5f68",
+    faint="#9a9aa3",
+    clip="#d3e0ef",
+    clip_edge="#7d9cc0",
+    clip_text="#1f3a5a",
+    agree="#2e8b57",
+    against="#c0392b",
+    neutral="#cfcfd5",
+    unread="#ececef",
+    hatch="#d8d8dd",
+    accent="#d08a1e",
+    info="#2f6fb8",
+    bar="#b9b9c1",
+    named="#2e8b57",
+    select="#fbf1e0",
+    track="#ececf0",
+    head="#ececf0",
+    one="#d9822b",
+    zero="#2f6fb8",
+)
 
 
 def mix(a: str, b: str, t: float) -> QColor:
     ca, cb = QColor(a), QColor(b)
-    return QColor(round(ca.red() + (cb.red() - ca.red()) * t), round(ca.green() + (cb.green() - ca.green()) * t),
-                  round(ca.blue() + (cb.blue() - ca.blue()) * t))
+    return QColor(
+        round(ca.red() + (cb.red() - ca.red()) * t),
+        round(ca.green() + (cb.green() - ca.green()) * t),
+        round(ca.blue() + (cb.blue() - ca.blue()) * t),
+    )
 
 
 QUIET_Z, LOUD_Z = 1.5, 4.0  # a block is grey up to QUIET_Z (chance does that), full colour from LOUD_Z
@@ -82,31 +161,37 @@ def short_clock(frames: float, fps: float, long: bool) -> str:
 @dataclass(frozen=True)
 class TraceSource:
     """The files of one finished trace, and how their frames line up."""
+
     manifest: Path
     suspect: Path
     original: Path
-    fps: Fraction                   # the original's: the clock every frame number here counts on
+    fps: Fraction  # the original's: the clock every frame number here counts on
     suspect_fps: Fraction
     suspect_size: tuple[int, int]
     original_size: tuple[int, int]
     pre_filter: str | None
-    reference: bool = False         # `original` is the job's saved reference, opened: its original film was not found
+    reference: bool = (
+        False  # `original` is the job's saved reference, opened: its original film was not found
+    )
 
 
 @dataclass(frozen=True)
 class Shown:
     """What the two panes show for one moment."""
+
     suspect: QImage | None
     original: QImage | None
     backdrop: QImage | None = None  # the original, grey and dim, under the mark
-    heat: QImage | None = None      # the mark in false colour, on the mark grid
+    heat: QImage | None = None  # the mark in false colour, on the mark grid
     problem: str = ""
-    given: QImage | None = None     # the mark one recipient's copy was given at this moment, drawn the same way
-    who: str | None = None          # the id of that recipient
+    given: QImage | None = None  # the mark one recipient's copy was given at this moment, drawn the same way
+    who: str | None = None  # the id of that recipient
 
 
-REFERENCE_TIP = ("The job's saved reference, read because the original film was not found: a small copy of the film "
-                 "kept with its key, so it looks softer than the film itself.")
+REFERENCE_TIP = (
+    "The job's saved reference, read because the original film was not found: a small copy of the film "
+    "kept with its key, so it looks softer than the film itself."
+)
 
 
 def original_title(name: str, reference: bool) -> str:
@@ -130,7 +215,7 @@ class PairLoader(QObject):
     request is served; with none waiting, the examples are made ready ahead of time. Results are
     kept, so a moment seen once comes back at once."""
 
-    ready = Signal(object, object)              # Moment, Shown
+    ready = Signal(object, object)  # Moment, Shown
 
     def __init__(self):
         super().__init__()
@@ -148,8 +233,9 @@ class PairLoader(QObject):
             self._src, self._want, self._ahead = src, None, []
             self._cache.clear()
 
-    def request(self, m: Moment, sizes: tuple[tuple[int, int], tuple[int, int]], reveal: bool,
-                who: str | None = None) -> None:
+    def request(
+        self, m: Moment, sizes: tuple[tuple[int, int], tuple[int, int]], reveal: bool, who: str | None = None
+    ) -> None:
         """`who`: the recipient whose copy's mark is drawn beside the suspect's, when revealed."""
         with self._cv:
             self._want = (self._src, m, sizes, reveal, who)
@@ -182,7 +268,7 @@ class PairLoader(QObject):
                 continue
             try:
                 shown = self.make(src, m, sizes, reveal, who)
-            except (RuntimeError, CancelledError):    # stopped while this was decoding
+            except (RuntimeError, CancelledError):  # stopped while this was decoding
                 return
             with self._cv:
                 if self._stop:
@@ -192,7 +278,7 @@ class PairLoader(QObject):
             if answer:
                 try:
                     self.ready.emit(m, shown)
-                except RuntimeError:            # the page closed while this was decoding
+                except RuntimeError:  # the page closed while this was decoding
                     return
 
     def _cached(self, key, make):
@@ -202,7 +288,7 @@ class PairLoader(QObject):
                 return self._cache[key]
         try:
             val = make()
-        except Exception as e:      # noqa: BLE001 - shown in the pane, never fatal
+        except Exception as e:
             val = e
         with self._cv:
             self._cache[key] = val
@@ -215,24 +301,50 @@ class PairLoader(QObject):
         s_size, o_size = sizes
         jobs = {}
         if m.suspect is not None:
-            jobs["s"] = self._pool.submit(self._cached, ("s", src.suspect, m.suspect, s_size),
-                                          lambda: to_qimage(grab_frame(src.suspect, m.suspect / src.fps, s_size)))
+            jobs["s"] = self._pool.submit(
+                self._cached,
+                ("s", src.suspect, m.suspect, s_size),
+                lambda: to_qimage(grab_frame(src.suspect, m.suspect / src.fps, s_size)),
+            )
         if m.original is not None:
-            jobs["o"] = self._pool.submit(self._cached, ("o", src.original, m.original, o_size),
-                                          lambda: to_qimage(grab_frame(src.original, m.original / src.fps, o_size,
-                                                                       None if src.reference else src.pre_filter)))
+            jobs["o"] = self._pool.submit(
+                self._cached,
+                ("o", src.original, m.original, o_size),
+                lambda: to_qimage(
+                    grab_frame(
+                        src.original, m.original / src.fps, o_size, None if src.reference else src.pre_filter
+                    )
+                ),
+            )
         if reveal and m.suspect is not None and m.original is not None:
-            jobs["r"] = self._pool.submit(self._cached, ("r", src.manifest, src.suspect, m.suspect, m.original),
-                                          lambda: mark_residual(src.manifest, src.suspect,
-                                                                None if src.reference else src.original,
-                                                                m.suspect, m.original,
-                                                                src.original if src.reference else None))
+            jobs["r"] = self._pool.submit(
+                self._cached,
+                ("r", src.manifest, src.suspect, m.suspect, m.original),
+                lambda: mark_residual(
+                    src.manifest,
+                    src.suspect,
+                    None if src.reference else src.original,
+                    m.suspect,
+                    m.original,
+                    src.original if src.reference else None,
+                ),
+            )
         if reveal and who and m.original is not None:
-            jobs["g"] = self._pool.submit(self._cached, ("g", src.manifest, src.original, m.original, who),
-                                          lambda: mark_given(src.manifest, None if src.reference else src.original,
-                                                             m.original, who, src.original if src.reference else None))
+            jobs["g"] = self._pool.submit(
+                self._cached,
+                ("g", src.manifest, src.original, m.original, who),
+                lambda: mark_given(
+                    src.manifest,
+                    None if src.reference else src.original,
+                    m.original,
+                    who,
+                    src.original if src.reference else None,
+                ),
+            )
         got = {k: f.result() for k, f in jobs.items()}
-        problems = [str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"]
+        problems = [
+            str(v).splitlines()[0][:90] for k, v in got.items() if isinstance(v, Exception) and k != "g"
+        ]
         img = {k: (None if isinstance(v, Exception) else v) for k, v in got.items()}
         backdrop = heat = given = None
         if reveal and img.get("o") is not None:
@@ -243,8 +355,15 @@ class PairLoader(QObject):
                 heat = heat_image(img["r"])
             if img.get("g") is not None:
                 given = heat_image(img["g"])
-        return Shown(img.get("s"), img.get("o"), backdrop, heat, "  ".join(problems), given,
-                     who if given is not None else None)
+        return Shown(
+            img.get("s"),
+            img.get("o"),
+            backdrop,
+            heat,
+            "  ".join(problems),
+            given,
+            who if given is not None else None,
+        )
 
 
 def heat_image(r: np.ndarray) -> QImage:
@@ -302,8 +421,11 @@ class Pane(QWidget):
             p.setFont(theme.ui_font(12, QFont.Weight.DemiBold))
             p.drawText(fr.adjusted(0, -12, 0, -12), Qt.AlignmentFlag.AlignCenter, self.empty[0])
             p.setFont(theme.ui_font(11))
-            p.drawText(fr.adjusted(12, 12, -12, 12), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                       self.empty[1])
+            p.drawText(
+                fr.adjusted(12, 12, -12, 12),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                self.empty[1],
+            )
         p.setPen(QPen(QColor("#26262b"), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(fr.adjusted(-0.5, -0.5, 0.5, 0.5))
@@ -312,15 +434,22 @@ class Pane(QWidget):
             m = p.fontMetrics()
             lines = caption_lines(self.caption, m, int(fr.width() - 26))
             lh = m.height() + 3
-            box = QRectF(fr.left() + 6, fr.bottom() - 10 - lh * len(lines),
-                         max(m.horizontalAdvance(t) for t in lines) + 14, lh * len(lines) + 4)
+            box = QRectF(
+                fr.left() + 6,
+                fr.bottom() - 10 - lh * len(lines),
+                max(m.horizontalAdvance(t) for t in lines) + 14,
+                lh * len(lines) + 4,
+            )
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 190))
             p.drawRoundedRect(box, 3, 3)
             p.setPen(QColor("#f2d9a8"))
             for i, t in enumerate(lines):
-                p.drawText(QRectF(box.left() + 7, box.top() + 2 + i * lh, box.width() - 14, lh),
-                           Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, t)
+                p.drawText(
+                    QRectF(box.left() + 7, box.top() + 2 + i * lh, box.width() - 14, lh),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    t,
+                )
         if self.notice:
             p.setFont(theme.ui_font(11, QFont.Weight.DemiBold))
             m = p.fontMetrics()
@@ -351,7 +480,7 @@ class PairViewer(QFrame):
     """The suspect and the original at the same moment, one scrubber over the suspect that moves
     both through the time map, and the hidden mark revealed on demand."""
 
-    moved = Signal(object)              # Moment
+    moved = Signal(object)  # Moment
 
     def __init__(self):
         super().__init__()
@@ -360,7 +489,9 @@ class PairViewer(QFrame):
         self.map: TimeMap | None = None
         self.samples: list[Moment] = []
         self.moment = Moment(None, None)
-        self.who: tuple[str, str] | None = None     # (id, name) of the recipient whose copy's mark is drawn at the right
+        self.who: tuple[str, str] | None = (
+            None  # (id, name) of the recipient whose copy's mark is drawn at the right
+        )
         self.loader = PairLoader()
         self.loader.ready.connect(self._on_ready)
         self.resize_timer = QTimer(self, singleShot=True, interval=120)
@@ -408,10 +539,12 @@ class PairViewer(QFrame):
         b.setContentsMargins(8, 0, 8, 0)
         b.setSpacing(2)
         self.buttons = {}
-        for key, ic, tip, slot in (("prev", "prev-mark", "Previous example of the mark ([)", lambda: self.example(-1)),
-                                   ("back", "step-back", "Back one frame (Left)", lambda: self.step(-1)),
-                                   ("fwd", "step-forward", "Forward one frame (Right)", lambda: self.step(1)),
-                                   ("next", "next-mark", "Next example of the mark (])", lambda: self.example(1))):
+        for key, ic, tip, slot in (
+            ("prev", "prev-mark", "Previous example of the mark ([)", lambda: self.example(-1)),
+            ("back", "step-back", "Back one frame (Left)", lambda: self.step(-1)),
+            ("fwd", "step-forward", "Forward one frame (Right)", lambda: self.step(1)),
+            ("next", "next-mark", "Next example of the mark (])", lambda: self.example(1)),
+        ):
             btn = tool_button("", ic, tip, "transport", slot)
             btn.setIcon(theme.icon(ic, C["dim"], C["text"], px=16))
             btn.setIconSize(QSize(15, 15))
@@ -434,18 +567,22 @@ class PairViewer(QFrame):
         self.reveal_btn.setIconSize(QSize(15, 15))
         self.reveal_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.reveal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.reveal_btn.setToolTip("Left: what the suspect holds beyond the original, the invisible mark amplified "
-                                   "100 times so it can be seen (it includes compression noise). Right: the mark "
-                                   "that was painted into the shown person's copy at this moment, made from the "
-                                   "job's key. At any one moment other copies can carry the same mark: the answer "
-                                   "rests on the statistics over the whole file, not on these pictures. (R)")
+        self.reveal_btn.setToolTip(
+            "Left: what the suspect holds beyond the original, the invisible mark amplified "
+            "100 times so it can be seen (it includes compression noise). Right: the mark "
+            "that was painted into the shown person's copy at this moment, made from the "
+            "job's key. At any one moment other copies can carry the same mark: the answer "
+            "rests on the statistics over the whole file, not on these pictures. (R)"
+        )
         self.reveal_btn.toggled.connect(self._reveal_toggled)
         b.addWidget(self.reveal_btn)
         lay.addWidget(bar)
 
     # ---------- a trace in ----------
 
-    def set_trace(self, src: TraceSource | None, ev: Evidence | None, speed: float, names: tuple[str, str]) -> None:
+    def set_trace(
+        self, src: TraceSource | None, ev: Evidence | None, speed: float, names: tuple[str, str]
+    ) -> None:
         self.src = src
         self.loader.set_source(src)
         self.left.image = self.right.image = self.left.heat = self.right.heat = None
@@ -530,7 +667,9 @@ class PairViewer(QFrame):
         self.right_note.setText("" if m.original is not None else "not lined up")
         if m in self.samples:
             self.example_note.setText(f"Example {self.samples.index(m) + 1} of {len(self.samples)}")
-            self.example_note.setToolTip("One of a few frames that carried the mark well, spread through the suspect")
+            self.example_note.setToolTip(
+                "One of a few frames that carried the mark well, spread through the suspect"
+            )
         else:
             self.example_note.setText("")
 
@@ -546,10 +685,16 @@ class PairViewer(QFrame):
         if self.src is None:
             return
         m = self.moment
-        self.left.empty = ("Opening…", "") if m.suspect is not None else \
-            ("Not in the suspect file", "This part of the film is not in the suspect file.")
-        self.right.empty = ("Opening…", "") if m.original is not None else \
-            ("Not lined up", "This frame of the suspect did not line up with any part of the original.")
+        self.left.empty = (
+            ("Opening…", "")
+            if m.suspect is not None
+            else ("Not in the suspect file", "This part of the film is not in the suspect file.")
+        )
+        self.right.empty = (
+            ("Opening…", "")
+            if m.original is not None
+            else ("Not lined up", "This frame of the suspect did not line up with any part of the original.")
+        )
         if m.suspect is None:
             self.left.image = self.left.heat = None
         if m.original is None:
@@ -593,7 +738,9 @@ class PairViewer(QFrame):
         if self.src is None:
             return None
         sizes = (fit(self.src.suspect_size, (width, width)), fit(self.src.original_size, (width, width)))
-        return self.loader.make(self.src, self.moment, sizes, mark, self.who[0] if mark and self.who else None)
+        return self.loader.make(
+            self.src, self.moment, sizes, mark, self.who[0] if mark and self.who else None
+        )
 
     def shutdown(self) -> None:
         self.loader.stop()
@@ -606,8 +753,8 @@ class PairViewer(QFrame):
 class TimelineData:
     ev: Evidence
     fps: float
-    track: list[float] | None       # the shown recipient's agreement per segment
-    who: str                        # whose agreement the evidence lanes show
+    track: list[float] | None  # the shown recipient's agreement per segment
+    who: str  # whose agreement the evidence lanes show
     suspect_name: str
     _blocks: dict = field(default_factory=dict, compare=False, repr=False)
 
@@ -621,7 +768,7 @@ class TimelineData:
 
 
 HEAD_W = 100
-TOTAL_FLOOR = 6.0           # the running total's scale never shrinks below this z, so noise stays small
+TOTAL_FLOOR = 6.0  # the running total's scale never shrinks below this z, so noise stays small
 
 
 class TimelineLayout:
@@ -667,7 +814,9 @@ class TimelineLayout:
         return int(min(self.d.ev.n_frames - 1, max(0, f)))
 
 
-def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhead: int | None = None) -> None:
+def paint_timeline(
+    p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhead: int | None = None
+) -> None:
     L = TimelineLayout(d, rect)
     ev = d.ev
     sf = ev.seg_frames
@@ -681,16 +830,26 @@ def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhe
         p.fillRect(QRectF(rect.left(), r.top(), HEAD_W - 6, r.height()), QColor(pal["head"]))
         p.setPen(QColor(pal["dim"]))
         p.setFont(theme.ui_font(9, QFont.Weight.DemiBold))
-        p.drawText(QRectF(rect.left() + 8, r.top(), HEAD_W - 16, r.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.drawText(
+            QRectF(rect.left() + 8, r.top(), HEAD_W - 16, r.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
 
     # whole film, with the stretch the lanes below show
     if L.overview is not None:
         o = L.overview
         p.fillRect(o, QColor(pal["track"]))
         for a, b in clips(ev):
-            p.fillRect(QRectF(o.left() + o.width() * a / ev.n_frames, o.top(),
-                              max(1.5, o.width() * (b - a) / ev.n_frames), o.height()), QColor(pal["clip_edge"]))
+            p.fillRect(
+                QRectF(
+                    o.left() + o.width() * a / ev.n_frames,
+                    o.top(),
+                    max(1.5, o.width() * (b - a) / ev.n_frames),
+                    o.height(),
+                ),
+                QColor(pal["clip_edge"]),
+            )
         vx0 = o.left() + o.width() * L.lo / ev.n_frames
         vx1 = o.left() + o.width() * L.hi / ev.n_frames
         p.setPen(QPen(QColor(pal["text"]), 1))
@@ -702,8 +861,10 @@ def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhe
     r = L.ruler
     p.fillRect(QRectF(rect.left(), r.top(), rect.width(), r.height()), QColor(pal["lane"]))
     secs = (L.hi - L.lo) / d.fps
-    step = next((s for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600) if secs / s <= r.width() / 70),
-                7200)
+    step = next(
+        (s for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600) if secs / s <= r.width() / 70),
+        7200,
+    )
     p.setFont(theme.mono_font(9))
     first = math.ceil(L.lo / d.fps / step) * step
     t = first
@@ -727,14 +888,21 @@ def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhe
         p.fillRect(QRectF(box.left(), box.top(), box.width(), 2), QColor(pal["clip_edge"]))
         if box.width() > 60:
             p.setPen(QColor(pal["clip_text"]))
-            p.drawText(box.adjusted(6, 1, -4, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                       QFontMetrics(p.font()).elidedText(d.suspect_name, Qt.TextElideMode.ElideRight,
-                                                         int(box.width() - 10)))
+            p.drawText(
+                box.adjusted(6, 1, -4, 0),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                QFontMetrics(p.font()).elidedText(
+                    d.suspect_name, Qt.TextElideMode.ElideRight, int(box.width() - 10)
+                ),
+            )
     if not shown:
         p.setPen(QColor(pal["faint"]))
         p.setFont(theme.ui_font(10))
-        p.drawText(s.adjusted(8, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter,
-                   "The suspect file did not line up with any part of the film.")
+        p.drawText(
+            s.adjusted(8, 0, 0, 0),
+            Qt.AlignmentFlag.AlignVCenter,
+            "The suspect file did not line up with any part of the film.",
+        )
     head(s, "SUSPECT")
 
     # how each second agrees with the shown recipient
@@ -742,8 +910,10 @@ def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhe
     p.fillRect(e, QColor(pal["lane"]))
     if ev.exact:
         for a, b in shown:
-            p.fillRect(QRectF(L.x_of(a), e.top() + 1, max(2.0, L.x_of(b) - L.x_of(a)), e.height() - 2),
-                       QColor(pal["info"]))
+            p.fillRect(
+                QRectF(L.x_of(a), e.top() + 1, max(2.0, L.x_of(b) - L.x_of(a)), e.height() - 2),
+                QColor(pal["info"]),
+            )
         p.setPen(QColor("#ffffff"))
         p.setFont(theme.ui_font(10, QFont.Weight.DemiBold))
         p.drawText(e, Qt.AlignmentFlag.AlignCenter, f"Every frame identical to the copy issued to {d.who}")
@@ -816,8 +986,13 @@ def paint_timeline(p: QPainter, rect: QRectF, d: TimelineData, pal: dict, playhe
         if L.lo <= playhead <= L.hi:
             x = L.x_of(playhead)
             p.drawRect(QRectF(x - 1, L.ruler.top() + 2, 2, L.bottom - L.ruler.top() - 4))
-            p.drawPolygon([QPointF(x - 5, L.ruler.top() + 2), QPointF(x + 5, L.ruler.top() + 2),
-                           QPointF(x, L.ruler.top() + 8)])
+            p.drawPolygon(
+                [
+                    QPointF(x - 5, L.ruler.top() + 2),
+                    QPointF(x + 5, L.ruler.top() + 2),
+                    QPointF(x, L.ruler.top() + 8),
+                ]
+            )
     p.restore()
 
 
@@ -825,7 +1000,7 @@ class EvidenceTimeline(QWidget):
     """The film's timeline: where the suspect sits, how each second agrees with the shown
     recipient, and the running total. Click or drag to move the viewer there."""
 
-    seeked = Signal(int)                    # original frame
+    seeked = Signal(int)  # original frame
 
     def __init__(self):
         super().__init__()
@@ -890,16 +1065,26 @@ class EvidenceTimeline(QWidget):
             return f"{when}: not in the suspect file"
         if not c.read:
             return f"{when}: in the suspect, but no mark could be read here (too dark, flat or damaged)"
-        word = ("agrees with" if c.z >= QUIET_Z else "goes against" if c.z <= -QUIET_Z else
-                "says nothing clear about")
+        word = (
+            "agrees with"
+            if c.z >= QUIET_Z
+            else "goes against"
+            if c.z <= -QUIET_Z
+            else "says nothing clear about"
+        )
         return f"{when}: {word} {d.who}’s code (z {c.z:+.1f})"
 
 
 class Legend(QWidget):
     """What the evidence lane's colours mean, with the very swatches it paints."""
 
-    ITEMS = (("agree", "agrees"), ("against", "goes against"), ("neutral", "says little"),
-             ("unread", "not readable"), ("lane", "not in the suspect"))
+    ITEMS = (
+        ("agree", "agrees"),
+        ("against", "goes against"),
+        ("neutral", "says little"),
+        ("unread", "not readable"),
+        ("lane", "not in the suspect"),
+    )
     WIDTH = 440
 
     def __init__(self):
@@ -908,8 +1093,13 @@ class Legend(QWidget):
         self.setMinimumWidth(self.WIDTH)
 
     def swatches(self) -> dict[str, QColor]:
-        return dict(agree=z_colour(LOUD_Z, SCREEN), against=z_colour(-LOUD_Z, SCREEN), neutral=QColor(SCREEN["neutral"]),
-                    unread=QColor(SCREEN["unread"]), lane=QColor(SCREEN["lane"]))
+        return dict(
+            agree=z_colour(LOUD_Z, SCREEN),
+            against=z_colour(-LOUD_Z, SCREEN),
+            neutral=QColor(SCREEN["neutral"]),
+            unread=QColor(SCREEN["unread"]),
+            lane=QColor(SCREEN["lane"]),
+        )
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -933,13 +1123,15 @@ class Legend(QWidget):
 
 # ---------- the hidden code ----------
 
-CODE_ROW = 7                # px for each tile's row of bits
-CODE_CELL = 9               # a segment's column is at least this wide: a long film shows the stretch around the moment in view
+CODE_ROW = 7  # px for each tile's row of bits
+CODE_CELL = (
+    9  # a segment's column is at least this wide: a long film shows the stretch around the moment in view
+)
 CODE_GAP = 5
-SHARE_H = 36                # a fine code's lane: each step's bits as a stack, read as given at the bottom
-PARTS_W, PARTS_H = 96, 54   # a fine code's bits at the moment in view, laid out as the picture's parts
+SHARE_H = 36  # a fine code's lane: each step's bits as a stack, read as given at the bottom
+PARTS_W, PARTS_H = 96, 54  # a fine code's bits at the moment in view, laid out as the picture's parts
 PARTS_GAP = 28
-PARTS_HEAD = 14             # each such picture's caption
+PARTS_HEAD = 14  # each such picture's caption
 
 
 class CodeLayout:
@@ -953,7 +1145,7 @@ class CodeLayout:
     def __init__(self, d: CodeData, rect: QRectF, at: int):
         x0, w = rect.left() + HEAD_W, max(10.0, rect.width() - HEAD_W - 8)
         cols = min(d.segments, max(1, int(w // CODE_CELL)))
-        self.cw = w / cols                  # the whole width, as the timeline under it has
+        self.cw = w / cols  # the whole width, as the timeline under it has
         self.first, self.stop = code_window(d.segments, min(max(0, at), d.segments - 1), cols)
         self.x0, self.w = x0, self.cw * cols
         self.dense = code_dense(d)
@@ -992,7 +1184,11 @@ class CodeLayout:
 
     def pictures(self) -> list[tuple[str, QRectF]]:
         """A fine code's pictures of the step in view, by name."""
-        return [(k, r) for k, r in (("given", self.given), ("read", self.read), ("same", self.same)) if r is not None]
+        return [
+            (k, r)
+            for k, r in (("given", self.given), ("read", self.read), ("same", self.same))
+            if r is not None
+        ]
 
     def part(self, picture: QRectF, tile: int) -> QRectF:
         """Where one part of the picture sits in a fine code's picture: parts run across, then down."""
@@ -1052,8 +1248,11 @@ def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None
             continue
         p.fillRect(QRectF(rect.left(), lane.top(), HEAD_W - 6, lane.height() - 1), QColor(pal["head"]))
         p.setPen(QColor(pal["dim"]))
-        p.drawText(QRectF(rect.left() + 8, lane.top(), HEAD_W - 16, lane.height() - 1),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.drawText(
+            QRectF(rect.left() + 8, lane.top(), HEAD_W - 16, lane.height() - 1),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
         p.fillRect(QRectF(lane.left(), lane.top(), lane.width(), lane.height() - 1), QColor(pal["lane"]))
     one, zero = pal["one"], pal["zero"]
     for seg in range(L.first, L.stop):
@@ -1070,8 +1269,10 @@ def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None
                 continue
             sure = 0.3 + 0.7 * min(1.0, abs(y))
             p.fillRect(L.cell(L.read, seg, i), mix(pal["lane"], one if y > 0 else zero, sure))
-            p.fillRect(L.cell(L.same, seg, i), mix(pal["lane"], pal["agree"] if (y > 0) == (g > 0) else pal["against"],
-                                                   sure))
+            p.fillRect(
+                L.cell(L.same, seg, i),
+                mix(pal["lane"], pal["agree"] if (y > 0) == (g > 0) else pal["against"], sure),
+            )
     if at is not None and L.first <= at < L.stop:
         last = L.same or L.given
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -1081,7 +1282,9 @@ def paint_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, at: int | None
     p.restore()
 
 
-def _paint_fine_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeLayout, at: int | None) -> None:
+def _paint_fine_code(
+    p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeLayout, at: int | None
+) -> None:
     """A fine code: each step's bits as one stack (read as given from the bottom, read as the other
     above them, not readable on top, with a line at half), and the bits of the step in view as
     pictures of the film's parts."""
@@ -1091,8 +1294,11 @@ def _paint_fine_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeL
     def head(top: float, height: float, text: str) -> None:
         p.fillRect(QRectF(rect.left(), top, HEAD_W - 6, height), QColor(pal["head"]))
         p.setPen(QColor(pal["dim"]))
-        p.drawText(QRectF(rect.left() + 8, top, HEAD_W - 16, height),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.drawText(
+            QRectF(rect.left() + 8, top, HEAD_W - 16, height),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
 
     if L.share is not None:
         lane = L.share
@@ -1112,17 +1318,23 @@ def _paint_fine_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeL
                 p.fillRect(box, hatch)
             p.fillRect(QRectF(x, lane.top() + none, w, bad), QColor(pal["against"]))
             p.fillRect(QRectF(x, lane.bottom() - good, w, good), QColor(pal["agree"]))
-        p.setPen(QPen(QColor(pal["grid"]), 1))          # half: what a copy that is not this one reads at
+        p.setPen(QPen(QColor(pal["grid"]), 1))  # half: what a copy that is not this one reads at
         p.drawLine(QPointF(lane.left(), lane.center().y()), QPointF(lane.right(), lane.center().y()))
     seg = min(max(0, at or 0), d.segments - 1)
     top = L.given.top() - PARTS_HEAD
-    head(top, PARTS_HEAD + L.given.height(),
-         "AT " + short_clock(seg * d.seg_frames, d.fps, d.segments * d.seg_frames / d.fps >= 3600))
+    head(
+        top,
+        PARTS_HEAD + L.given.height(),
+        "AT " + short_clock(seg * d.seg_frames, d.fps, d.segments * d.seg_frames / d.fps >= 3600),
+    )
     one, zero = pal["one"], pal["zero"]
     for (name, box), text in zip(L.pictures(), ("CODE GIVEN", "CODE READ", "THE SAME?")):
         p.setPen(QColor(pal["dim"]))
-        p.drawText(QRectF(box.left(), top, box.width() + PARTS_GAP, PARTS_HEAD - 2),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        p.drawText(
+            QRectF(box.left(), top, box.width() + PARTS_GAP, PARTS_HEAD - 2),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
         p.fillRect(box, QColor(pal["lane"]))
         for i in range(tiles):
             g = d.given[seg, i]
@@ -1138,8 +1350,18 @@ def _paint_fine_code(p: QPainter, rect: QRectF, d: CodeData, pal: dict, L: CodeL
                 p.fillRect(cell, hatch)
                 continue
             sure = 0.3 + 0.7 * min(1.0, abs(y))
-            p.fillRect(cell, mix(pal["lane"], (one if y > 0 else zero) if name == "read"
-                                 else pal["agree"] if (y > 0) == (g > 0) else pal["against"], sure))
+            p.fillRect(
+                cell,
+                mix(
+                    pal["lane"],
+                    (one if y > 0 else zero)
+                    if name == "read"
+                    else pal["agree"]
+                    if (y > 0) == (g > 0)
+                    else pal["against"],
+                    sure,
+                ),
+            )
     if at is not None and L.first <= at < L.stop and L.share is not None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setPen(QPen(QColor(pal["accent"]), 1.5))
@@ -1152,7 +1374,7 @@ class CodeStrip(QWidget):
     from the suspect, and whether they are the same, a column for each segment and a row for each
     tile. Click a column to move the viewer there."""
 
-    seeked = Signal(int)                    # original frame
+    seeked = Signal(int)  # original frame
 
     def __init__(self):
         super().__init__()
@@ -1191,7 +1413,7 @@ class CodeStrip(QWidget):
             return
         L = self.layout_()
         if L.dense and e.position().y() > L.track.bottom() + 1:
-            return                          # the pictures under the lane show the moment in view: nowhere to go
+            return  # the pictures under the lane show the moment in view: nowhere to go
         seg = L.seg_at(e.position().x())
         if seg is not None:
             self.seeked.emit(seg * self.data.seg_frames + self.data.seg_frames // 2)
@@ -1256,8 +1478,13 @@ class CodeLegend(Legend):
         self.update()
 
     def swatches(self) -> dict[str, QColor]:
-        return dict(one=QColor(SCREEN["one"]), zero=QColor(SCREEN["zero"]), agree=QColor(SCREEN["agree"]),
-                    against=QColor(SCREEN["against"]), unread=QColor(SCREEN["unread"]))
+        return dict(
+            one=QColor(SCREEN["one"]),
+            zero=QColor(SCREEN["zero"]),
+            agree=QColor(SCREEN["agree"]),
+            against=QColor(SCREEN["against"]),
+            unread=QColor(SCREEN["unread"]),
+        )
 
 
 # ---------- recipients against the bar ----------
@@ -1296,8 +1523,9 @@ class StandingsLayout:
         return 16 + StandingsLayout.ROW * min(n, MAX_ROWS) + (18 if n > MAX_ROWS else 0) + 18
 
 
-def paint_standings(p: QPainter, rect: QRectF, rows: list[Standing], bar: float | None, pal: dict,
-                    selected: str | None = None) -> None:
+def paint_standings(
+    p: QPainter, rect: QRectF, rows: list[Standing], bar: float | None, pal: dict, selected: str | None = None
+) -> None:
     L = StandingsLayout(rows, bar, rect)
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -1307,9 +1535,11 @@ def paint_standings(p: QPainter, rect: QRectF, rows: list[Standing], bar: float 
             p.fillRect(r, QColor(pal["select"]))
         p.setFont(theme.ui_font(11, QFont.Weight.DemiBold if s.named else QFont.Weight.Normal))
         p.setPen(QColor(pal["text"] if s.named or s.id == selected else pal["dim"]))
-        p.drawText(r.adjusted(8, 0, -(r.width() - L.NAME_W + 8), 0),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   QFontMetrics(p.font()).elidedText(s.name, Qt.TextElideMode.ElideRight, L.NAME_W - 16))
+        p.drawText(
+            r.adjusted(8, 0, -(r.width() - L.NAME_W + 8), 0),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            QFontMetrics(p.font()).elidedText(s.name, Qt.TextElideMode.ElideRight, L.NAME_W - 16),
+        )
         track = QRectF(L.x0, r.center().y() - 4, L.w, 8)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(pal["track"]))
@@ -1319,18 +1549,31 @@ def paint_standings(p: QPainter, rect: QRectF, rows: list[Standing], bar: float 
             p.setBrush(QColor(col))
             p.drawRoundedRect(QRectF(L.x0, track.top(), max(2.0, L.x_of(s.strength) - L.x0), 8), 2, 2)
         p.setFont(theme.ui_font(11))
-        p.setPen(QColor(pal["named"] if s.named and not math.isinf(s.strength) else
-                        pal["info"] if math.isinf(s.strength) else pal["faint"]))
-        p.drawText(QRectF(L.x0 + L.w + 10, r.top(), L.VALUE_W - 12, r.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, s.text)
+        p.setPen(
+            QColor(
+                pal["named"]
+                if s.named and not math.isinf(s.strength)
+                else pal["info"]
+                if math.isinf(s.strength)
+                else pal["faint"]
+            )
+        )
+        p.drawText(
+            QRectF(L.x0 + L.w + 10, r.top(), L.VALUE_W - 12, r.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            s.text,
+        )
     y_end = L.y0 + L.ROW * len(L.rows)
     if L.more:
         p.setPen(QColor(pal["faint"]))
         p.setFont(theme.ui_font(10))
-        p.drawText(QRectF(rect.left() + 8, y_end, rect.width(), 18), Qt.AlignmentFlag.AlignVCenter,
-                   f"and {L.more} more, all weaker")
+        p.drawText(
+            QRectF(rect.left() + 8, y_end, rect.width(), 18),
+            Qt.AlignmentFlag.AlignVCenter,
+            f"and {L.more} more, all weaker",
+        )
         y_end += 18
-    if bar is None:                 # an exact copy: no odds to put on an axis
+    if bar is None:  # an exact copy: no odds to put on an axis
         p.restore()
         return
     p.setFont(theme.ui_font(9))
@@ -1342,8 +1585,11 @@ def paint_standings(p: QPainter, rect: QRectF, rows: list[Standing], bar: float 
         p.setPen(QColor(pal["faint"]))
         p.drawText(QRectF(x - 20, y_end + 2, 40, 14), Qt.AlignmentFlag.AlignCenter, tick_word(exp))
         exp += 3 if L.top < 30 else 6
-    p.drawText(QRectF(L.x0 - 60, y_end + 2, 56, 14), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-               "odds  1 in")
+    p.drawText(
+        QRectF(L.x0 - 60, y_end + 2, 56, 14),
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        "odds  1 in",
+    )
     if bar is not None:
         x = L.x_of(bar)
         p.setPen(QPen(QColor(pal["accent"]), 1.2, Qt.PenStyle.DashLine))
@@ -1358,7 +1604,7 @@ class StandingsChart(QWidget):
     """Every recipient's evidence as a bar against the bar for naming. Click one to show their
     agreement on the timeline."""
 
-    picked = Signal(str)                    # recipient id
+    picked = Signal(str)  # recipient id
 
     def __init__(self):
         super().__init__()
@@ -1368,7 +1614,9 @@ class StandingsChart(QWidget):
         self.pickable: set[str] = set()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-    def set_rows(self, rows: list[Standing], bar: float | None, pickable: set[str], selected: str | None) -> None:
+    def set_rows(
+        self, rows: list[Standing], bar: float | None, pickable: set[str], selected: str | None
+    ) -> None:
         self.standings, self.bar, self.pickable, self.selected = rows, bar, pickable, selected
         self.setFixedHeight(int(StandingsLayout.height(len(rows))))
         self.setCursor(Qt.CursorShape.PointingHandCursor if pickable else Qt.CursorShape.ArrowCursor)

@@ -3,6 +3,7 @@ card: who, which copy, how sure, how it was found, which jobs were searched. The
 files side by side, the hidden mark, the evidence along the film, every recipient against the bar)
 waits behind Show Evidence. Several files dropped together are traced one after another: a list
 says of each who it names, and the file picked there is the one the page shows."""
+
 from __future__ import annotations
 
 import contextlib
@@ -14,54 +15,153 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import (QAbstractTableModel, QModelIndex, QRect, QRectF, QSignalBlocker, QSize, QStandardPaths, Qt,
-                            QTimer, QUrl, Signal)
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QModelIndex,
+    QRect,
+    QRectF,
+    QSignalBlocker,
+    QSize,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
-                               QProgressBar, QPushButton, QScrollArea, QSpinBox, QSplitter, QStyle,
-                               QStyledItemDelegate, QSystemTrayIcon, QTableView, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QStyle,
+    QStyledItemDelegate,
+    QSystemTrayIcon,
+    QTableView,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sela_mark.checks import checks_log
 from sela_mark.embed import Manifest
 from sela_mark.reference import opened
 
 from . import engine, fetch, report, theme
-from .answer import (Words, and_text, copy_files, earlier_text, shared_text, short_words, sound_detail, tried_text,
-                     words)
+from .answer import (
+    Words,
+    and_text,
+    copy_files,
+    earlier_text,
+    shared_text,
+    short_words,
+    sound_detail,
+    tried_text,
+    words,
+)
 from .driver import RunDriver
 from .evidence import code_data, code_words, counted, coverage_words, naming_bar, odds_bar, standings
-from .evidence_view import (PRINT, CodeLayout, CodeLegend, CodeStrip, EvidenceTimeline, Legend, PairViewer,
-                            StandingsChart, StandingsLayout, TimelineData, TimelineLayout, TraceSource, paint_code,
-                            paint_standings, paint_timeline, picture, reveal_picture)
-from .model import (BOUND_HEAD, PHONE_NOTE, PRESENCE_FOUND, SEARCH_STEPS, Answer, CancelledEv, ClipFacts, Failed, Finished,
-                    IllegalTransition, Library, LibraryEntry, Logged, Phase, Run, ScoreRow, SearchOutcome, SearchRequest,
-                    TraceOutcome, Verdict, breaks_at_separators, clock_text, duration_text, odds_text, original_gap,
-                    size_text)
+from .evidence_view import (
+    PRINT,
+    CodeLayout,
+    CodeLegend,
+    CodeStrip,
+    EvidenceTimeline,
+    Legend,
+    PairViewer,
+    StandingsChart,
+    StandingsLayout,
+    TimelineData,
+    TimelineLayout,
+    TraceSource,
+    paint_code,
+    paint_standings,
+    paint_timeline,
+    picture,
+    reveal_picture,
+)
+from .model import (
+    BOUND_HEAD,
+    PHONE_NOTE,
+    PRESENCE_FOUND,
+    SEARCH_STEPS,
+    Answer,
+    CancelledEv,
+    ClipFacts,
+    Failed,
+    Finished,
+    IllegalTransition,
+    Library,
+    LibraryEntry,
+    Logged,
+    Phase,
+    Run,
+    ScoreRow,
+    SearchOutcome,
+    SearchRequest,
+    TraceOutcome,
+    Verdict,
+    breaks_at_separators,
+    clock_text,
+    duration_text,
+    odds_text,
+    original_gap,
+    size_text,
+)
 from .runner import EngineProcess, run_search
 from .search import known_jobs, relink_plan
 from .store import Store
-from .theme import C, TONE
+from .theme import TONE, C
 from .watch import VIDEO_EXTS, FolderWatch
-from .widgets import (ActionBar, DropZone, ElidedLabel, EmptyState, FactsGrid, InlineMessage, Panel, Section,
-                      button, eat_wheel, form, label, reveal, shortcut, table_header, tool_button)
+from .widgets import (
+    ActionBar,
+    DropZone,
+    ElidedLabel,
+    EmptyState,
+    FactsGrid,
+    InlineMessage,
+    Panel,
+    Section,
+    button,
+    eat_wheel,
+    form,
+    label,
+    reveal,
+    shortcut,
+    table_header,
+    tool_button,
+)
 
 EPSILONS = (1e-4, 1e-6, 1e-8, 1e-10)
 VIDEO_FILTER = f"Video files ({' '.join('*' + e for e in VIDEO_EXTS)});;All files (*)"
-SAID = Qt.ItemDataRole.UserRole + 1         # a file in the list: what is said of it
-SAID_TONE = Qt.ItemDataRole.UserRole + 2    # and the tone of that (a key of theme.TONE)
+SAID = Qt.ItemDataRole.UserRole + 1  # a file in the list: what is said of it
+SAID_TONE = Qt.ItemDataRole.UserRole + 2  # and the tone of that (a key of theme.TONE)
 
 
 @dataclass(eq=False)
 class Suspect:
     """One file to trace: the search made for it, and that search once it ended (None while it
     waits or is going on)."""
+
     facts: ClipFacts
     request: SearchRequest | None = None
     run: Run | None = None
-    link: str | None = None             # the link it was fetched from
-    watched: bool = False               # it landed in the watched folder
+    link: str | None = None  # the link it was fetched from
+    watched: bool = False  # it landed in the watched folder
 
 
 def file_words(f: Suspect, running: bool) -> tuple[str, str]:
@@ -82,9 +182,12 @@ def traced_words(files: list[Suspect]) -> tuple[str, bool]:
     named = sum(o.answer in (Answer.EXACT, Answer.MATCH) for o in done)
     failed = sum(f.run is not None and f.run.phase is Phase.FAILED for f in files)
     left = len(files) - len(done) - failed
-    return (f"{len(done)} {'file' if len(done) == 1 else 'files'} traced: {named} {'names' if named == 1 else 'name'} "
-            "someone" + (f"; {failed} could not be traced" if failed else "")
-            + (f"; {left} not traced" if left else "")), named > 0
+    return (
+        f"{len(done)} {'file' if len(done) == 1 else 'files'} traced: {named} {'names' if named == 1 else 'name'} "
+        "someone"
+        + (f"; {failed} could not be traced" if failed else "")
+        + (f"; {left} not traced" if left else "")
+    ), named > 0
 
 
 class ScoresModel(QAbstractTableModel):
@@ -123,11 +226,21 @@ class ScoresModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             if r.exact:
                 return [f"{index.row() + 1}", r.name, "", "", "", "byte-for-byte", "EXACT COPY"][c]
-            return [f"{index.row() + 1}", r.name, "", f"{r.z:.1f}", f"{r.bit_agreement:.0%}",
-                    odds_text(counted(self.outcome, r.log10_bound)), "MATCH" if r.accused else ""][c]
+            return [
+                f"{index.row() + 1}",
+                r.name,
+                "",
+                f"{r.z:.1f}",
+                f"{r.bit_agreement:.0%}",
+                odds_text(counted(self.outcome, r.log10_bound)),
+                "MATCH" if r.accused else "",
+            ][c]
         if role == Qt.ItemDataRole.UserRole:
-            return (1.0 if r.exact else min(1.5, max(0.0, r.log10_bound / self.level)) / 1.5,
-                    r.accused, 1 / 1.5)
+            return (
+                1.0 if r.exact else min(1.5, max(0.0, r.log10_bound / self.level)) / 1.5,
+                r.accused,
+                1 / 1.5,
+            )
         if role == Qt.ItemDataRole.ForegroundRole:
             if c == 6:
                 return QColor(C["blue"] if r.exact else C["green"])
@@ -138,9 +251,11 @@ class ScoresModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.TextAlignmentRole and c in (3, 4, 5):
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         if role == Qt.ItemDataRole.ToolTipRole and c == 5 and not r.exact:
-            return ("How often someone who never had this copy would score this high, at most, counted over every "
-                    "recipient and every job read: the figure How sure and the chart give. Before it is counted, "
-                    f"this recipient's own bound is 10^{r.log10_bound:.1f}.")
+            return (
+                "How often someone who never had this copy would score this high, at most, counted over every "
+                "recipient and every job read: the figure How sure and the chart give. Before it is counted, "
+                f"this recipient's own bound is 10^{r.log10_bound:.1f}."
+            )
         if role == Qt.ItemDataRole.ToolTipRole and c == 2:
             return "Bar: how close this recipient's evidence comes to the bar for naming them (the tick)."
         return None
@@ -193,9 +308,8 @@ class Meter(QWidget):
         p.drawRect(QRectF(x - 0.75, 0, 1.5, 14))
 
 
-
-DETAIL_ROWS = ("Mark presence", "Hidden bits read", "Lined up", "Sound")     # shown with Details open
-DETAIL_COLUMNS = (3, 4)                             # z, bits agree
+DETAIL_ROWS = ("Mark presence", "Hidden bits read", "Lined up", "Sound")  # shown with Details open
+DETAIL_COLUMNS = (3, 4)  # z, bits agree
 
 
 def dot(colour: str, filled: bool, px: int = 16) -> QPixmap:
@@ -230,13 +344,21 @@ class SuspectDelegate(QStyledItemDelegate):
             p.fillRect(r, QColor(C["select"]))
         p.drawPixmap(r.left() + 6, r.top() + 4, dot(TONE[tone], tone != "neutral"))
         line = QRect(r.left() + 28, r.top() + 4, r.width() - 36, 16)
-        for text, colour, font in ((index.data(Qt.ItemDataRole.DisplayRole), C["text"], theme.ui_font(12)),
-                                   (index.data(SAID) or "", C["text"] if on or tone in ("positive", "info")
-                                    else C["dim"], theme.ui_font(11))):
+        for text, colour, font in (
+            (index.data(Qt.ItemDataRole.DisplayRole), C["text"], theme.ui_font(12)),
+            (
+                index.data(SAID) or "",
+                C["text"] if on or tone in ("positive", "info") else C["dim"],
+                theme.ui_font(11),
+            ),
+        ):
             p.setFont(font)
             p.setPen(QColor(colour))
-            p.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, line.width()))
+            p.drawText(
+                line,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, line.width()),
+            )
             line.translate(0, 17)
         p.restore()
 
@@ -268,9 +390,15 @@ class StepsView(QWidget):
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
         lay.addWidget(self.bar)
-        lay.addWidget(label("An exact copy is found by the file's fingerprint in seconds. Otherwise its motion and "
-                            "picture are matched to a film, then the hidden mark is read, one job at a time. You can keep working "
-                            "on the other pages.", "hint", wrap=True))
+        lay.addWidget(
+            label(
+                "An exact copy is found by the file's fingerprint in seconds. Otherwise its motion and "
+                "picture are matched to a film, then the hidden mark is read, one job at a time. You can keep working "
+                "on the other pages.",
+                "hint",
+                wrap=True,
+            )
+        )
         self.check = theme.icon("check", C["green"]).pixmap(16, 16)
         self.now, self.todo = dot(C["accent"], True), dot(C["faint"], False)
 
@@ -290,7 +418,7 @@ class AnswerCard(QFrame):
     shrinks to one line (badge, who, how sure) so the pictures and the standings fit the window."""
 
     evidence_toggled = Signal(bool)
-    FULL, BRIEF = (22, 18, 22, 16), (16, 8, 16, 8)        # margins, open and shrunk
+    FULL, BRIEF = (22, 18, 22, 16), (16, 8, 16, 8)  # margins, open and shrunk
 
     def __init__(self):
         super().__init__()
@@ -300,7 +428,7 @@ class AnswerCard(QFrame):
         lay.setSpacing(6)
         self.badge = QLabel()
         self.badge.setObjectName("Badge")
-        self.brief = ElidedLabel("", "value")         # the answer in one line, while the evidence is open
+        self.brief = ElidedLabel("", "value")  # the answer in one line, while the evidence is open
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(self.badge)
@@ -309,7 +437,7 @@ class AnswerCard(QFrame):
         lay.addLayout(top)
         self.body = QWidget()
         self.body.setObjectName("CardBody")
-        self.body.setStyleSheet("#CardBody { background: transparent; }")     # the card's own colour shows
+        self.body.setStyleSheet("#CardBody { background: transparent; }")  # the card's own colour shows
         bl = QVBoxLayout(self.body)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(6)
@@ -320,7 +448,7 @@ class AnswerCard(QFrame):
         self.line = label("", name="Explanation", wrap=True)
         self.line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         bl.addWidget(self.line)
-        self.source = label("", "hint", wrap=True)          # where the file came from: a link, the watched folder
+        self.source = label("", "hint", wrap=True)  # where the file came from: a link, the watched folder
         self.source.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         bl.addWidget(self.source)
         bl.addSpacing(8)
@@ -343,8 +471,10 @@ class AnswerCard(QFrame):
         self.evidence_btn = QPushButton("Show Evidence")
         self.evidence_btn.setCheckable(True)
         self.evidence_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.evidence_btn.setToolTip("The two files side by side, the hidden mark, the evidence along the film and "
-                                     "every recipient against the bar for naming")
+        self.evidence_btn.setToolTip(
+            "The two files side by side, the hidden mark, the evidence along the film and "
+            "every recipient against the bar for naming"
+        )
         self.evidence_btn.toggled.connect(self._toggled)
         self.relink_btn = button("Relink Original…", None, "link")
         top.addWidget(self.relink_btn)
@@ -363,8 +493,10 @@ class AnswerCard(QFrame):
         col = TONE[w.tone.value]
         q = QColor(col)
         self.badge.setText(w.badge)
-        self.badge.setStyleSheet(f"color: {col}; background: rgba({q.red()},{q.green()},{q.blue()},38);"
-                                 f"border: 1px solid rgba({q.red()},{q.green()},{q.blue()},110);")
+        self.badge.setStyleSheet(
+            f"color: {col}; background: rgba({q.red()},{q.green()},{q.blue()},38);"
+            f"border: 1px solid rgba({q.red()},{q.green()},{q.blue()},110);"
+        )
         self.head.setText(w.headline)
         self.head.setStyleSheet(f"color: {col if o.answer in (Answer.EXACT, Answer.MATCH) else C['text']};")
         self.brief.setText(f"{w.headline}   ·   {w.sure}" if w.sure else w.headline)
@@ -377,7 +509,7 @@ class AnswerCard(QFrame):
         while self.searched.count():
             item = self.searched.takeAt(0)
             if item.widget():
-                item.widget().hide()            # gone now: it is deleted only when the event loop next turns
+                item.widget().hide()  # gone now: it is deleted only when the event loop next turns
                 item.widget().deleteLater()
         n = len(o.tried)
         self.searched.addWidget(label(f"{n} {'job' if n == 1 else 'jobs'} on this computer", "value"))
@@ -408,8 +540,18 @@ class FactsBox(QFrame):
         g.setColumnStretch(1, 1)
         g.addWidget(label("FACTS", name="PanelTitle"), 0, 0, 1, 2)
         self.vals: dict[str, QLabel] = {}
-        for i, k in enumerate(("Error chance", "File", "Mark presence", "Hidden bits read", "Lined up", "Sound",
-                               "Check recorded"), 1):
+        for i, k in enumerate(
+            (
+                "Error chance",
+                "File",
+                "Mark presence",
+                "Hidden bits read",
+                "Lined up",
+                "Sound",
+                "Check recorded",
+            ),
+            1,
+        ):
             kl = label(k, "key")
             g.addWidget(kl, i, 0, Qt.AlignmentFlag.AlignTop)
             if k == "Mark presence":
@@ -446,18 +588,24 @@ class FactsBox(QFrame):
     def show_outcome(self, o: TraceOutcome, log_name: str) -> None:
         exact = o.verdict is Verdict.EXACT
         rows = {
-            "Error chance": (f"Set to {engine.epsilon_words(o.epsilon)} for this file{shared_text(o.tests)}: someone is "
-                             "named only if a person who never had their copy would score as high at most this often. "
-                             "How sure gives this answer's own figure."
-                             if o.verdict is Verdict.MATCH else None),
+            "Error chance": (
+                f"Set to {engine.epsilon_words(o.epsilon)} for this file{shared_text(o.tests)}: someone is "
+                "named only if a person who never had their copy would score as high at most this often. "
+                "How sure gives this answer's own figure."
+                if o.verdict is Verdict.MATCH
+                else None
+            ),
             "File": "SHA-256 identical to the issued copy" if exact else None,
             "Mark presence": None if exact else f"{o.presence:.1f}   (found above {PRESENCE_FOUND:.0f})",
             "Hidden bits read": None if exact else f"{o.usable_bits:,} of {o.total_bits:,}",
             "Lined up": None if exact else f"{o.mapped_frames:,} frames, at {o.speed:.3f}× speed",
-            "Sound": sound_detail(o),           # only for a job whose sound was marked
-            "Check recorded": (f"No. {o.checks_recorded} in this job's log" if o.checks_recorded else
-                               "Not recorded: see the message above the answer") +
-                              (f". {earlier_text(o)}" if earlier_text(o) else ""),
+            "Sound": sound_detail(o),  # only for a job whose sound was marked
+            "Check recorded": (
+                f"No. {o.checks_recorded} in this job's log"
+                if o.checks_recorded
+                else "Not recorded: see the message above the answer"
+            )
+            + (f". {earlier_text(o)}" if earlier_text(o) else ""),
         }
         self.meter.set_value(o.presence)
         self.vals["Check recorded"].setToolTip(log_name)
@@ -482,24 +630,22 @@ def well(title: QWidget, body: QWidget, extra: QWidget | None = None) -> QFrame:
     return f
 
 
-
-
 class TracePage(QWidget):
-    entry_changed = Signal(object)          # LibraryEntry added or relinked
+    entry_changed = Signal(object)  # LibraryEntry added or relinked
     busy_changed = Signal(bool)
 
     def __init__(self, store: Store, library: Library):
         super().__init__()
         self.store = store
         self.library = library
-        self.files: list[Suspect] = []      # the files to trace, in the order they are traced
-        self.shown: Suspect | None = None   # the one in view
+        self.files: list[Suspect] = []  # the files to trace, in the order they are traced
+        self.shown: Suspect | None = None  # the one in view
         self._running: Suspect | None = None
-        self._picked = False                # a file was picked in the list: the view no longer follows the search
-        self._stopping = False              # a stop was asked for: no file is started after the one going on
-        self.first: Path | None = None      # a job to try first (Jobs page, Trace a File)
+        self._picked = False  # a file was picked in the list: the view no longer follows the search
+        self._stopping = False  # a stop was asked for: no file is started after the one going on
+        self.first: Path | None = None  # a job to try first (Jobs page, Trace a File)
         self._evidence_for: SearchOutcome | None = None
-        self._reference: contextlib.ExitStack | None = None     # a saved reference opened for the pictures
+        self._reference: contextlib.ExitStack | None = None  # a saved reference opened for the pictures
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self.watch = FolderWatch(store, self)
@@ -507,12 +653,14 @@ class TracePage(QWidget):
         self.watch.changed.connect(self._show_watch)
         self.notify = self._desktop_notice  # (title, text): a watched file names someone
         self._tray: QSystemTrayIcon | None = None
-        self.link_refuse_local = True       # a link is never redirected to this computer or the local network
+        self.link_refuse_local = True  # a link is never redirected to this computer or the local network
         self._fetch: tuple[threading.Event, queue.Queue, str] | None = None
         self.fetch_timer = QTimer(self)
         self.fetch_timer.setInterval(100)
         self.fetch_timer.timeout.connect(self._fetch_poll)
-        shutil.rmtree(self.links_dir, ignore_errors=True)   # files fetched last time: their answers are gone too
+        shutil.rmtree(
+            self.links_dir, ignore_errors=True
+        )  # files fetched last time: their answers are gone too
         self._build()
         self.set_library(library)
         self.watch.resume()
@@ -526,17 +674,32 @@ class TracePage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self.drop = DropZone("Drop a video to trace", "One file or several. SELAMARK searches every job on this "
-                             "computer; or click to browse", "search-file")
+        self.drop = DropZone(
+            "Drop a video to trace",
+            "One file or several. SELAMARK searches every job on this computer; or click to browse",
+            "search-file",
+        )
         self.drop.dropped_all.connect(self.load_suspects)
         self.drop.browse.connect(self.browse_suspect)
         # A watched folder: each new video in it is traced by itself.
-        self.watch_btn = tool_button("Watch a Folder…", "folder", "Trace each new video that lands in a folder by "
-                                     "itself, while SELAMARK is open", "flat", self.choose_watch_folder)
+        self.watch_btn = tool_button(
+            "Watch a Folder…",
+            "folder",
+            "Trace each new video that lands in a folder by itself, while SELAMARK is open",
+            "flat",
+            self.choose_watch_folder,
+        )
         self.watch_label = ElidedLabel("", "hint")
-        self.watch_there_btn = tool_button("Trace What Is There", None, "Trace the videos that were in the folder "
-                                           "before it was watched", "flat", self.trace_what_is_there)
-        self.watch_stop_btn = tool_button("", "close", "Stop watching this folder", "flat", self.stop_watching)
+        self.watch_there_btn = tool_button(
+            "Trace What Is There",
+            None,
+            "Trace the videos that were in the folder before it was watched",
+            "flat",
+            self.trace_what_is_there,
+        )
+        self.watch_stop_btn = tool_button(
+            "", "close", "Stop watching this folder", "flat", self.stop_watching
+        )
         watch_row = QWidget()
         wr = QHBoxLayout(watch_row)
         wr.setContentsMargins(0, 0, 0, 0)
@@ -548,13 +711,18 @@ class TracePage(QWidget):
         # A direct link to a video file: fetched, then traced.
         self.link_field = QLineEdit()
         self.link_field.setPlaceholderText("Or paste a link to a video file")
-        self.link_field.setToolTip("A direct link (http or https) to a video file: SELAMARK downloads it, then traces "
-                                   "it. Not a page on a video site. Fetching a link shows this computer's address to "
-                                   "that site.")
+        self.link_field.setToolTip(
+            "A direct link (http or https) to a video file: SELAMARK downloads it, then traces "
+            "it. Not a page on a video site. Fetching a link shows this computer's address to "
+            "that site."
+        )
         self.link_field.returnPressed.connect(self.fetch_link)
-        self.link_field.setFocusPolicy(Qt.FocusPolicy.ClickFocus)    # the page's keys (R, [ and ]) stay the page's
-        self.fetch_btn = tool_button("Fetch", "link", "Download the file at this link, then trace it", "flat",
-                                     self.fetch_link)
+        self.link_field.setFocusPolicy(
+            Qt.FocusPolicy.ClickFocus
+        )  # the page's keys (R, [ and ]) stay the page's
+        self.fetch_btn = tool_button(
+            "Fetch", "link", "Download the file at this link, then trace it", "flat", self.fetch_link
+        )
         link_row = QWidget()
         lr = QHBoxLayout(link_row)
         lr.setContentsMargins(0, 0, 0, 0)
@@ -565,8 +733,9 @@ class TracePage(QWidget):
         self.fetch_bar = QProgressBar()
         self.fetch_bar.setTextVisible(False)
         self.fetch_bar.setFixedHeight(6)
-        self.fetch_cancel_btn = tool_button("Cancel", None, "Stop the download: nothing of it is kept", "flat",
-                                            self.cancel_fetch)
+        self.fetch_cancel_btn = tool_button(
+            "Cancel", None, "Stop the download: nothing of it is kept", "flat", self.cancel_fetch
+        )
         self.fetch_row = QWidget()
         fl = QGridLayout(self.fetch_row)
         fl.setContentsMargins(0, 0, 0, 0)
@@ -577,7 +746,7 @@ class TracePage(QWidget):
         fl.addWidget(self.fetch_bar, 1, 0, 1, 2)
         fl.setColumnStretch(0, 1)
         self.fetch_row.hide()
-        self.files_view = QListWidget()         # several files: each with what its search found
+        self.files_view = QListWidget()  # several files: each with what its search found
         self.files_view.setObjectName("SuspectList")
         self.files_view.setItemDelegate(SuspectDelegate(self.files_view))
         self.files_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -592,8 +761,11 @@ class TracePage(QWidget):
         fr.setSpacing(4)
         self.first_label = ElidedLabel("", "hint")
         fr.addWidget(self.first_label, 1)
-        fr.addWidget(tool_button("", "close", "Search every job in the usual order", "flat",
-                                 lambda: self.select_job(None)))
+        fr.addWidget(
+            tool_button(
+                "", "close", "Search every job in the usual order", "flat", lambda: self.select_job(None)
+            )
+        )
         s_body = QWidget()
         sb = QVBoxLayout(s_body)
         sb.setContentsMargins(10, 10, 10, 8)
@@ -619,15 +791,29 @@ class TracePage(QWidget):
         self.fps.setValue(6)
         self.fps.setToolTip("Frames read per second of the mark. More is slower and a little stronger.")
         self.force = QCheckBox("Use originals that differ")
-        self.force.setToolTip("Read the mark even when a job's original is not the very file its copies were made "
-                              "from (a re-saved original).")
-        self.settings_body = form([
-            ("Error chance", self.epsilon),
-            label("The most it may be that anyone named did not leak, for this file. 1 in a million is the "
-                  "standard; lower is stricter. It is shared over every job the file could be.", "hint", wrap=True),
-            ("Frames read", self.fps), self.force,
-            label("Only for an original re-saved since its copies were made; the evidence may be weaker.",
-                  "hint", wrap=True)], label_w=84)
+        self.force.setToolTip(
+            "Read the mark even when a job's original is not the very file its copies were made "
+            "from (a re-saved original)."
+        )
+        self.settings_body = form(
+            [
+                ("Error chance", self.epsilon),
+                label(
+                    "The most it may be that anyone named did not leak, for this file. 1 in a million is the "
+                    "standard; lower is stricter. It is shared over every job the file could be.",
+                    "hint",
+                    wrap=True,
+                ),
+                ("Frames read", self.fps),
+                self.force,
+                label(
+                    "Only for an original re-saved since its copies were made; the evidence may be weaker.",
+                    "hint",
+                    wrap=True,
+                ),
+            ],
+            label_w=84,
+        )
         self.advanced = Section("Advanced", self.settings_body, False)
 
         left = QWidget()
@@ -640,9 +826,12 @@ class TracePage(QWidget):
         left.setMinimumWidth(280)
 
         # centre
-        self.empty = EmptyState("page-trace", "Find whose copy a file is",
-                                "Drop the file on the left. SELAMARK checks it against every job on this\n"
-                                "computer: an exact copy first, then the same film, then the hidden mark.")
+        self.empty = EmptyState(
+            "page-trace",
+            "Find whose copy a file is",
+            "Drop the file on the left. SELAMARK checks it against every job on this\n"
+            "computer: an exact copy first, then the same film, then the hidden mark.",
+        )
         self.steps = StepsView()
         self.card = AnswerCard()
         self.card.evidence_toggled.connect(self._evidence_toggled)
@@ -675,7 +864,7 @@ class TracePage(QWidget):
         kb.addWidget(self.code_words)
         self.code_legend = CodeLegend()
         self.code_box = well(self.code_title, code_body, self.code_legend)
-        self.code_box.hide()                # shown with the mark: Reveal Hidden Mark opens both
+        self.code_box.hide()  # shown with the mark: Reveal Hidden Mark opens both
         self.chart = StandingsChart()
         self.chart.picked.connect(self._show_recipient)
         self.facts = FactsBox()
@@ -683,9 +872,11 @@ class TracePage(QWidget):
         self.pair.moved.connect(lambda m: self.code.set_playhead(m.original))
         self.timeline.seeked.connect(self.pair.show_original)
         self.code.seeked.connect(self.pair.show_original)
-        self.pair.reveal_btn.toggled.connect(lambda on: self.code_box.setVisible(on and self.code.data is not None))
+        self.pair.reveal_btn.toggled.connect(
+            lambda on: self.code_box.setVisible(on and self.code.data is not None)
+        )
         self._shown_id: str | None = None
-        self._code_named = False            # the code strip shows a copy the trace named
+        self._code_named = False  # the code strip shows a copy the trace named
         self.scores = ScoresModel()
         self.table = QTableView()
         self.table.setModel(self.scores)
@@ -709,8 +900,10 @@ class TracePage(QWidget):
         self.details.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.details.setIconSize(QSize(12, 12))
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.details.setToolTip("The detector's own numbers: z score, share of hidden bits that agree, mark "
-                                "presence, bits read and how the file lined up")
+        self.details.setToolTip(
+            "The detector's own numbers: z score, share of hidden bits that agree, mark "
+            "presence, bits read and how the file lined up"
+        )
         self.details.toggled.connect(self._show_details)
         chart_body = QWidget()
         cbl = QVBoxLayout(chart_body)
@@ -793,9 +986,12 @@ class TracePage(QWidget):
     def refresh(self) -> None:
         """Re-read what may have changed on disk: the jobs this computer knows."""
         n = len(self.jobs())
-        self.jobs_note.setText(f"Searches the {n} {'job' if n == 1 else 'jobs'} on this computer." if n else
-                               "No jobs on this computer yet: make copies on the Mark page first, or add a job's "
-                               "manifest on the Jobs page.")
+        self.jobs_note.setText(
+            f"Searches the {n} {'job' if n == 1 else 'jobs'} on this computer."
+            if n
+            else "No jobs on this computer yet: make copies on the Mark page first, or add a job's "
+            "manifest on the Jobs page."
+        )
         name = self._job_name(self.first) if self.first else ""
         self.first_label.setText(f"Starting with job {name}" if name else "")
         self.first_row.setVisible(bool(name))
@@ -809,23 +1005,30 @@ class TracePage(QWidget):
     def _entry(self, manifest: Path) -> LibraryEntry | None:
         try:
             return self.library.find(manifest) or engine.entry_from_manifest(manifest, None)
-        except Exception:      # noqa: BLE001 - the key file went away since the search
+        except Exception:
             return None
 
     def relink(self, path: Path | None = None, manifest: Path | None = None) -> None:
         """Find a job's original film, then search again. The job is the one the answer needs; every
         other job made from the same film whose original could not be used follows it."""
-        if self.driver.busy:            # the search to run again cannot start: say so, change nothing
-            self.result_msg.show_message("Another file is being traced. Relink the original when the search has "
-                                         "finished, or cancel it first.", "info")
+        if self.driver.busy:  # the search to run again cannot start: say so, change nothing
+            self.result_msg.show_message(
+                "Another file is being traced. Relink the original when the search has "
+                "finished, or cancel it first.",
+                "info",
+            )
             return
         manifest = manifest or self._needs_original()
         entry = self._entry(manifest) if manifest else None
         if entry is None:
             return
         if path is None:
-            got, _ = QFileDialog.getOpenFileName(self, f"Find the original film of {entry.job}",
-                                                 self.store.last_folder("original"), VIDEO_FILTER)
+            got, _ = QFileDialog.getOpenFileName(
+                self,
+                f"Find the original film of {entry.job}",
+                self.store.last_folder("original"),
+                VIDEO_FILTER,
+            )
             if not got:
                 return
             path = Path(got)
@@ -843,7 +1046,13 @@ class TracePage(QWidget):
             return None
         if o.answer is Answer.NEEDS_ORIGINAL:
             return o.manifest
-        if o.answer in (Answer.NOT_OURS, Answer.UNMARKED, Answer.OTHER_FILM, Answer.DAMAGED, Answer.INCOMPLETE):
+        if o.answer in (
+            Answer.NOT_OURS,
+            Answer.UNMARKED,
+            Answer.OTHER_FILM,
+            Answer.DAMAGED,
+            Answer.INCOMPLETE,
+        ):
             return next((t.manifest for t in o.tried if original_gap(t)), None)
         return None
 
@@ -855,8 +1064,9 @@ class TracePage(QWidget):
         return self.shown.facts if self.shown is not None else None
 
     def browse_suspect(self) -> None:
-        got, _ = QFileDialog.getOpenFileNames(self, "Open the suspect file, or several",
-                                              self.store.last_folder("suspect"), VIDEO_FILTER)
+        got, _ = QFileDialog.getOpenFileNames(
+            self, "Open the suspect file, or several", self.store.last_folder("suspect"), VIDEO_FILTER
+        )
         if got:
             self.load_suspects([Path(g) for g in got])
 
@@ -911,8 +1121,11 @@ class TracePage(QWidget):
             self._show_file()
         if not self.driver.busy:
             if not self.jobs():
-                self.result_msg.show_message("There are no jobs on this computer to search yet. Make copies on the "
-                                             "Mark page first, or add a job's manifest on the Jobs page.", "info")
+                self.result_msg.show_message(
+                    "There are no jobs on this computer to search yet. Make copies on the "
+                    "Mark page first, or add a job's manifest on the Jobs page.",
+                    "info",
+                )
             else:
                 self._stopping = False
                 self._next()
@@ -926,12 +1139,15 @@ class TracePage(QWidget):
         for path in dict.fromkeys(Path(p) for p in paths):
             try:
                 files.append(Suspect(engine.clip_facts(path)))
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:
                 bad.append((path.name, engine.explain(e).message))
         if bad:
-            self.suspect_msg.show_message(bad[0][1] if len(paths) == 1 else
-                                          f"Left out, as {'it' if len(bad) == 1 else 'they'} could not be opened: "
-                                          f"{and_text([name for name, _ in bad])}. {bad[0][1]}")
+            self.suspect_msg.show_message(
+                bad[0][1]
+                if len(paths) == 1
+                else f"Left out, as {'it' if len(bad) == 1 else 'they'} could not be opened: "
+                f"{and_text([name for name, _ in bad])}. {bad[0][1]}"
+            )
         return files
 
     def _list(self, files: list[Suspect]) -> None:
@@ -940,8 +1156,11 @@ class TracePage(QWidget):
             for f in files:
                 self.files.append(f)
                 item = QListWidgetItem(f.facts.path.name)
-                item.setToolTip(str(f.facts.path) + ("\nFrom the watched folder" if f.watched else "")
-                                + (f"\nFetched from {f.link}" if f.link else ""))
+                item.setToolTip(
+                    str(f.facts.path)
+                    + ("\nFrom the watched folder" if f.watched else "")
+                    + (f"\nFetched from {f.link}" if f.link else "")
+                )
                 self.files_view.addItem(item)
                 self._say(f)
         n = len(self.files)
@@ -954,8 +1173,16 @@ class TracePage(QWidget):
 
     def _show_file(self) -> None:
         f = self.suspect
-        self.suspect_facts.set({"File": f.path.name, "Picture": f"{f.width} × {f.height}",
-                                "Duration": clock_text(f.duration), "Size": size_text(f.size_bytes)} if f else {})
+        self.suspect_facts.set(
+            {
+                "File": f.path.name,
+                "Picture": f"{f.width} × {f.height}",
+                "Duration": clock_text(f.duration),
+                "Size": size_text(f.size_bytes),
+            }
+            if f
+            else {}
+        )
 
     def _say(self, f: Suspect) -> None:
         """The list's line for this file: what its search found, or where it stands."""
@@ -997,20 +1224,25 @@ class TracePage(QWidget):
             return False
         self.result_msg.clear()
         if not self.files:
-            self.result_msg.show_message("Choose the suspect file first: drop it on the left or click to browse.")
+            self.result_msg.show_message(
+                "Choose the suspect file first: drop it on the left or click to browse."
+            )
             return False
         if not self.jobs():
-            self.result_msg.show_message("There are no jobs on this computer to search yet. Make copies on the Mark "
-                                         "page first, or add a job's manifest on the Jobs page.", "info")
+            self.result_msg.show_message(
+                "There are no jobs on this computer to search yet. Make copies on the Mark "
+                "page first, or add a job's manifest on the Jobs page.",
+                "info",
+            )
             return False
         for f in self.files:
             f.request, f.run = None, None
             self._say(f)
         self._picked = self._stopping = False
-        self.driver.edited()            # the search that ended last no longer stands for any file here
+        self.driver.edited()  # the search that ended last no longer stands for any file here
         if self._next():
             return True
-        self._show_state()              # no engine could be started for any of them: each says so
+        self._show_state()  # no engine could be started for any of them: each says so
         return False
 
     def _next(self) -> bool:
@@ -1018,21 +1250,28 @@ class TracePage(QWidget):
         be started: an engine that cannot be started is that file's failure, and does not hold the
         files after it."""
         while (f := next((f for f in self.files if f.run is None), None)) is not None:
-            f.request = SearchRequest(f.facts.path, self.jobs(), self.store.data_dir / "cache", self.first,
-                                      float(self.epsilon.currentData()), self.fps.value(), self.force.isChecked())
+            f.request = SearchRequest(
+                f.facts.path,
+                self.jobs(),
+                self.store.data_dir / "cache",
+                self.first,
+                float(self.epsilon.currentData()),
+                self.fps.value(),
+                self.force.isChecked(),
+            )
             self._running = f
             self._say(f)
-            if not self._picked:        # the view follows the search until a file is picked
+            if not self._picked:  # the view follows the search until a file is picked
                 self._view(f)
             self.log.clear()
             try:
                 self.driver.start(EngineProcess(run_search, f.request))
                 return True
-            except IllegalTransition:   # a search is still going on: a fault of this page, not of the file
+            except IllegalTransition:  # a search is still going on: a fault of this page, not of the file
                 self._running = None
                 self._say(f)
                 raise
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:
                 self._running = None
                 f.run = Run(Phase.FAILED, problem=engine.explain(e))
                 self._say(f)
@@ -1063,7 +1302,7 @@ class TracePage(QWidget):
         return report.Report(o, self._entry(o.manifest) if o.manifest else None, self.shown.facts)
 
     def _on_run(self, run: Run, ev) -> None:
-        if run.phase is Phase.CANCELLING:           # Cancel, or Stop and Quit: asked of the driver itself
+        if run.phase is Phase.CANCELLING:  # Cancel, or Stop and Quit: asked of the driver itself
             self._stopping = True
         if isinstance(ev, Logged):
             self.log.appendPlainText(ev.text)
@@ -1078,10 +1317,16 @@ class TracePage(QWidget):
                     self.watch.done(f.facts.path)
                 elif f.watched:
                     self.watch.release(f.facts.path)
-                if f.watched and run.phase is Phase.DONE and run.outcome is not None and \
-                        run.outcome.answer in (Answer.EXACT, Answer.MATCH):
-                    self.notify("SELAMARK: a watched file names someone",
-                                f"{f.facts.path.name} names someone. The answer is on the Trace page.")
+                if (
+                    f.watched
+                    and run.phase is Phase.DONE
+                    and run.outcome is not None
+                    and run.outcome.answer in (Answer.EXACT, Answer.MATCH)
+                ):
+                    self.notify(
+                        "SELAMARK: a watched file names someone",
+                        f"{f.facts.path.name} names someone. The answer is on the Trace page.",
+                    )
             # Nothing is started after a stop was asked for, also when the search going on was past
             # stopping and still finished with its answer.
             if self._stopping or isinstance(ev, CancelledEv):
@@ -1094,7 +1339,7 @@ class TracePage(QWidget):
                             self.watch.release(g.facts.path)
             if f is None or f is self.shown:
                 self._show_ended(run)
-            if self._next():                        # its start shows the state and says the page is busy
+            if self._next():  # its start shows the state and says the page is busy
                 return
         self._show_state()
         self.busy_changed.emit(self.driver.busy)
@@ -1112,9 +1357,16 @@ class TracePage(QWidget):
         job = self._entry(o.manifest) if o.manifest else None
         relink = self._needs_original()
         f = self.shown
-        source = (f"Fetched from {f.link}" if f is not None and f.link else
-                  f"Landed in the watched folder {f.facts.path.parent}" if f is not None and f.watched else "")
-        self.card.show_answer(o, words(o, job, copy_files(o)), self._job_name(relink) if relink else None, source)
+        source = (
+            f"Fetched from {f.link}"
+            if f is not None and f.link
+            else f"Landed in the watched folder {f.facts.path.parent}"
+            if f is not None and f.watched
+            else ""
+        )
+        self.card.show_answer(
+            o, words(o, job, copy_files(o)), self._job_name(relink) if relink else None, source
+        )
         self.pair.reveal_btn.setChecked(False)
         if o.warnings:
             self.result_msg.show_message(" ".join(o.warnings), "warning")
@@ -1162,25 +1414,43 @@ class TracePage(QWidget):
         size, pre = engine.manifest_picture(o.manifest)
         self._close_reference()
         reference = t.used_reference and not ev.exact
-        if reference:       # the trace read the job's saved reference: its pictures are that, opened while shown
+        if reference:  # the trace read the job's saved reference: its pictures are that, opened while shown
             try:
                 self._reference = contextlib.ExitStack()
                 path = self._reference.enter_context(opened(o.manifest))
                 r = Manifest.load(o.manifest).reference
                 size, pre, original = (r["width"], r["height"]), None, path
-            except Exception as e:      # noqa: BLE001 - the pictures only: the answer stands
+            except Exception as e:
                 self._close_reference()
                 self.result_msg.show_message(f"The pictures can't be shown: {engine.explain(e).message}")
                 self._evidence_for = None
                 return False
-        self.pair.set_trace(TraceSource(o.manifest, suspect.path, original, Fraction(ev.fps), suspect.fps,
-                                        (suspect.width, suspect.height), size, pre, reference),
-                            ev, t.speed, (suspect.path.name, original.name))
+        self.pair.set_trace(
+            TraceSource(
+                o.manifest,
+                suspect.path,
+                original,
+                Fraction(ev.fps),
+                suspect.fps,
+                (suspect.width, suspect.height),
+                size,
+                pre,
+                reference,
+            ),
+            ev,
+            t.speed,
+            (suspect.path.name, original.name),
+        )
         first = t.rows[0].id if t.rows and t.rows[0].id in ev.agreement else None
-        self.chart.set_rows(standings(t, entry.recipients if entry else ()), None if ev.exact else odds_bar(t),
-                            set(ev.agreement), first)
-        self.ranked_title.setText("WHICH ISSUED COPY THIS FILE IS" if ev.exact else
-                                  "EVERY RECIPIENT AGAINST THE BAR FOR NAMING")
+        self.chart.set_rows(
+            standings(t, entry.recipients if entry else ()),
+            None if ev.exact else odds_bar(t),
+            set(ev.agreement),
+            first,
+        )
+        self.ranked_title.setText(
+            "WHICH ISSUED COPY THIS FILE IS" if ev.exact else "EVERY RECIPIENT AGAINST THE BAR FOR NAMING"
+        )
         self.legend.setVisible(not ev.exact)
         self._show_recipient(first)
         return True
@@ -1191,12 +1461,18 @@ class TracePage(QWidget):
         ev = t.evidence
         self._shown_id = rid
         who = next((r.name for r in t.rows if r.id == rid), t.accused[0] if t.accused else "")
-        data = TimelineData(ev, float(Fraction(ev.fps)), ev.agreement.get(rid) if rid else None, who,
-                            self.shown.facts.path.name)
+        data = TimelineData(
+            ev,
+            float(Fraction(ev.fps)),
+            ev.agreement.get(rid) if rid else None,
+            who,
+            self.shown.facts.path.name,
+        )
         self.timeline.set_data(data)
         self.timeline.set_playhead(self.pair.moment.original)
-        self.timeline_title.setText("EVIDENCE ALONG THE FILM" + (f"  ·  AGREEMENT WITH {who.upper()}"
-                                                                 if rid and not ev.exact else ""))
+        self.timeline_title.setText(
+            "EVIDENCE ALONG THE FILM" + (f"  ·  AGREEMENT WITH {who.upper()}" if rid and not ev.exact else "")
+        )
         self.coverage.setText(coverage_words(ev) + ("" if ev.exact else f" {block_words(data)}"))
         self._show_code(rid or (t.rows[0].id if ev.exact and t.rows else None), who)
 
@@ -1217,13 +1493,20 @@ class TracePage(QWidget):
         self.code_legend.set_read(d.read is not None)
         self.code_title.setText(f"THE HIDDEN CODE  ·  COPY MADE FOR {who.upper()}")
         self._code_named = any(r.id == rid and (r.accused or r.exact) for r in t.rows)
-        self.code_words.setText(code_words(d, [r.bit_agreement for r in t.rows if r.id != rid and not r.exact]
-                                           if d.read is not None else [], self._code_named))
+        self.code_words.setText(
+            code_words(
+                d,
+                [r.bit_agreement for r in t.rows if r.id != rid and not r.exact]
+                if d.read is not None
+                else [],
+                self._code_named,
+            )
+        )
 
     def _show_state(self) -> None:
-        queue = self.driver.run             # the search going on, whichever file it is for
-        run = self.run                      # the search of the file in view
-        busy, live = queue.busy, run.busy   # live: the file in view is the one being traced
+        queue = self.driver.run  # the search going on, whichever file it is for
+        run = self.run  # the search of the file in view
+        busy, live = queue.busy, run.busy  # live: the file in view is the one being traced
         done = run.phase is Phase.DONE and run.outcome is not None
         self.empty.setVisible(not live and not done)
         self.steps.setVisible(live)
@@ -1248,16 +1531,24 @@ class TracePage(QWidget):
             self.steps.show_run(run)
         many = len(self.files) > 1
         if queue.phase is Phase.RUNNING:
-            which = (f"File {self.files.index(self._running) + 1} of {len(self.files)}   ·   "
-                     if many and self._running is not None else "")
-            self.bar.show_progress(queue.done, f"{which}{queue.message or 'Starting the engine'}   ·   "
-                                               f"{queue.done:.0%}", duration_text(queue.seconds_left(time.monotonic())))
+            which = (
+                f"File {self.files.index(self._running) + 1} of {len(self.files)}   ·   "
+                if many and self._running is not None
+                else ""
+            )
+            self.bar.show_progress(
+                queue.done,
+                f"{which}{queue.message or 'Starting the engine'}   ·   {queue.done:.0%}",
+                duration_text(queue.seconds_left(time.monotonic())),
+            )
         elif queue.phase is Phase.CANCELLING:
             self.bar.show_progress(queue.done, "Cancelling…")
-        elif many and all(f.run is not None for f in self.files):       # each was traced, failed or was not reached
+        elif many and all(
+            f.run is not None for f in self.files
+        ):  # each was traced, failed or was not reached
             said, named = traced_words(self.files)
             self.bar.show_progress(1, said, "", "done" if named else "")
-        elif done:       # green only when a person is named; a finished search that names nobody stays plain
+        elif done:  # green only when a person is named; a finished search that names nobody stays plain
             named = run.outcome.answer in (Answer.EXACT, Answer.MATCH)
             self.bar.show_progress(1, "Trace finished", "", "done" if named else "")
         elif run.phase is Phase.FAILED:
@@ -1286,23 +1577,29 @@ class TracePage(QWidget):
             return None
         interactive = path is None
         try:
-            if interactive:             # no save dialog: it can fail to appear; write, then open it
+            if interactive:  # no save dialog: it can fail to appear; write, then open it
                 folder = path = reports_folder(self.store)
                 folder.mkdir(parents=True, exist_ok=True)
                 stem = f"{r.job.job if r.job else 'search'}_trace_{r.suspect.path.stem}"
                 path, n = folder / f"{stem}.pdf", 2
                 while path.exists():
                     path, n = folder / f"{stem}_{n}.pdf", n + 1
-            report.write_pdf(path, replace(r, pictures=self._pictures() if self._prepare_evidence() else None))
+            report.write_pdf(
+                path, replace(r, pictures=self._pictures() if self._prepare_evidence() else None)
+            )
         except OSError as e:
-            self.result_msg.show_message(f"Could not write the report to {path}: {e.strerror or e}. Choose a "
-                                         "folder you can write to, such as Documents, and export again.")
+            self.result_msg.show_message(
+                f"Could not write the report to {path}: {e.strerror or e}. Choose a "
+                "folder you can write to, such as Documents, and export again."
+            )
             return None
         finally:
-            if not self.card.evidence_btn.isChecked():      # opened for the report's pictures only
+            if not self.card.evidence_btn.isChecked():  # opened for the report's pictures only
                 self._put_away()
         self.store.save_last_folder("report", path)
-        self.result_msg.show_message(f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path)))
+        self.result_msg.show_message(
+            f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path))
+        )
         if interactive:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         return path
@@ -1314,22 +1611,48 @@ class TracePage(QWidget):
         shown = self.pair.snapshot(mark=not exact)
         d = self.timeline.data
         rows, bar, at = self.chart.standings, self.chart.bar, self.pair.moment.original
-        timeline = picture(report.PAGE_W, TimelineLayout.height(d) + 4, lambda p, rect: paint_timeline(
-            p, rect, d, PRINT, at)) if d else None
-        chart = picture(report.PAGE_W, StandingsLayout.height(len(rows)), lambda p, rect: paint_standings(
-            p, rect, rows, bar, PRINT, self._shown_id)) if rows else None
+        timeline = (
+            picture(
+                report.PAGE_W,
+                TimelineLayout.height(d) + 4,
+                lambda p, rect: paint_timeline(p, rect, d, PRINT, at),
+            )
+            if d
+            else None
+        )
+        chart = (
+            picture(
+                report.PAGE_W,
+                StandingsLayout.height(len(rows)),
+                lambda p, rect: paint_standings(p, rect, rows, bar, PRINT, self._shown_id),
+            )
+            if rows
+            else None
+        )
         # On paper the shown copy's own mark and code stand beside the file's only when the trace named that copy.
         k, seg = (self.code.data, self.code.at) if self._code_named else (None, None)
-        code = picture(report.PAGE_W, CodeLayout.height(k) + 4, lambda p, rect: paint_code(
-            p, rect, k, PRINT, seg)) if k is not None else None
+        code = (
+            picture(
+                report.PAGE_W, CodeLayout.height(k) + 4, lambda p, rect: paint_code(p, rect, k, PRINT, seg)
+            )
+            if k is not None
+            else None
+        )
         marks = shown is not None and not exact
-        return report.Pictures(shown.suspect if shown else None, shown.original if shown else None,
-                               self.pair.left_tc.text(), self.pair.right_tc.text(),
-                               reveal_picture(shown, self.pair.right.aspect) if marks else None,
-                               timeline, chart, d.who if d and d.track is not None else "",
-                               reveal_picture(shown, self.pair.right.aspect, given=True)
-                               if marks and k is not None else None,
-                               code, self.code_words.text() if k is not None else "", k.who if k is not None else "")
+        return report.Pictures(
+            shown.suspect if shown else None,
+            shown.original if shown else None,
+            self.pair.left_tc.text(),
+            self.pair.right_tc.text(),
+            reveal_picture(shown, self.pair.right.aspect) if marks else None,
+            timeline,
+            chart,
+            d.who if d and d.track is not None else "",
+            reveal_picture(shown, self.pair.right.aspect, given=True) if marks and k is not None else None,
+            code,
+            self.code_words.text() if k is not None else "",
+            k.who if k is not None else "",
+        )
 
     # ---------- the watched folder, and links ----------
 
@@ -1339,7 +1662,9 @@ class TracePage(QWidget):
         return self.store.data_dir / "cache" / "links"
 
     def choose_watch_folder(self) -> None:
-        got = QFileDialog.getExistingDirectory(self, "Choose a folder to watch", self.store.last_folder("watch"))
+        got = QFileDialog.getExistingDirectory(
+            self, "Choose a folder to watch", self.store.last_folder("watch")
+        )
         if got:
             self.watch_folder(Path(got))
 
@@ -1355,10 +1680,15 @@ class TracePage(QWidget):
     def trace_what_is_there(self) -> None:
         n, arriving = self.watch.there()
         if arriving and not n:
-            self.suspect_msg.show_message("The videos in the watched folder not traced yet are still arriving: each "
-                                          "is traced once it has stopped growing.", "info")
+            self.suspect_msg.show_message(
+                "The videos in the watched folder not traced yet are still arriving: each "
+                "is traced once it has stopped growing.",
+                "info",
+            )
         elif not n:
-            self.suspect_msg.show_message("Every video in the watched folder has been traced already.", "info")
+            self.suspect_msg.show_message(
+                "Every video in the watched folder has been traced already.", "info"
+            )
 
     def _show_watch(self) -> None:
         folder = self.watch.folder
@@ -1367,10 +1697,14 @@ class TracePage(QWidget):
         for w in (self.watch_label, self.watch_there_btn, self.watch_stop_btn):
             w.setVisible(on)
         if on:
-            self.watch_label.setText(f"Watching {folder.name or folder}" +
-                                     ("" if self.watch.reachable else " (cannot be reached now)"))
-            self.watch_label.setToolTip(f"{folder}\nEach new video in this folder is traced by itself once it has "
-                                        "stopped growing, while SELAMARK is open.")
+            self.watch_label.setText(
+                f"Watching {folder.name or folder}"
+                + ("" if self.watch.reachable else " (cannot be reached now)")
+            )
+            self.watch_label.setToolTip(
+                f"{folder}\nEach new video in this folder is traced by itself once it has "
+                "stopped growing, while SELAMARK is open."
+            )
 
     def _desktop_notice(self, title: str, text: str) -> None:
         """A notice from the system tray, where the system has one: no window opens, nothing takes
@@ -1398,14 +1732,25 @@ class TracePage(QWidget):
 
         def work() -> None:
             try:
-                q.put(("done", fetch.fetch(url, folder, cancel=cancel, refuse_local=refuse,
-                                           progress=lambda n, total: q.put(("progress", n, total)))))
+                q.put(
+                    (
+                        "done",
+                        fetch.fetch(
+                            url,
+                            folder,
+                            cancel=cancel,
+                            refuse_local=refuse,
+                            progress=lambda n, total: q.put(("progress", n, total)),
+                        ),
+                    )
+                )
             except fetch.FetchCancelled:
                 q.put(("cancelled",))
             except fetch.FetchError as e:
                 q.put(("failed", str(e)))
-            except Exception as e:      # noqa: BLE001 - said, never raised on a thread nobody reads
+            except Exception as e:
                 q.put(("failed", f"The link could not be fetched: {e}"))
+
         self._fetch = (cancel, q, url)
         self.fetch_words.setText(f"Fetching {url}")
         self.fetch_words.setToolTip(url)
@@ -1443,7 +1788,9 @@ class TracePage(QWidget):
             if total:
                 self.fetch_bar.setRange(0, 1000)
                 self.fetch_bar.setValue(round(1000 * n / total))
-            self.fetch_words.setText(f"Fetching   ·   {size_text(n)}" + (f" of {size_text(total)}" if total else ""))
+            self.fetch_words.setText(
+                f"Fetching   ·   {size_text(n)}" + (f" of {size_text(total)}" if total else "")
+            )
         if end is None:
             return
         self._fetch = None
@@ -1495,5 +1842,7 @@ def reports_folder(store: Store) -> Path:
     last = store.settings.value("folders/report")
     if last and Path(str(last)).is_dir():
         return Path(str(last))
-    docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
+    docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(
+        Path.home()
+    )
     return Path(docs) / "SELAMARK Reports"

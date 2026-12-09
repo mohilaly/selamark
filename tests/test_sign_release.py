@@ -1,6 +1,7 @@
 """tools/sign_release.py: the release key signs a release's SHA256SUMS.txt only as the release run
 made it, at the commit the signer names (merged into main), once every file on the draft is the file
 that run built, and only with the key whose public half the app carries."""
+
 import hashlib
 import importlib.util
 import json
@@ -15,7 +16,7 @@ sign_release = importlib.util.module_from_spec(spec)
 sys.modules["sign_release"] = sign_release
 spec.loader.exec_module(sign_release)
 
-from selamark_app import signature, update  # noqa: E402
+from selamark_app import signature, update
 
 SECRET = bytes(range(32))
 WIN, MAC = "selamark-1.2.0-win64-setup.exe", "selamark-1.2.0-macos-arm64.dmg"
@@ -76,12 +77,16 @@ def test_a_release_whose_files_are_the_ones_listed_passes():
     assert sign_release.check_release(*sums_and_assets(), version="1.2.0") == []
 
 
-@pytest.mark.parametrize("assets_change, words", [
-    (lambda a: a[0].update(digest="sha256:" + "f" * 64), "GitHub's SHA-256"),
-    (lambda a: a.pop(0), "not on the release"),
-    (lambda a: a.append(dict(name="extra.zip", digest="sha256:" + "d" * 64)), "not in SHA256SUMS.txt"),
-    (lambda a: a[1].update(digest=None), "GitHub's SHA-256"),
-    (lambda a: a[3].update(digest="sha256:" + "e" * 64), "SHA256SUMS.txt on the release is not")])
+@pytest.mark.parametrize(
+    "assets_change, words",
+    [
+        (lambda a: a[0].update(digest="sha256:" + "f" * 64), "GitHub's SHA-256"),
+        (lambda a: a.pop(0), "not on the release"),
+        (lambda a: a.append(dict(name="extra.zip", digest="sha256:" + "d" * 64)), "not in SHA256SUMS.txt"),
+        (lambda a: a[1].update(digest=None), "GitHub's SHA-256"),
+        (lambda a: a[3].update(digest="sha256:" + "e" * 64), "SHA256SUMS.txt on the release is not"),
+    ],
+)
 def test_a_release_whose_files_differ_from_the_list_is_not_signed(assets_change, words):
     sums, assets = sums_and_assets()
     assets_change(assets)
@@ -102,6 +107,7 @@ def test_the_release_is_read_from_github_as_a_draft(monkeypatch):
     def gh(*args):
         calls.append(args)
         return json.dumps([dict(tag_name="v1.2.0", draft=False, assets=[])])
+
     monkeypatch.setattr(sign_release, "gh", gh)
     with pytest.raises(SystemExit) as e:
         sign_release.draft("v1.2.0")
@@ -112,9 +118,17 @@ def test_the_release_is_read_from_github_as_a_draft(monkeypatch):
 
 COMMIT = "1f" * 20
 TAG = "v1.2.0"
-RUN = dict(id=900, html_url="https://github.com/mohilaly/selamark/actions/runs/900", event="push", head_branch=TAG,
-           head_sha=COMMIT, path=".github/workflows/release.yml", status="completed", conclusion="success",
-           head_repository=dict(full_name="mohilaly/selamark"))
+RUN = dict(
+    id=900,
+    html_url="https://github.com/mohilaly/selamark/actions/runs/900",
+    event="push",
+    head_branch=TAG,
+    head_sha=COMMIT,
+    path=".github/workflows/release.yml",
+    status="completed",
+    conclusion="success",
+    head_repository=dict(full_name="mohilaly/selamark"),
+)
 
 
 def built_files(folder: Path) -> bytes:
@@ -133,10 +147,14 @@ def test_files_that_are_the_ones_listed_pass(tmp_path):
     assert sign_release.check_built(tmp_path, sums) == []
 
 
-@pytest.mark.parametrize("change, words", [
-    (lambda f: (f / WIN).write_bytes(b"something else"), "not the SHA-256"),
-    (lambda f: (f / MAC).unlink(), "not in what the run built"),
-    (lambda f: (f / "extra.zip").write_bytes(b"x"), "not in SHA256SUMS.txt")])
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (lambda f: (f / WIN).write_bytes(b"something else"), "not the SHA-256"),
+        (lambda f: (f / MAC).unlink(), "not in what the run built"),
+        (lambda f: (f / "extra.zip").write_bytes(b"x"), "not in SHA256SUMS.txt"),
+    ],
+)
 def test_files_that_differ_from_the_list_fail(tmp_path, change, words):
     sums = built_files(tmp_path)
     change(tmp_path)
@@ -148,11 +166,18 @@ def run_like(**change):
     return {**RUN, **change}
 
 
-@pytest.mark.parametrize("other", [
-    run_like(id=901, head_sha="2e" * 20), run_like(id=902, event="workflow_dispatch"),
-    run_like(id=903, conclusion="failure"), run_like(id=904, status="in_progress"),
-    run_like(id=905, path=".github/workflows/ci.yml"), run_like(id=906, head_branch="v1.2.1"),
-    run_like(id=907, head_repository=dict(full_name="someone/selamark"))])
+@pytest.mark.parametrize(
+    "other",
+    [
+        run_like(id=901, head_sha="2e" * 20),
+        run_like(id=902, event="workflow_dispatch"),
+        run_like(id=903, conclusion="failure"),
+        run_like(id=904, status="in_progress"),
+        run_like(id=905, path=".github/workflows/ci.yml"),
+        run_like(id=906, head_branch="v1.2.1"),
+        run_like(id=907, head_repository=dict(full_name="someone/selamark")),
+    ],
+)
 def test_only_a_successful_release_run_of_the_tag_at_its_commit_counts(other):
     assert sign_release.pick_run([other, RUN], TAG, COMMIT)["id"] == 900
     with pytest.raises(SystemExit) as e:
@@ -170,14 +195,22 @@ class FakeGitHub:
     def __init__(self, tmp_path: Path):
         self.built = tmp_path / "artifact"
         self.sums = built_files(self.built)
-        self.assets = [dict(name=p.name, digest=f"sha256:{sha(p.read_bytes())}") for p in sorted(self.built.iterdir())]
+        self.assets = [
+            dict(name=p.name, digest=f"sha256:{sha(p.read_bytes())}") for p in sorted(self.built.iterdir())
+        ]
         self.draft = True
         self.tag_commit = COMMIT
         self.compare = "ahead"
         self.runs = [RUN]
-        self.jobs = [dict(name="Windows Setup.exe", conclusion="success", runner_group_id=0,
-                          runner_group_name="GitHub Actions"),
-                     dict(name="Draft release", conclusion="skipped", runner_group_id=None, runner_group_name=None)]
+        self.jobs = [
+            dict(
+                name="Windows Setup.exe",
+                conclusion="success",
+                runner_group_id=0,
+                runner_group_name="GitHub Actions",
+            ),
+            dict(name="Draft release", conclusion="skipped", runner_group_id=None, runner_group_name=None),
+        ]
         self.uploaded: list[bytes] = []
         self.downloads: list[tuple] = []
 
@@ -222,7 +255,9 @@ def test_a_release_is_signed_as_its_run_built_it(github, capsys):
     run_id, name = github.downloads[0][2], github.downloads[0][github.downloads[0].index("--name") + 1]
     assert (run_id, name) == ("900", "selamark-1.2.0-release")
     out = capsys.readouterr().out
-    assert COMMIT in out and RUN["html_url"] in out, "the signer sees which commit and which run it signed for"
+    assert COMMIT in out and RUN["html_url"] in out, (
+        "the signer sees which commit and which run it signed for"
+    )
 
 
 def swap_on_draft(g: FakeGitHub):
@@ -236,21 +271,42 @@ def swap_on_draft(g: FakeGitHub):
             a["digest"] = f"sha256:{sha(fake_sums)}"
 
 
-@pytest.mark.parametrize("change, args, words", [
-    (swap_on_draft, [], "GitHub's SHA-256"),
-    (lambda g: setattr(g, "tag_commit", "3c" * 20), [], "not the commit you named"),
-    (lambda g: None, ["--commit", "abc"], "all 40"),
-    (lambda g: None, ["--commit", COMMIT[:39]], "all 40"),
-    (lambda g: None, ["--commit", COMMIT[:12]], "all 40"),
-    (lambda g: g.jobs.append(dict(name="Windows Setup.exe", conclusion="success", runner_group_id=3,
-                                  runner_group_name="Default")), [], "not on GitHub's own runners"),
-    (lambda g: g.jobs.append(dict(name="Checksums", conclusion="success", runner_group_id=0,
-                                  runner_group_name="Default")), [], "not on GitHub's own runners"),
-    (lambda g: setattr(g, "compare", "diverged"), [], "not in main"),
-    (lambda g: setattr(g, "runs", []), [], "no successful release run"),
-    (lambda g: (g.built / MAC).write_bytes(b"changed after the sums"), [], "not the SHA-256"),
-    (lambda g: setattr(g, "draft", False), [], "published")])
-def test_a_release_that_is_not_what_was_built_at_the_named_commit_is_not_signed(github, capsys, change, args, words):
+@pytest.mark.parametrize(
+    "change, args, words",
+    [
+        (swap_on_draft, [], "GitHub's SHA-256"),
+        (lambda g: setattr(g, "tag_commit", "3c" * 20), [], "not the commit you named"),
+        (lambda g: None, ["--commit", "abc"], "all 40"),
+        (lambda g: None, ["--commit", COMMIT[:39]], "all 40"),
+        (lambda g: None, ["--commit", COMMIT[:12]], "all 40"),
+        (
+            lambda g: g.jobs.append(
+                dict(
+                    name="Windows Setup.exe",
+                    conclusion="success",
+                    runner_group_id=3,
+                    runner_group_name="Default",
+                )
+            ),
+            [],
+            "not on GitHub's own runners",
+        ),
+        (
+            lambda g: g.jobs.append(
+                dict(name="Checksums", conclusion="success", runner_group_id=0, runner_group_name="Default")
+            ),
+            [],
+            "not on GitHub's own runners",
+        ),
+        (lambda g: setattr(g, "compare", "diverged"), [], "not in main"),
+        (lambda g: setattr(g, "runs", []), [], "no successful release run"),
+        (lambda g: (g.built / MAC).write_bytes(b"changed after the sums"), [], "not the SHA-256"),
+        (lambda g: setattr(g, "draft", False), [], "published"),
+    ],
+)
+def test_a_release_that_is_not_what_was_built_at_the_named_commit_is_not_signed(
+    github, capsys, change, args, words
+):
     change(github)
     assert sign_release.main(["release", TAG, *(args or ["--commit", COMMIT])]) != 0
     assert github.uploaded == [], "nothing is signed"

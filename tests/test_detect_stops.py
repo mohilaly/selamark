@@ -1,5 +1,6 @@
 """Placing a still excerpt stops at Cancel, even against a feature-length original: no file is
 decoded here, the frames are made up and the registration is taken as found."""
+
 import threading
 import time
 
@@ -12,7 +13,7 @@ from sela_mark import pattern as pt
 from sela_mark.progress import Cancelled
 
 W, H = 320, 180
-N_S = 96                    # the suspect: 4 s at 24 fps
+N_S = 96  # the suspect: 4 s at 24 fps
 
 
 def within(seconds, fn):
@@ -21,8 +22,9 @@ def within(seconds, fn):
     def go():
         try:
             out["value"] = fn()
-        except BaseException as e:      # noqa: BLE001
+        except BaseException as e:
             out["error"] = e
+
     t = threading.Thread(target=go, daemon=True)
     t.start()
     t.join(seconds)
@@ -50,9 +52,11 @@ def still(monkeypatch):
                     yield np.clip(base + rng.normal(0, 1.5, base.shape), 0, 255).astype(np.uint8)
             finally:
                 readers.remove(gen)
+
         gen = frames()
         readers.append(gen)
         return gen
+
     monkeypatch.setattr(dt, "read_luma", read_luma)
     monkeypatch.setattr(dt, "_features", lambda img: None)
     monkeypatch.setattr(dt, "register", lambda frame, feats: (np.eye(3), 50))
@@ -61,8 +65,25 @@ def still(monkeypatch):
 
 def place(n_orig, tick):
     gw, gh = pt.grid_size(W, H)
-    return dt.still_offset("suspect", "", (W, H), N_S, "original", "", (W, H), n_orig, bytes(32), gw, gh,
-                           pt.keep_mask(gw, gh, []), pt.tile_windows(gw, gh, 2, 2), 24, 3, lambda *_: None, tick)
+    return dt.still_offset(
+        "suspect",
+        "",
+        (W, H),
+        N_S,
+        "original",
+        "",
+        (W, H),
+        n_orig,
+        bytes(32),
+        gw,
+        gh,
+        pt.keep_mask(gw, gh, []),
+        pt.tile_windows(gw, gh, 2, 2),
+        24,
+        3,
+        lambda *_: None,
+        tick,
+    )
 
 
 def test_placing_a_still_against_a_feature_stops_at_cancel(still):
@@ -72,9 +93,10 @@ def test_placing_a_still_against_a_feature_stops_at_cancel(still):
 
     def tick(n):
         nonlocal seen
-        if seen >= N_S:                 # every suspect frame read: Cancel is pressed now
+        if seen >= N_S:  # every suspect frame read: Cancel is pressed now
             raise Cancelled()
         seen += n
+
     t0 = time.monotonic()
     with pytest.raises(Cancelled):
         within(30, lambda: place(24 * 3600, tick))

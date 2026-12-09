@@ -1,26 +1,27 @@
 """App tests run offscreen: no window ever appears."""
+
 import os
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-import queue  # noqa: E402
-import subprocess  # noqa: E402
-import threading  # noqa: E402
-from dataclasses import replace  # noqa: E402
-from fractions import Fraction  # noqa: E402
-from pathlib import Path  # noqa: E402
+import queue
+import subprocess
+import threading
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
 
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
-from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QMessageBox, QWidget  # noqa: E402
+import fake_engine
+import numpy as np
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QMessageBox, QWidget
 
-import fake_engine  # noqa: E402
-from selamark_app import engine, mark_page, theme, viewer  # noqa: E402
-from selamark_app.main_window import MainWindow  # noqa: E402
-from selamark_app.model import ClipFacts  # noqa: E402
-from selamark_app.runner import through_last_word  # noqa: E402
-from selamark_app.store import Store, fixed_key  # noqa: E402
+from selamark_app import engine, mark_page, theme, viewer
+from selamark_app.main_window import MainWindow
+from selamark_app.model import ClipFacts
+from selamark_app.runner import through_last_word
+from selamark_app.store import Store, fixed_key
 
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 
@@ -38,33 +39,69 @@ def pytest_collection_modifyitems(config, items):
 
 
 def make_clip(path: Path, seconds: int = 12, source: str = "testsrc2", size: str = "640x360") -> Path:
-    video = f"{source}=s={size}:r=24:d={seconds}" if source == "testsrc2" else f"color=c=black:s={size}:r=24:d={seconds}"
-    subprocess.run(FFMPEG + ["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
-                             "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
-                             str(path)], check=True)
+    video = (
+        f"{source}=s={size}:r=24:d={seconds}"
+        if source == "testsrc2"
+        else f"color=c=black:s={size}:r=24:d={seconds}"
+    )
+    subprocess.run(
+        FFMPEG
+        + [
+            "-f",
+            "lavfi",
+            "-i",
+            video,
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={seconds}",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "14",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(path),
+        ],
+        check=True,
+    )
     return path
 
 
 def reencode(src: Path, out: Path, *args: str) -> Path:
-    subprocess.run(FFMPEG + ["-i", str(src), *args, "-c:v", "libx264", "-b:v", "400k", "-an", str(out)], check=True)
+    subprocess.run(
+        FFMPEG + ["-i", str(src), *args, "-c:v", "libx264", "-b:v", "400k", "-an", str(out)], check=True
+    )
     return out
 
 
 @pytest.fixture(scope="session")
 def media(tmp_path_factory):
     d = tmp_path_factory.mktemp("media")
-    return dict(clip=make_clip(d / "Screener Clip.mp4"), long=make_clip(d / "long.mp4", seconds=40),
-                black=make_clip(d / "black.mp4", source="black"), dir=d)
+    return dict(
+        clip=make_clip(d / "Screener Clip.mp4"),
+        long=make_clip(d / "long.mp4", seconds=40),
+        black=make_clip(d / "black.mp4", source="black"),
+        dir=d,
+    )
 
 
 @pytest.fixture
 def make_store(tmp_path):
     def make(name: str = "state") -> Store:
         root = tmp_path / name
-        store = Store(QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat), root / "data", fixed_key)
+        store = Store(
+            QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat), root / "data", fixed_key
+        )
         if not (root / "settings.ini").exists():
-            store.save_prefs(replace(store.default_prefs(), copies_dir=tmp_path / "copies", keys_dir=tmp_path / "keys"))
+            store.save_prefs(
+                replace(store.default_prefs(), copies_dir=tmp_path / "copies", keys_dir=tmp_path / "keys")
+            )
         return store
+
     return make
 
 
@@ -79,6 +116,7 @@ def window(qapp, make_store):
         w.show()
         made.append(w)
         return w
+
     yield make
     for w in made:
         w.shutdown()
@@ -89,19 +127,26 @@ def window(qapp, make_store):
 def fake_source(tmp_path, monkeypatch):
     """Sources the Mark page takes without decoding anything: each is a 10 s 1920x1080 24 fps clip
     to the page, and every frame a grey picture. make(name) puts one in place."""
+
     def facts(path):
         path = Path(path)
-        return ClipFacts(path, 1920, 1080, Fraction(24), 10.0, 240, True, "aac", False, path.stat().st_size,
-                         "fps=24/1")
+        return ClipFacts(
+            path, 1920, 1080, Fraction(24), 10.0, 240, True, "aac", False, path.stat().st_size, "fps=24/1"
+        )
+
     monkeypatch.setattr(engine, "clip_facts", facts)
-    monkeypatch.setattr(viewer, "grab_frame",
-                        lambda path, t, size, pre=None, info=None: np.full((size[1], size[0], 3), 90, np.uint8))
+    monkeypatch.setattr(
+        viewer,
+        "grab_frame",
+        lambda path, t, size, pre=None, info=None: np.full((size[1], size[0], 3), 90, np.uint8),
+    )
 
     def make(name: str = "Fake Clip.mp4") -> Path:
         path = tmp_path / "sources" / name
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(b"never decoded")
         return path
+
     return make
 
 
@@ -155,8 +200,10 @@ def wait_idle(qtbot, page, timeout_s: int = 180) -> None:
 @pytest.fixture(autouse=True)
 def no_native_message_boxes(monkeypatch):
     """Questions and notices are in-app sheets. A native QMessageBox would also wait forever offscreen."""
+
     def refuse(*args, **kwargs):
         raise AssertionError("a native QMessageBox was opened")
+
     for name in ("question", "about", "information", "warning", "critical"):
         monkeypatch.setattr(QMessageBox, name, staticmethod(refuse))
 

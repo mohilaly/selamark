@@ -1,5 +1,6 @@
 """The Inspector's controls for the visible name card: where it sits, how big, how strong, when it
 shows; the viewer's preview of it; and the default a job starts with."""
+
 from dataclasses import replace
 
 from PySide6.QtCore import QPoint, Qt
@@ -15,7 +16,9 @@ from selamark_app.viewer import SAMPLE_NAME, card_qimage
 def loaded(window, fake_source, qtbot):
     m = window().mark
     assert m.load_source(fake_source())
-    qtbot.waitUntil(lambda: m.viewer.view.frame is not None and m.viewer.view.card is not None, timeout=10_000)
+    qtbot.waitUntil(
+        lambda: m.viewer.view.frame is not None and m.viewer.view.card is not None, timeout=10_000
+    )
     return m
 
 
@@ -25,13 +28,28 @@ def test_a_job_starts_with_the_card_every_copy_had_before(window, fake_source, q
     m = loaded(window, fake_source, qtbot)
     assert m.look() == CardLook()
     assert (m.card_place.currentText(), m.card_both.isChecked()) == ("Left", True)
-    assert (m.card_size.value(), m.card_opacity.value(), m.card_when.currentText()) == (100, 41, "All the time")
-    assert m.card_show.isHidden() and m.card_off.isHidden() and m.card_fade.isHidden(),         "its times are shown only for a card that comes and goes"
-    assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), "no control is cut off at the panel's edge"
+    assert (m.card_size.value(), m.card_opacity.value(), m.card_when.currentText()) == (
+        100,
+        41,
+        "All the time",
+    )
+    assert m.card_show.isHidden() and m.card_off.isHidden() and m.card_fade.isHidden(), (
+        "its times are shown only for a card that comes and goes"
+    )
+    assert m.inspector_body.minimumSizeHint().width() <= m.inspector.minimumWidth(), (
+        "no control is cut off at the panel's edge"
+    )
     m.add_names(["Name One"])
     s = engine.settings_for(m.current_job())
-    assert s == replace(Settings(), crf=s.crf, parallel=s.parallel, encoder=s.encoder, seg_seconds=s.seg_seconds,
-                        tiles_x=s.tiles_x, tiles_y=s.tiles_y), "nothing but the output and the hidden pattern differs"
+    assert s == replace(
+        Settings(),
+        crf=s.crf,
+        parallel=s.parallel,
+        encoder=s.encoder,
+        seg_seconds=s.seg_seconds,
+        tiles_x=s.tiles_x,
+        tiles_y=s.tiles_y,
+    ), "nothing but the output and the hidden pattern differs"
     assert (s.seg_seconds, s.tiles_x, s.tiles_y) == (0.5, 8, 8), "the fine pattern: the app's own, since 0.14"
 
 
@@ -41,9 +59,13 @@ def test_the_card_can_be_looked_at_before_anyone_is_added(window, fake_source, q
     v = m.viewer
     assert not m.rows and v.card_spec.name is None
     assert v.view.card == card_qimage(SAMPLE_NAME, v._size(), m.preview_settings())
-    assert SAMPLE_NAME in v.who.text() and "sample" in v.who.text(), "and the preview says the name is a sample"
+    assert SAMPLE_NAME in v.who.text() and "sample" in v.who.text(), (
+        "and the preview says the name is a sample"
+    )
     m.add_names(["Name One"])
-    qtbot.waitUntil(lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000)
+    qtbot.waitUntil(
+        lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000
+    )
     m.visible.setChecked(False)
     assert v.view.card is None, "no card on the copies: none on the preview"
 
@@ -67,7 +89,9 @@ def test_each_control_reaches_the_preview_and_the_job(window, fake_source, qtbot
     assert (s.card_show_s, s.card_every_s, s.card_fade_s) == (4.0, 20.0, 1.0)
     v = m.viewer
     assert v.card_spec.settings == m.preview_settings() and v.card_spec.settings.card_size == 150
-    qtbot.waitUntil(lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000)
+    qtbot.waitUntil(
+        lambda: v.view.card == card_qimage("Name One", v._size(), m.preview_settings()), timeout=5_000
+    )
     assert "Play the preview" in m.card_when.buttons[1].toolTip()
     m.card_when.setCurrentIndex(0)
     s = engine.settings_for(m.current_job())
@@ -84,9 +108,11 @@ def test_a_typed_spot_is_custom_and_a_named_place_keeps_its_exact_spot(window, f
     assert m.look().x == 0.4 and m.look().y == 0.5125 and m.card_place.currentText() == "Custom"
     m.card_x.setValue(50)
     assert m.card_place.currentText() == "Centre"
-    for typed in (48, 52):          # typed, from the middle or from outside it, either side
+    for typed in (48, 52):  # typed, from the middle or from outside it, either side
         m.card_x.setValue(typed)
-        assert m.look().x == 0.5 and m.card_x.value() == 50, "with a name opposite, near the middle the two are one"
+        assert m.look().x == 0.5 and m.card_x.value() == 50, (
+            "with a name opposite, near the middle the two are one"
+        )
         m.card_x.setValue(40)
         m.card_x.setValue(typed)
         assert m.look().x == 0.5 and m.card_x.value() == 50, typed
@@ -115,6 +141,7 @@ def test_dragging_the_name_in_the_viewer_places_it(window, fake_source, qtbot):
 
     def at(x, y):
         return QPoint(round(fr.left() + x * fr.width()), round(fr.top() + y * fr.height()))
+
     QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=at(0.176, 0.5125))
     assert m.look() == CardLook(), "a click alone moves nothing"
     QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=at(0.2, 0.5))
@@ -152,7 +179,7 @@ def test_a_card_that_comes_and_goes_does_so_while_the_viewer_plays(window, fake_
     m = loaded(window, fake_source, qtbot)
     m.set_look(CardLook(timed=True, show_s=2, every_s=5, fade_s=1))
     v = m.viewer
-    v.pos = 96                                  # 4 s into a 24 fps clip: away
+    v.pos = 96  # 4 s into a 24 fps clip: away
     assert v._card_strength() == 1.0, "paused"
     v.rate = 1
     assert v._card_strength() == 0.0
@@ -179,11 +206,13 @@ def test_the_times_always_make_a_card_that_can_be_shown(window, fake_source, qtb
     assert m.look().fade_s == 1.0
     m.add_names(["Name One"])
     from sela_mark.embed import check_card
+
     check_card(engine.settings_for(m.current_job()))
 
 
-def test_save_as_default_starts_new_jobs_with_this_card_and_reset_brings_the_first_one_back(window, make_store, fake_source,
-                                                                                         qtbot):
+def test_save_as_default_starts_new_jobs_with_this_card_and_reset_brings_the_first_one_back(
+    window, make_store, fake_source, qtbot
+):
     store = make_store()
     w = window(store)
     m = w.mark
@@ -191,13 +220,15 @@ def test_save_as_default_starts_new_jobs_with_this_card_and_reset_brings_the_fir
     look = CardLook(0.5, 0.8, False, 70, 55, True, 3.0, 12.0, 0.5)
     m.set_look(look)
     m.header.setText("Screener")
-    m.card_default_act.trigger()                    # Save as Default, in the section header's menu
+    m.card_default_act.trigger()  # Save as Default, in the section header's menu
     assert w.prefs.card == look and w.prefs.header == "Screener" and store.prefs().card == look
     assert "Saved" in m.rows_msg.text.text()
     again = window(store).mark
     assert again.look() == look and again.header.text() == "Screener", "the next time the app opens"
     again.card_reset_act.trigger()
-    assert again.look() == CardLook() and store.prefs().card == look, "Reset changes this job, not the default"
+    assert again.look() == CardLook() and store.prefs().card == look, (
+        "Reset changes this job, not the default"
+    )
 
 
 def test_preferences_keep_the_card_and_take_any_stored_value(window, make_store):
@@ -209,8 +240,15 @@ def test_preferences_keep_the_card_and_take_any_stored_value(window, make_store)
     raw = replace(base, card=look).to_raw()
     old = {k: v for k, v in raw.items() if not k.startswith("card_")}
     assert Preferences.from_raw(old, base).card == CardLook(), "preferences saved by an earlier version"
-    odd = {**raw, "card_x": "9", "card_size": "nonsense", "card_opacity": "500", "card_show_s": "50",
-           "card_every_s": "10", "card_fade_s": "nan"}
+    odd = {
+        **raw,
+        "card_x": "9",
+        "card_size": "nonsense",
+        "card_opacity": "500",
+        "card_show_s": "50",
+        "card_every_s": "10",
+        "card_fade_s": "nan",
+    }
     got = Preferences.from_raw(odd, base).card
     assert (got.x, got.size, got.opacity) == (0.95, 100, 100) and got.every_s == 51 and got.fade_s == 0.5, got
     w = window(store)
@@ -222,14 +260,19 @@ def test_preferences_keep_the_card_and_take_any_stored_value(window, make_store)
 
 def test_a_look_says_itself_in_a_few_words():
     assert card_text(CardLook()) == "left and opposite, size 100%, opacity 41%, all the time"
-    assert card_text(CardLook(0.5, 0.2, True, 80, 60, True, 5.0, 30.0, 0.5)) == \
-        "top centre, size 80%, opacity 60%, on for 5 s, off for 25 s"
+    assert (
+        card_text(CardLook(0.5, 0.2, True, 80, 60, True, 5.0, 30.0, 0.5))
+        == "top centre, size 80%, opacity 60%, on for 5 s, off for 25 s"
+    )
     assert card_text(CardLook(0.33, 0.4, False)).startswith("at 33% across, 40% down, size")
 
 
 # ---- found in review ----
 
-def test_saving_the_card_as_default_changes_nothing_else_of_the_job_in_hand(window, make_store, fake_source, qtbot):
+
+def test_saving_the_card_as_default_changes_nothing_else_of_the_job_in_hand(
+    window, make_store, fake_source, qtbot
+):
     """Save as Default applied every preference again: the job's encoder went back to the default one."""
     store = make_store()
     w = window(store)
@@ -262,6 +305,6 @@ def test_the_card_cannot_be_dragged_while_its_copies_are_being_made(window, fake
 
 def test_the_app_and_the_engine_agree_where_two_names_become_one():
     from sela_mark.embed import CARD_MEET as engines
-
     from selamark_app.model import CARD_MEET
-    assert CARD_MEET == engines
+
+    assert engines == CARD_MEET

@@ -1,5 +1,6 @@
 """Quitting mid-render keeps its promise: the window stays responsive while the engine stops, a
 stopped render keeps no files, and files the system would not let go are named on the next launch."""
+
 import os
 import signal
 import time
@@ -61,15 +62,18 @@ def test_quit_mid_render_stops_it_in_the_event_loop_and_leaves_no_files(qtbot, w
     assert files_in(tmp_path / "copies", tmp_path / "keys") == []
 
 
-def test_files_a_stuck_engine_leaves_are_named_on_the_next_launch(qtbot, window, make_store, tmp_path, monkeypatch):
+def test_files_a_stuck_engine_leaves_are_named_on_the_next_launch(
+    qtbot, window, make_store, tmp_path, monkeypatch
+):
     monkeypatch.setattr(runner, "CLEANUP_S", 0.5)
     stuck = tmp_path / "copies" / "job_r001_NameOne.mp4.1a2b3c4d.partial"
     stuck.mkdir(parents=True)
     (stuck / "held").write_text("the system will not let this go", encoding="utf-8")
     w = window(make_store())
     m = w.mark
-    m.job = MarkJob(Path("src.mp4"), "job", ("Name One",), tmp_path / "copies", tmp_path / "keys",
-                    run_id="1a2b3c4d")          # the run the stuck file is named for (proof of whose it is)
+    m.job = MarkJob(
+        Path("src.mp4"), "job", ("Name One",), tmp_path / "copies", tmp_path / "keys", run_id="1a2b3c4d"
+    )  # the run the stuck file is named for (proof of whose it is)
     m.driver.start(EngineProcess(fake_engine.hang, None, leftovers_of=lambda: [stuck], grace_s=0.3))
     ask_to_quit(w).buttons["Stop and Quit"].click()
     qtbot.waitUntil(lambda: not w.isVisible(), timeout=30_000)
@@ -115,6 +119,7 @@ def test_an_engine_killed_while_checking_cancel_never_blocks_the_window():
     """The engine checks Cancel every frame. Killed in the middle of a check, it must not leave the
     window waiting forever on a lock the dead process held."""
     import threading
+
     for attempt in range(5):
         proc = EngineProcess(fake_engine.checks_cancel, None)
         proc.start()
@@ -142,7 +147,7 @@ def test_an_engine_killed_while_checking_cancel_never_blocks_the_window():
 
 
 def test_a_hard_stop_at_exit_removes_the_runs_files(tmp_path, monkeypatch):
-    monkeypatch.setattr(runner, "STOP_S", 0.3)       # this engine never stops on its own
+    monkeypatch.setattr(runner, "STOP_S", 0.3)  # this engine never stops on its own
     made = tmp_path / "job_r001_NameOne.mp4.1a2b.partial"
     made.write_text("a partial copy", encoding="utf-8")
     proc = EngineProcess(fake_engine.hang, None, leftovers_of=lambda: [made])

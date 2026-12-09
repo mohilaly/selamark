@@ -1,5 +1,6 @@
 """Before Render: what will be made and roughly how big, room for it on the drive, and a question
 before a long job."""
+
 import shutil
 from pathlib import Path
 
@@ -34,14 +35,16 @@ def test_render_stops_when_the_copies_drive_has_too_little_space(qtbot, window, 
     def disk_usage(path):
         asked.append(Path(path))
         return real(path)._replace(free=int(need / 2))
+
     monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
     assert not m.render()
     text = m.rows_msg.text.text()
     assert model.size_text(need) in text and model.size_text(int(need / 2)) in text, text
     assert "free" in text and str(tmp_path / "copies") in text, text
-    assert asked and (tmp_path / "copies").is_relative_to(asked[0]), "a copies folder not made yet is checked "\
-        "on the drive that will hold it"
+    assert asked and (tmp_path / "copies").is_relative_to(asked[0]), (
+        "a copies folder not made yet is checked on the drive that will hold it"
+    )
     assert m.driver.run.phase is Phase.IDLE and not (tmp_path / "copies").exists()
 
     monkeypatch.setattr(shutil, "disk_usage", lambda path: real(path)._replace(free=int(need) + 1))

@@ -16,6 +16,7 @@ Modes:
 Prints one JSON line per run (seconds, frames, per-stage seconds, CPU seconds of this Python
 process; digests in hash mode).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,8 +30,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import sela_mark.embed as em  # noqa: E402
-from sela_mark.video import even_size, open_encoder, probe, read_yuv, source_chain  # noqa: E402
+import sela_mark.embed as em
+from sela_mark.video import even_size, open_encoder, probe, read_yuv, source_chain
 
 
 class _Pipe:
@@ -91,14 +92,17 @@ def run_embed(src: Path, wd: Path, a, key: bytes | None) -> dict:
 
     def hear(p):
         stages.setdefault(p.stage, time.perf_counter() - t0)
+
     s = em.Settings(encoder=a.encoder, parallel=a.parallel)
     names = [chr(ord("A") + i % 26) + (str(i // 26) if i >= 26 else "") for i in range(a.n)]
     man = em.embed(src, out, names, "speed", s, keys, visible=not a.no_visible, key=key, progress=hear)
     total = time.perf_counter() - t0
     order = list(stages) + ["end"]
     marks = list(stages.values()) + [total]
-    res = {"seconds": round(total, 2),
-           "stages": {st: round(marks[i + 1] - marks[i], 2) for i, st in enumerate(order[:-1])}}
+    res = {
+        "seconds": round(total, 2),
+        "stages": {st: round(marks[i + 1] - marks[i], 2) for i, st in enumerate(order[:-1])},
+    }
     m = em.Manifest.load(man)
     res["frames"] = m.n_frames
     if a.mode == "hash":
@@ -127,8 +131,11 @@ def run_ceiling(src: Path, wd: Path, a) -> dict:
             if not a.no_visible:
                 png = Path(tmp) / f"{i}.png"
                 em.render_visible(chr(ord("A") + i), size, em.Settings(), png)
-            procs.append(open_encoder(out / f"c{i}.mp4", size, info, src if info.has_audio else None, png,
-                                      a.encoder, 17))
+            procs.append(
+                open_encoder(
+                    out / f"c{i}.mp4", size, info, src if info.has_audio else None, png, a.encoder, 17
+                )
+            )
         n = 0
         for y, u, v in read_yuv(src, source_chain(info), size):
             frame = y.tobytes() + u.tobytes() + v.tobytes()
@@ -138,8 +145,12 @@ def run_ceiling(src: Path, wd: Path, a) -> dict:
         for p in procs:
             p.stdin.close()
         rcs = [p.wait() for p in procs]
-    return {"seconds": round(time.perf_counter() - t0, 2), "frames": n, "encoders": a.parallel,
-            "failed": sum(1 for rc in rcs if rc)}
+    return {
+        "seconds": round(time.perf_counter() - t0, 2),
+        "frames": n,
+        "encoders": a.parallel,
+        "failed": sum(1 for rc in rcs if rc),
+    }
 
 
 def main() -> int:
@@ -173,8 +184,13 @@ def main() -> int:
         if prof:
             prof.disable()
             prof.dump_stats(a.profile)
-        res.update(mode=a.mode, encoder=a.encoder, n=a.n, parallel=a.parallel,
-                   python_cpu_seconds=round(time.process_time() - cpu0, 1))
+        res.update(
+            mode=a.mode,
+            encoder=a.encoder,
+            n=a.n,
+            parallel=a.parallel,
+            python_cpu_seconds=round(time.process_time() - cpu0, 1),
+        )
         print(json.dumps(res), flush=True)
     return 0
 

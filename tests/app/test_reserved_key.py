@@ -9,6 +9,7 @@ again; and a file someone else put at the key's name is never touched, whatever 
 Where a drive has no exclusive rename either, the name is reserved by creating it first: a stop
 right after that leaves an empty file that proves nothing, so it is left alone, and the Mark page
 and the next launch name it."""
+
 import os
 import subprocess
 import sys
@@ -17,13 +18,13 @@ from pathlib import Path
 
 import pytest
 from conftest import open_sheet
+from test_quit import listed
 
 from sela_mark.embed import Manifest, Settings, embed
 from sela_mark.errors import WouldOverwrite
 from selamark_app import runner
 from selamark_app.model import Kept, MarkJob, kept_words
 from selamark_app.runner import EngineProcess, kept_after_stop, render_leftovers, run_files
-from test_quit import listed
 
 RUN = "0a1b2c3d"
 KEY = bytes(range(32))
@@ -33,7 +34,7 @@ KEY = bytes(range(32))
 # file). "reserved": on a drive with no exclusive rename either, right after the name was created
 # and before anything was written in it. What it does before is what embed does: hold the job's two
 # locks, stage the key file, publish it without hard links.
-STOP = r'''
+STOP = r"""
 import os, sys
 from pathlib import Path
 import sela_mark.embed as em
@@ -76,14 +77,20 @@ else:                                     # the engine itself, on a film: how is
     em.embed(Path(how), copies, ["Name One", "Name Two"], job, em.Settings(), keys, visible=False,
              key=bytes(range(32)), run_id=run)
 sys.exit(0)
-'''
+"""
 
 
-def stop_at_the_key_name(keys: Path, copies: Path, job: str, where: str = "take", how: str = "manifest") -> None:
+def stop_at_the_key_name(
+    keys: Path, copies: Path, job: str, where: str = "take", how: str = "manifest"
+) -> None:
     keys.mkdir(parents=True, exist_ok=True)
     copies.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run([sys.executable, "-c", STOP, str(keys), str(copies), job, RUN, how, where],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    p = subprocess.run(
+        [sys.executable, "-c", STOP, str(keys), str(copies), job, RUN, how, where],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=600,
+    )
     assert p.returncode == 9, "stopped at the key file's name"
 
 
@@ -104,6 +111,7 @@ def same_time(path: Path, folder: Path) -> None:
 
 
 # -- a stop as the run takes the name --------------------------------------------------------------
+
 
 def test_a_stop_as_the_run_takes_the_key_name_leaves_only_its_own_files(tmp_path):
     job = job_in(tmp_path)
@@ -144,7 +152,7 @@ def test_a_foreign_empty_file_with_the_same_timestamp_is_never_touched(window, m
     clean_up_on_stop(job)
     assert foreign.is_file() and foreign.read_bytes() == b""
     assert kept_after_stop(job).unproven == (foreign,), "named as a file it cannot prove its own"
-    stop_at_the_key_name(job.keys_dir, job.copies_dir, job.job)     # stopped again; the app died with it
+    stop_at_the_key_name(job.keys_dir, job.copies_dir, job.job)  # stopped again; the app died with it
     same_time(foreign, job.keys_dir)
     sheet = open_sheet(window(store))
     assert sheet is not None
@@ -153,8 +161,11 @@ def test_a_foreign_empty_file_with_the_same_timestamp_is_never_touched(window, m
     assert foreign.is_file() and foreign.read_bytes() == b""
 
 
-@pytest.mark.parametrize("foreign", [b"someone else's file", b"", b"99aa88bb"],
-                         ids=["with its own bytes", "empty", "another run's"])
+@pytest.mark.parametrize(
+    "foreign",
+    [b"someone else's file", b"", b"99aa88bb"],
+    ids=["with its own bytes", "empty", "another run's"],
+)
 @pytest.mark.parametrize("marker", [False, True], ids=["alone", "beside a marker named with the run id"])
 def test_a_file_someone_else_put_at_the_key_name_is_never_touched(tmp_path, foreign, marker):
     """Whatever it holds and whatever lies beside it (an earlier build named a marker
@@ -185,8 +196,17 @@ def test_the_engine_stopped_after_creating_its_reservation_then_the_same_job_aga
     assert not (job.keys_dir / "j.manifest.json").exists()
     assert clean_up_on_stop(job) == ()
     assert os.listdir(job.keys_dir) == [] and os.listdir(job.copies_dir) == []
-    out = embed(media["clip"], job.copies_dir, list(job.names), "j", Settings(), job.keys_dir, visible=False,
-                key=KEY, run_id="5e6f7a8b")
+    out = embed(
+        media["clip"],
+        job.copies_dir,
+        list(job.names),
+        "j",
+        Settings(),
+        job.keys_dir,
+        visible=False,
+        key=KEY,
+        run_id="5e6f7a8b",
+    )
     assert Manifest.load(out).job == "j" and len(list(job.copies_dir.glob("j_r00*.mp4"))) == 2
 
 
@@ -195,11 +215,21 @@ def test_with_a_foreign_file_at_the_key_name_the_job_is_refused_not_overwritten(
     keys.mkdir()
     (keys / "j.manifest.json").write_bytes(b"someone else's file")
     with pytest.raises(WouldOverwrite):
-        embed(Path("missing.mp4"), tmp_path / "copies", ["Name One"], "j", Settings(), keys, visible=False, key=KEY)
+        embed(
+            Path("missing.mp4"),
+            tmp_path / "copies",
+            ["Name One"],
+            "j",
+            Settings(),
+            keys,
+            visible=False,
+            key=KEY,
+        )
     assert (keys / "j.manifest.json").read_bytes() == b"someone else's file"
 
 
 # -- a drive with no exclusive rename either -------------------------------------------------------
+
 
 def test_a_stop_right_after_reserving_the_name_leaves_it_and_says_so(tmp_path):
     """The name was created and nothing written in it yet: an empty file, which the run cannot prove
@@ -250,7 +280,11 @@ def test_a_reservation_holding_the_run_id_is_the_runs(tmp_path):
 
 def test_words_for_an_empty_name_beside_kept_copies(tmp_path):
     copies, keys = tmp_path / "copies", tmp_path / "keys"
-    kept = Kept(keys / "j.manifest.json", (copies / "j_r001_NameOne.mp4",), ("Name Two",),
-                unproven=(copies / "j_r002_NameTwo.mp4",))
+    kept = Kept(
+        keys / "j.manifest.json",
+        (copies / "j_r001_NameOne.mp4",),
+        ("Name Two",),
+        unproven=(copies / "j_r002_NameTwo.mp4",),
+    )
     text, tone, _ = kept_words(kept, copies, keys, cancelled=False)
     assert "1 of 2 copies" in text and str(copies / "j_r002_NameTwo.mp4") in text and "cannot prove" in text

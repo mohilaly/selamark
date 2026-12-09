@@ -3,6 +3,7 @@
 Everything is computed on a small grid (GRID_W wide, the picture's aspect) and resized to the
 frame, so the embedder (full resolution) and the detector (working resolution) agree.
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -67,7 +68,7 @@ def keep_mask(gw: int, gh: int, exclude: list[list[float]]) -> np.ndarray:
     """1 where the mark may go, 0 inside excluded rectangles (normalised x0, y0, x1, y1)."""
     k = np.ones((gh, gw), np.float32)
     for x0, y0, x1, y1 in exclude:
-        k[max(0, int(y0 * gh)):int(np.ceil(y1 * gh)), max(0, int(x0 * gw)):int(np.ceil(x1 * gw))] = 0
+        k[max(0, int(y0 * gh)) : int(np.ceil(y1 * gh)), max(0, int(x0 * gw)) : int(np.ceil(x1 * gw))] = 0
     return cv2.GaussianBlur(k, (0, 0), 1.0) * k
 
 
@@ -79,6 +80,7 @@ def tile_windows(gw: int, gh: int, tx: int, ty: int) -> np.ndarray:
     An edge is as wide as it is between two tiles of a 2 x 2 layout, in proportion to the tile:
     with more tiles a fixed width would be wider than the tile itself.
     """
+
     def axis(n: int, k: int) -> np.ndarray:
         u = (np.arange(n) + 0.5) / n
         edges = [np.ones(n)]
@@ -88,10 +90,12 @@ def tile_windows(gw: int, gh: int, tx: int, ty: int) -> np.ndarray:
         return np.stack([edges[i] - edges[i + 1] for i in range(k)])  # (k, n)
 
     wx, wy = axis(gw, tx), axis(gh, ty)
-    return np.stack([wy[j][:, None] * wx[i][None, :] for j in range(ty) for i in range(tx)]).astype(np.float32)
+    return np.stack([wy[j][:, None] * wx[i][None, :] for j in range(ty) for i in range(tx)]).astype(
+        np.float32
+    )
 
 
-SPLIT_TOL = 1e-8            # a tile's window below this share of its peak is taken as nothing
+SPLIT_TOL = 1e-8  # a tile's window below this share of its peak is taken as nothing
 
 
 def split_tiles(tiles: np.ndarray):
@@ -126,7 +130,7 @@ def split_tiles(tiles: np.ndarray):
 
     def cut(prof: np.ndarray):
         on = np.flatnonzero(prof > SPLIT_TOL)
-        return int(on[0]), int(on[-1]) + 1, prof[on[0]:on[-1] + 1].astype(np.float32)
+        return int(on[0]), int(on[-1]) + 1, prof[on[0] : on[-1] + 1].astype(np.float32)
 
     return [cut(c) for c in cols], [cut(r) for r in rows], index
 
@@ -142,7 +146,9 @@ def band_waves(gw: int, gh: int):
     ky = np.flatnonzero(f.any(axis=1))
     across = np.exp(-2j * np.pi * np.outer(np.arange(gw), kx) / gw)
     down = np.exp(-2j * np.pi * np.outer(np.fft.fftfreq(gh, d=1 / gh)[ky], np.arange(gh)) / gh)
-    twice = np.where((kx == 0) | ((gw % 2 == 0) & (kx == gw // 2)), 1.0, 2.0)     # the half spectrum's other half
+    twice = np.where(
+        (kx == 0) | ((gw % 2 == 0) & (kx == gw // 2)), 1.0, 2.0
+    )  # the half spectrum's other half
     weight = f[np.ix_(ky, kx)] ** 2 * twice[None, :] / (gw * gh)
     return across.astype(np.complex64), down.astype(np.complex64), weight.astype(np.float32)
 

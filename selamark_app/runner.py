@@ -7,6 +7,7 @@ period is it killed. Whenever the child ends without its own last word (killed, 
 the files this run can prove its own (`owned`) are removed here. The child keeps the computer awake while it works
 (`awake`), so that ends with it too.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -17,9 +18,9 @@ import queue
 import re
 import tempfile
 import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Iterator
 
 from sela_mark.embed import REFERENCE_NOT_SAVED, embed, output_names
 from sela_mark.progress import Cancelled
@@ -27,15 +28,28 @@ from sela_mark.reference import make
 
 from . import child, engine
 from .awake import keep_awake
-from .model import (CancelledEv, EngineEvent, Failed, Finished, Kept, Logged, MarkJob, Problem, ProblemKind,
-                    Progressed, RenderOutcome, SearchRequest, Started)
+from .model import (
+    CancelledEv,
+    EngineEvent,
+    Failed,
+    Finished,
+    Kept,
+    Logged,
+    MarkJob,
+    Problem,
+    ProblemKind,
+    Progressed,
+    RenderOutcome,
+    SearchRequest,
+    Started,
+)
 from .search import SourceTrack, search
 
-GRACE_S = 10.0          # after Cancel, how long the engine gets to stop on its own
-CLEANUP_S = 10.0        # after a hard stop, how long to keep trying to remove the run's files
-STOP_S = 3.0            # at exit, how long the engine gets to stop on its own before it is killed
-LOG_DIR: Path | None = None     # where engine logs go: the main window sets the app data folder's logs/
-KEEP_LOGS = 20                  # logs of engines that died, newest first; older ones are removed
+GRACE_S = 10.0  # after Cancel, how long the engine gets to stop on its own
+CLEANUP_S = 10.0  # after a hard stop, how long to keep trying to remove the run's files
+STOP_S = 3.0  # at exit, how long the engine gets to stop on its own before it is killed
+LOG_DIR: Path | None = None  # where engine logs go: the main window sets the app data folder's logs/
+KEEP_LOGS = 20  # logs of engines that died, newest first; older ones are removed
 _runs = itertools.count()
 
 
@@ -45,7 +59,7 @@ def new_log(folder: Path | None) -> Path:
     folder = Path(folder or LOG_DIR or Path(tempfile.gettempdir()) / "selamark-logs")
     folder.mkdir(parents=True, exist_ok=True)
     old = sorted(folder.glob("engine-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for p in old[KEEP_LOGS - 1:]:
+    for p in old[KEEP_LOGS - 1 :]:
         p.unlink(missing_ok=True)
     return folder / f"engine-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{next(_runs)}.log"
 
@@ -76,8 +90,10 @@ def reference_note(said: str) -> str:
     words for its "reference" stage (empty for any other message)."""
     if not said.startswith(REFERENCE_NOT_SAVED):
         return ""
-    return (said.rstrip(".") + ". Use Make Reference on the Jobs page while the original film is at hand, so a "
-            "trace can still run after it is moved.")
+    return (
+        said.rstrip(".") + ". Use Make Reference on the Jobs page while the original film is at hand, so a "
+        "trace can still run after it is moved."
+    )
 
 
 def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
@@ -92,20 +108,36 @@ def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
         if p.stage == "reference" and reference_note(p.message):
             note.append(reference_note(p.message))
         report(p)
+
     try:
         with keep_awake():
             if job.cache_dir is not None:
                 film = SourceTrack(job.source, job.pre_filter, cancel)
-            manifest = embed(job.source, job.copies_dir, list(job.names), job.job, engine.settings_for(job),
-                             job.keys_dir, visible=job.visible, key=key, progress=heard, cancel=cancel,
-                             run_id=job.run_id)
+            manifest = embed(
+                job.source,
+                job.copies_dir,
+                list(job.names),
+                job.job,
+                engine.settings_for(job),
+                job.keys_dir,
+                visible=job.visible,
+                key=key,
+                progress=heard,
+                cancel=cancel,
+                run_id=job.run_id,
+            )
             if film is not None:
                 film.keep(Path(manifest), job.cache_dir)
-        q.put(Finished(RenderOutcome(Path(manifest), tuple(engine.expected_outputs(job)[:-1]),
-                                     note[-1] if note else "")))
+        q.put(
+            Finished(
+                RenderOutcome(
+                    Path(manifest), tuple(engine.expected_outputs(job)[:-1]), note[-1] if note else ""
+                )
+            )
+        )
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:      # noqa: BLE001 - every failure must reach the user as a sentence
+    except BaseException as e:
         q.put(Failed(engine.explain(e)))
     finally:
         if film is not None:
@@ -123,7 +155,7 @@ def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> None:
         q.put(Finished(field))
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:      # noqa: BLE001
+    except BaseException as e:
         q.put(Failed(engine.explain(e, original=original)))
 
 
@@ -135,7 +167,7 @@ def run_search(req: SearchRequest, q, cancel) -> None:
         q.put(Finished(out))
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:      # noqa: BLE001
+    except BaseException as e:
         q.put(Failed(engine.explain(e)))
 
 
@@ -145,23 +177,29 @@ class EngineProcess:
 
     target: Callable
     request: object
-    leftovers_of: Callable[[], Iterable[Path]] = lambda: []   # files to remove after a hard stop
+    leftovers_of: Callable[[], Iterable[Path]] = lambda: []  # files to remove after a hard stop
     grace_s: float = GRACE_S
-    log_dir: Path | None = None                             # where its log goes (default: LOG_DIR)
-    log: Path | None = None                                 # this run's log, once started
+    log_dir: Path | None = None  # where its log goes (default: LOG_DIR)
+    log: Path | None = None  # this run's log, once started
     _proc: mp.Process | None = None
     _q: object = None
     _cancel: object = None
     _cancel_deadline: float | None = None
-    _cleanup: tuple[float, Callable[[tuple[Path, ...]], EngineEvent]] | None = None   # since when, the last event
+    _cleanup: tuple[float, Callable[[tuple[Path, ...]], EngineEvent]] | None = (
+        None  # since when, the last event
+    )
     _done: bool = False
 
     def start(self) -> None:
         ctx = mp.get_context("spawn")
         self._q, self._cancel = ctx.Queue(), CancelFlag(ctx)
         self.log = new_log(self.log_dir)
-        self._proc = ctx.Process(target=child.run, args=(self.target, self.request, self._q, self._cancel,
-                                                         str(self.log)), daemon=True, name="selamark-engine")
+        self._proc = ctx.Process(
+            target=child.run,
+            args=(self.target, self.request, self._q, self._cancel, str(self.log)),
+            daemon=True,
+            name="selamark-engine",
+        )
         self._proc.start()
 
     @property
@@ -206,12 +244,23 @@ class EngineProcess:
             if self._cancel.is_set():
                 return events + self._begin_cleanup(now, CancelledEv)
             code = self._proc.exitcode
-            said = self.log if self.log is not None and self.log.exists() and self.log.stat().st_size else None
+            said = (
+                self.log if self.log is not None and self.log.exists() and self.log.stat().st_size else None
+            )
             where = f" What it said last is in {said}." if said else ""
-            return events + self._begin_cleanup(now, lambda left: Failed(Problem(
-                ProblemKind.ENGINE_CRASHED,
-                f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart SELAMARK"
-                + (" and keep that file." if said else "."), f"exit code {code}", said), left))
+            return events + self._begin_cleanup(
+                now,
+                lambda left: Failed(
+                    Problem(
+                        ProblemKind.ENGINE_CRASHED,
+                        f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart SELAMARK"
+                        + (" and keep that file." if said else "."),
+                        f"exit code {code}",
+                        said,
+                    ),
+                    left,
+                ),
+            )
         if self._cancel_deadline is not None and now >= self._cancel_deadline:
             self._proc.kill()
             self._proc.join(5)
@@ -230,7 +279,9 @@ class EngineProcess:
                 break
         return out
 
-    def _begin_cleanup(self, now: float, last: Callable[[tuple[Path, ...]], EngineEvent]) -> list[EngineEvent]:
+    def _begin_cleanup(
+        self, now: float, last: Callable[[tuple[Path, ...]], EngineEvent]
+    ) -> list[EngineEvent]:
         """The child ended without its last word, so it could not remove what it made: do it here."""
         self._cleanup = (now, last)
         return self._finish_cleanup(now)
@@ -246,7 +297,7 @@ class EngineProcess:
 
     def _remove_leftovers(self) -> tuple[Path, ...]:
         left = []
-        for p in self.leftovers_of():      # render_leftovers proves each file the run's as it gives it
+        for p in self.leftovers_of():  # render_leftovers proves each file the run's as it gives it
             try:
                 p.unlink(missing_ok=True)
             except OSError:
@@ -284,7 +335,7 @@ def through_last_word(events: list[EngineEvent]) -> list[EngineEvent] | None:
     """The events up to and including the run's last word, once it has come."""
     for i, ev in enumerate(events):
         if isinstance(ev, (Finished, Failed, CancelledEv)):
-            return events[:i + 1]
+            return events[: i + 1]
     return None
 
 
@@ -327,19 +378,23 @@ def unproven(job: str, copies_dir: Path, keys_dir: Path, files: Iterable[str]) -
     return out
 
 
-def run_files(job: str, copies_dir: Path, keys_dir: Path, files: Iterable[str], run: str | None) -> Iterator[Path]:
+def run_files(
+    job: str, copies_dir: Path, keys_dir: Path, files: Iterable[str], run: str | None
+) -> Iterator[Path]:
     """What one render run left unfinished, each file proved its own (`owned`) as it is given: for
     each name it publishes (each copy, then the key file), the name if it reserved it and wrote its
     run id in it, and the partial copy or staged key file; then its locks. Never a published copy
     or a key file. A caller that removes each as it comes removes nothing that changed hands since."""
     copies_dir, keys_dir = Path(copies_dir), Path(keys_dir)
     names = [(copies_dir / f, "partial") for f in files] + [(keys_dir / f"{job}.manifest.json", "tmp")]
-    names += [(copies_dir / f"{f}.sound", "partial") for f in files]     # a copy's marked sound, before it is muxed
+    names += [
+        (copies_dir / f"{f}.sound", "partial") for f in files
+    ]  # a copy's marked sound, before it is muxed
     for name, staged in names:
         for p in (name, name.with_name(f"{name.name}.{run}.{staged}")):
             if owned(p, run):
                 yield p
-    staged = keys_dir / f"{job}.reference.{run}.tmp"         # the film's reference, still being saved
+    staged = keys_dir / f"{job}.reference.{run}.tmp"  # the film's reference, still being saved
     if owned(staged, run):
         yield staged
     for p in (keys_dir / f"{job}.lock", copies_dir / f".{job}.lock"):
@@ -371,6 +426,7 @@ def kept_after_stop(job: MarkJob) -> Kept:
 def _usable_key(path: Path, job: str) -> bool:
     """Whether `path` is a key file of `job` that a trace can use (it loads and checks)."""
     from sela_mark.embed import Manifest
+
     try:
         return path.is_file() and Manifest.load(path).job == job
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -391,16 +447,23 @@ def render_leftovers(job: MarkJob) -> Callable[[], Iterator[Path]]:
 # it. A clean end removes the record; a record still there at the next launch, whose processes
 # are all gone, names exactly the files that render made.
 
-SESSION = os.urandom(8).hex()   # this app's run: tells its own records from a dead app's with a reused pid
+SESSION = os.urandom(8).hex()  # this app's run: tells its own records from a dead app's with a reused pid
 
 
 def record_render(folder: Path, job: MarkJob, pids, started: float) -> Path:
     """Write the record of a render that is starting; return its path."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{job.job}.{os.getpid()}.{next(_runs)}.json"
-    rec = dict(job=job.job, copies_dir=str(job.copies_dir.resolve()), keys_dir=str(job.keys_dir.resolve()),
-               files=[f for _, f in output_names(job.job, list(job.names))], started=started,
-               pids=[p for p in pids if p], session=SESSION, run=job.run_id)
+    rec = dict(
+        job=job.job,
+        copies_dir=str(job.copies_dir.resolve()),
+        keys_dir=str(job.keys_dir.resolve()),
+        files=[f for _, f in output_names(job.job, list(job.names))],
+        started=started,
+        pids=[p for p in pids if p],
+        session=SESSION,
+        run=job.run_id,
+    )
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
@@ -413,17 +476,18 @@ def pid_alive(pid: int) -> bool:
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
+
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         k32.OpenProcess.restype = wintypes.HANDLE
         k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
-            return ctypes.get_last_error() != 87           # ERROR_INVALID_PARAMETER: no such process
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such process
         try:
             code = wintypes.DWORD()
-            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259   # STILL_ACTIVE
+            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259  # STILL_ACTIVE
         finally:
             k32.CloseHandle(h)
     try:
@@ -454,7 +518,10 @@ def _made_by(rec: dict) -> list[tuple[Path, str]]:
     run = rec.get("run")
     if not isinstance(run, str) or not RUN_ID.fullmatch(run):
         return []
-    return [(p, run) for p in run_files(rec["job"], Path(rec["copies_dir"]), Path(rec["keys_dir"]), rec["files"], run)]
+    return [
+        (p, run)
+        for p in run_files(rec["job"], Path(rec["copies_dir"]), Path(rec["keys_dir"]), rec["files"], run)
+    ]
 
 
 def interrupted_renders(folder: Path) -> tuple[list[tuple[Path, str]], list[Path], list[Path]]:
@@ -469,7 +536,7 @@ def interrupted_renders(folder: Path) -> tuple[list[tuple[Path, str]], list[Path
             rec = json.loads(path.read_text(encoding="utf-8"))
             rec["job"], rec["copies_dir"], rec["keys_dir"], rec["files"], rec["started"]
         except (OSError, ValueError, TypeError, KeyError):
-            recs.append((path, None, False))                # unreadable: nothing to go on
+            recs.append((path, None, False))  # unreadable: nothing to go on
             continue
         recs.append((path, rec, _running(rec)))
     busy = {(r["job"], d) for _, r, live in recs if live for d in (r["copies_dir"], r["keys_dir"])}

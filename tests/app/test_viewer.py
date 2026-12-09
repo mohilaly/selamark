@@ -1,4 +1,5 @@
 """The viewer: scrub, step, and play at the clip's own rate."""
+
 import os
 import subprocess
 import threading
@@ -11,9 +12,9 @@ from conftest import FFMPEG, reencode
 from PySide6.QtGui import QImage
 
 from sela_mark import video
+from sela_mark.embed import Settings
 from selamark_app import engine, viewer
 from selamark_app.model import timecode
-from sela_mark.embed import Settings
 from selamark_app.viewer import card_for_view, card_qimage
 
 
@@ -56,6 +57,7 @@ def counted_probes(monkeypatch) -> list[str]:
     def counted(path, *a, **kw):
         probed.append(Path(path).name)
         return real(path, *a, **kw)
+
     monkeypatch.setattr(video, "probe", counted)
     monkeypatch.setattr(engine, "probe", counted)
     return probed
@@ -68,12 +70,16 @@ def test_a_film_is_probed_once_however_many_frames_it_shows(qtbot, window, media
     v = w.mark.viewer
     assert w.mark.load_source(media["clip"])
     qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
-    with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, frame, img: frame == 100):
+    with qtbot.waitSignal(
+        v.grabber.ready, timeout=20_000, check_params_cb=lambda src, frame, img: frame == 100
+    ):
         v.seek(100)
     assert probed == [media["clip"].name]
 
 
-def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(qtbot, window, media, tmp_path, monkeypatch):
+def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(
+    qtbot, window, media, tmp_path, monkeypatch
+):
     """A paused frame is read with the facts of the file as it is: a new modified time alone, or a new length
     alone, and it is probed again."""
     film = tmp_path / "Film.mp4"
@@ -87,18 +93,20 @@ def test_a_film_changed_on_disk_after_it_was_opened_is_probed_again(qtbot, windo
     opened = film.stat()
 
     def probes_to_show(frame: int) -> int:
-        with qtbot.waitSignal(v.grabber.ready, timeout=20_000, check_params_cb=lambda src, f, img: f == frame):
+        with qtbot.waitSignal(
+            v.grabber.ready, timeout=20_000, check_params_cb=lambda src, f, img: f == frame
+        ):
             v.seek(frame)
         return len(probed)
 
-    film.write_bytes(film.read_bytes())                                     # the same length, a new modified time
+    film.write_bytes(film.read_bytes())  # the same length, a new modified time
     os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns + 5_000_000_000))
     assert film.stat().st_size == opened.st_size
     retimed = probes_to_show(50)
     assert retimed > 1, "a new modified time alone probes the file again"
 
     film.write_bytes(reencode(media["clip"], tmp_path / "smaller.mp4", "-vf", "scale=320:180").read_bytes())
-    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns))             # a new length, the opening's time
+    os.utime(film, ns=(opened.st_atime_ns, opened.st_mtime_ns))  # a new length, the opening's time
     assert film.stat().st_size != opened.st_size and film.stat().st_mtime_ns == opened.st_mtime_ns
     assert probes_to_show(100) > retimed, "a new length alone probes the file again"
     assert set(probed) == {"Film.mp4"}, "each frame probes the file as it is now, as before"
@@ -114,9 +122,10 @@ def test_a_film_changed_while_it_is_probed_is_probed_again(qtbot, window, media,
     def probe_then_replace(path, *a, **kw):
         info = real(path, *a, **kw)
         if not probed:
-            film.write_bytes(smaller)       # replaced just after it was read
+            film.write_bytes(smaller)  # replaced just after it was read
         probed.append(Path(path).name)
         return info
+
     monkeypatch.setattr(video, "probe", probe_then_replace)
     monkeypatch.setattr(engine, "probe", probe_then_replace)
     w = window()
@@ -129,8 +138,23 @@ def test_a_film_changed_while_it_is_probed_is_probed_again(qtbot, window, media,
 @pytest.mark.slow
 def test_plays_720p_at_24fps(qtbot, window, tmp_path):
     src = tmp_path / "hd.mp4"
-    subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=8", "-c:v", "libx264", "-crf", "18",
-                             "-pix_fmt", "yuv420p", str(src)], check=True)
+    subprocess.run(
+        FFMPEG
+        + [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=1280x720:r=24:d=8",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            str(src),
+        ],
+        check=True,
+    )
     w = window()
     v = w.mark.viewer
     assert w.mark.load_source(src)
@@ -146,14 +170,31 @@ def test_plays_720p_at_24fps(qtbot, window, tmp_path):
 def test_non_square_pixels_show_at_display_aspect(qtbot, window, tmp_path):
     """720 x 576 with 64:45 pixels is a 16:9 picture: the viewer draws it 16:9, not 5:4."""
     src = tmp_path / "pal.mp4"
-    subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "testsrc2=s=720x576:r=25:d=2", "-vf", "setsar=64/45",
-                             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    subprocess.run(
+        FFMPEG
+        + [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=720x576:r=25:d=2",
+            "-vf",
+            "setsar=64/45",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(src),
+        ],
+        check=True,
+    )
     w = window()
     v = w.mark.viewer
     assert w.mark.load_source(src)
     qtbot.waitUntil(lambda: v.view.frame is not None, timeout=20_000)
     img = v.view.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
-    px = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 3]
+    px = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[
+        :, : img.width() * 3
+    ]
     picture = np.abs(px.reshape(img.height(), img.width(), 3).astype(int) - [9, 9, 10]).sum(2) > 30
     rows, cols = np.flatnonzero(picture.any(1)), np.flatnonzero(picture.any(0))
     shown = (cols[-1] - cols[0] + 1) / (rows[-1] - rows[0] + 1)
@@ -163,8 +204,23 @@ def test_non_square_pixels_show_at_display_aspect(qtbot, window, tmp_path):
 @pytest.mark.slow
 def test_typing_the_footer_on_a_4k_source_stays_light_and_shows_the_exact_card(qtbot, window, tmp_path):
     src = tmp_path / "uhd.mp4"
-    subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "testsrc2=s=3840x2160:r=24:d=2", "-c:v", "libx264", "-crf", "20",
-                             "-pix_fmt", "yuv420p", str(src)], check=True)
+    subprocess.run(
+        FFMPEG
+        + [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=3840x2160:r=24:d=2",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            str(src),
+        ],
+        check=True,
+    )
     w = window()
     m = w.mark
     v = m.viewer
@@ -187,26 +243,35 @@ def test_typing_the_footer_on_a_4k_source_stays_light_and_shows_the_exact_card(q
     assert f"preview at {size[0]}×{size[1]}" in v.clip.text(), v.clip.text()
 
     v.show_recipient(long_name)
-    qtbot.waitUntil(lambda: v.card_spec.name == long_name and v.view.card is not None
-                    and v.view.card.size() == want.size(), timeout=5_000)
+    qtbot.waitUntil(
+        lambda: (
+            v.card_spec.name == long_name and v.view.card is not None and v.view.card.size() == want.size()
+        ),
+        timeout=5_000,
+    )
     assert v.view.notice == "", "a name that fits the 3840x2160 copy is not refused by a smaller preview"
 
 
 def notice_drawn(view) -> bool:
     """The red notice box's text colour (#f0a39c) is somewhere on the view."""
     img = view.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
-    px = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 3]
+    px = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[
+        :, : img.width() * 3
+    ]
     rgb = px.reshape(img.height(), img.width(), 3).astype(int)
     return bool((np.abs(rgb - [240, 163, 156]).sum(2) < 40).any())
 
 
-def test_a_source_says_opening_until_its_first_frame_and_a_failed_frame_says_why(qtbot, window, media, monkeypatch):
+def test_a_source_says_opening_until_its_first_frame_and_a_failed_frame_says_why(
+    qtbot, window, media, monkeypatch
+):
     gate = threading.Event()
     grab = viewer.grab_frame
 
     def slow_grab(*args, **kwargs):
         gate.wait(20)
         return grab(*args, **kwargs)
+
     monkeypatch.setattr(viewer, "grab_frame", slow_grab)
     w = window()
     m = w.mark
@@ -232,6 +297,7 @@ def test_a_footer_with_any_braces_still_shows_its_card(qapp):
 
 # ---- the timeline of a long film, and the stream at the end ----
 
+
 @pytest.mark.parametrize("hours", [0.01, 1, 3, 20, 21, 200])
 def test_the_timeline_has_ticks_for_any_length(hours):
     secs = hours * 3600
@@ -241,25 +307,32 @@ def test_the_timeline_has_ticks_for_any_length(hours):
 
 def test_timeline_labels_show_hours_once_a_film_has_them():
     assert viewer.tick_label(65, secs=600) == "01:05"
-    assert [viewer.tick_label(i, secs=7200) for i in (0, 300, 3600, 3725)] == \
-        ["0:00:00", "0:05:00", "1:00:00", "1:02:05"]
+    assert [viewer.tick_label(i, secs=7200) for i in (0, 300, 3600, 3725)] == [
+        "0:00:00",
+        "0:05:00",
+        "1:00:00",
+        "1:02:05",
+    ]
 
 
 def test_a_film_longer_than_twenty_hours_draws_its_timeline(qtbot):
     from fractions import Fraction
+
     s = viewer.Scrubber()
     qtbot.addWidget(s)
     s.resize(900, 30)
     s.set_clip(21 * 3600 * 24, Fraction(24))
-    s.grab()                    # paints; pytest-qt fails the test on an error inside paintEvent
+    s.grab()  # paints; pytest-qt fails the test on an error inside paintEvent
 
 
 class EndingStream:
     """A FrameStream with two frames and then the end; it notes when it is closed."""
+
     made: list = []
 
     def __init__(self, facts, start, size, pre_filter):
         import queue
+
         self.frames = queue.Queue()
         img = QImage(size[0], size[1], QImage.Format.Format_RGB888)
         for item in ((start, img), (start + 1, img), viewer.END):
@@ -289,14 +362,30 @@ def test_playback_runs_a_pre_filter_where_the_render_does(monkeypatch, tmp_path)
 
     from sela_mark.video import Info, source_chain
     from selamark_app.model import ClipFacts
+
     odd = Info(641, 361, Fraction(24), 10.0, False, None, False, {})
 
     def no_probe(path):
-        raise AssertionError("the file is not probed again as playback starts: it may be gone, and this is the window's thread")
+        raise AssertionError(
+            "the file is not probed again as playback starts: it may be gone, and this is the window's thread"
+        )
+
     monkeypatch.setattr(viewer, "probe", no_probe, raising=False)
     monkeypatch.setattr("sela_mark.video.probe", no_probe)
-    facts = ClipFacts(tmp_path / "odd.mp4", 640, 360, Fraction(24), 10.0, 240, False, None, False, 1,
-                      source_chain(odd), info=odd)
+    facts = ClipFacts(
+        tmp_path / "odd.mp4",
+        640,
+        360,
+        Fraction(24),
+        10.0,
+        240,
+        False,
+        None,
+        False,
+        1,
+        source_chain(odd),
+        info=odd,
+    )
     pre = "crop=iw-1:ih-1:1:1"
     vf = viewer.stream_filters(facts, (320, 180), pre)
     assert vf.startswith(source_chain(odd, pre) + ",scale=320:180"), vf

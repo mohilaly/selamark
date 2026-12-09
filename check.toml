@@ -1,0 +1,29 @@
+# This project's check: `python check.py`. How steps, bans and debt work: the top of check.py.
+
+[[step]]
+name = "public"
+run = "python tools/check_public.py"
+
+[[step]]
+name = "format"
+run = "uv run ruff format --check ."
+
+[[step]]
+name = "lint"
+run = "uv run ruff check ."
+
+[[step]]
+name = "tests"
+run = "uv run pytest -q -m \"not slow\" -p no:cacheprovider"   # the fast lane; the slow suite runs in release.yml and on a developer machine
+
+[[ban]]
+name = "box-path"
+pattern = '(?i)\b[a-z]:[\\/]+(dev|users|agents-wiki)[\\/]|/home/\w+/|/Users/\w+/'
+files = ["**/*.py", "**/*.sh", "**/*.ps1"]
+why = "A literal path works on one box only. Keep it in a config file, or take it from an argument, an environment variable or Path.home()."
+
+[[ban]]
+name = "silenced"
+pattern = '#\s*(noqa|type:\s*ignore)'
+files = ["**/*.py"]
+why = "Fix what the tool reports. When a rule is wrong for this project, change it in ruff.toml in its own commit and say why."

@@ -1,6 +1,7 @@
 """The engine's refusals and failures by name, so a caller can tell them apart without reading
 the message. Each is also the built-in type it was raised as before (ValueError,
 FileExistsError, ...), and its message is the one the command line prints."""
+
 from __future__ import annotations
 
 import errno

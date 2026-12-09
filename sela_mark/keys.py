@@ -6,6 +6,7 @@ library upgrade: HMAC-SHA256 seeds NumPy's SeedSequence and PCG64 bit generator 
 documented as stream-stable), and uniforms and normals are made here from the raw 64-bit words,
 not with Generator methods (whose algorithms NumPy may change).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -81,6 +82,7 @@ def log10_false_alarm_bound(s: float, y: np.ndarray, p: np.ndarray) -> float:
     def log_bound(lam: float) -> float:
         return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - lam * s)
 
-    from scipy.optimize import minimize_scalar      # here: importing SciPy takes a second, and the app's
-    res = minimize_scalar(log_bound, bounds=(0.0, 50.0), method="bounded")    # engine process starts on it
+    from scipy.optimize import minimize_scalar  # here: importing SciPy takes a second, and the app's
+
+    res = minimize_scalar(log_bound, bounds=(0.0, 50.0), method="bounded")  # engine process starts on it
     return min(res.fun, 0.0) / math.log(10)

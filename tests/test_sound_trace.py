@@ -1,5 +1,6 @@
 """How a trace reads a job's sound mark and adds it to the score: which stretches it reads, what
 it decodes, and that the bound stays honest. Synthetic numbers and stand-ins: no film here."""
+
 import math
 
 import numpy as np
@@ -17,9 +18,9 @@ FPS = 24.0
 
 def test_stretches_follow_the_time_map_and_skip_its_cuts():
     m = np.full(24 * 100, -1)
-    m[0:24 * 70] = 1000 + np.arange(24 * 70)                  # 70 s in one piece
-    m[24 * 70:24 * 72] = 50_000 + np.arange(48)                 # 2 s after a cut: too short to read
-    m[24 * 72:24 * 100] = 9000 + np.arange(24 * 28)            # 28 s from elsewhere
+    m[0 : 24 * 70] = 1000 + np.arange(24 * 70)  # 70 s in one piece
+    m[24 * 70 : 24 * 72] = 50_000 + np.arange(48)  # 2 s after a cut: too short to read
+    m[24 * 72 : 24 * 100] = 9000 + np.arange(24 * 28)  # 28 s from elsewhere
     got = dt.sound_stretches(m, 1.0, FPS)
     assert got == [(0, 720, 1000), (720, 1440, 1720), (1440, 1680, 2440), (1728, 2400, 9000)]
 
@@ -48,13 +49,28 @@ def test_a_two_hour_original_is_read_only_where_the_suspect_sits(monkeypatch):
             assert offset == pytest.approx(dt.SOUND_MARGIN_S, abs=0.03)
             tick()
         return audio.finish(audio.Sums.zero(nb), nb)
+
     monkeypatch.setattr(dt, "read_sound", read_sound)
     monkeypatch.setattr(dt, "probe_sound", lambda path: o_sound)
     monkeypatch.setattr(dt, "probe", lambda path: type("I", (), {"av_delay": 0.0})())
     monkeypatch.setattr(dt.audio, "read_pieces", read_pieces)
-    m = Manifest(2, "j", "11" * 32, "original", "0" * 64, 64, 36, "24/1", 172800, 24, 7200, [],
-                 {"audio": sound_settings(o_sound, 7200 * 48000)}, [Recipient("r001", "One", "f.mp4")])
-    mapping = 3600 * 24 + np.arange(60 * 24)                    # placed an hour in
+    m = Manifest(
+        2,
+        "j",
+        "11" * 32,
+        "original",
+        "0" * 64,
+        64,
+        36,
+        "24/1",
+        172800,
+        24,
+        7200,
+        [],
+        {"audio": sound_settings(o_sound, 7200 * 48000)},
+        [Recipient("r001", "One", "f.mp4")],
+    )
+    mapping = 3600 * 24 + np.arange(60 * 24)  # placed an hour in
     ticks = []
     got = dt.read_sound_mark(m, "suspect", "original", mapping, 1.0, lambda *a: None, ticks.append)
     assert got[0] == "not found" and len(ticks) == 2
@@ -66,9 +82,26 @@ def test_a_two_hour_original_is_read_only_where_the_suspect_sits(monkeypatch):
 
 def test_a_file_with_no_sound_adds_nothing(monkeypatch):
     monkeypatch.setattr(dt, "probe_sound", lambda path: None)
-    m = Manifest(2, "j", "11" * 32, "original", "0" * 64, 64, 36, "24/1", 240, 24, 40, [],
-                 {"audio": sound_settings(Sound(2, "stereo", 48000, "aac", 0.0, 10.0, 1), 480000)})
-    assert dt.read_sound_mark(m, "s", "o", np.arange(240), 1.0, lambda *a: None, lambda n: None) == ("no sound", None, 0)
+    m = Manifest(
+        2,
+        "j",
+        "11" * 32,
+        "original",
+        "0" * 64,
+        64,
+        36,
+        "24/1",
+        240,
+        24,
+        40,
+        [],
+        {"audio": sound_settings(Sound(2, "stereo", 48000, "aac", 0.0, 10.0, 1), 480000)},
+    )
+    assert dt.read_sound_mark(m, "s", "o", np.arange(240), 1.0, lambda *a: None, lambda n: None) == (
+        "no sound",
+        None,
+        0,
+    )
 
 
 def null_trial_bits(rng, n_pic=2000, n_sound=600, holder="r001"):
@@ -77,7 +110,7 @@ def null_trial_bits(rng, n_pic=2000, n_sound=600, holder="r001"):
     p = biases(KEY, n_pic, 0.05)
     x = dt.codeword(KEY, holder, p)
     z = np.where(x, 1.0, -1.0) * 0.4 + rng.standard_normal(n_pic)
-    z[rng.random(n_pic) < 0.3] = 0                               # segments not in the suspect
+    z[rng.random(n_pic) < 0.3] = 0  # segments not in the suspect
     used = z != 0
     y = np.tanh(z / np.median(np.abs(z[used])))
     y[~used] = 0
@@ -96,9 +129,9 @@ def test_people_who_do_not_hold_the_copy_score_as_chance_with_the_sound_added():
     for t in range(400):
         y, p, ys, ps = null_trial_bits(rng)
         y_all, p_all = np.concatenate([y, ys]), np.concatenate([p, ps])
-        x = dt.all_bits(KEY, f"innocent{t}", p, ps)            # as detect builds a codeword
+        x = dt.all_bits(KEY, f"innocent{t}", p, ps)  # as detect builds a codeword
         sc = score(y_all, x, p_all)
-        zs.append(sc / math.sqrt(np.sum(y_all ** 2)))
+        zs.append(sc / math.sqrt(np.sum(y_all**2)))
         lows += log10_false_alarm_bound(sc, y_all, p_all) <= -2
     zs = np.array(zs)
     assert abs(zs.mean()) < 0.15 and 0.85 < zs.std() < 1.15
