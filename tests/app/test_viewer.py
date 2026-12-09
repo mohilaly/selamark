@@ -391,3 +391,30 @@ def test_playback_runs_a_pre_filter_where_the_render_does(monkeypatch, tmp_path)
     assert vf.startswith(source_chain(odd, pre) + ",scale=320:180"), vf
     assert vf.index(pre) < vf.index("crop=640:360:0:0"), "before the crop to an even size, as the engine does"
     assert viewer.stream_filters(facts, (320, 180), None).startswith(facts.chain + ",scale=320:180")
+
+
+def test_playback_never_runs_a_pre_filter_selamark_does_not_run(tmp_path):
+    """The Pre-filter field can hold a filter that reads or writes files while it says so: playback
+    leaves it out, as a render and a paused frame refuse it."""
+    from fractions import Fraction
+
+    from sela_mark.video import Info, source_chain
+    from selamark_app.model import ClipFacts
+
+    info = Info(640, 360, Fraction(24), 10.0, False, None, False, {})
+    facts = ClipFacts(
+        tmp_path / "a.mp4",
+        640,
+        360,
+        Fraction(24),
+        10.0,
+        240,
+        False,
+        None,
+        False,
+        1,
+        source_chain(info),
+        info=info,
+    )
+    vf = viewer.stream_filters(facts, (320, 180), "metadata=mode=print:file=victim.txt")
+    assert "metadata" not in vf and vf.startswith(facts.chain + ",scale=320:180"), vf

@@ -269,8 +269,9 @@ def write(
     reference there, and a reference the job already had stays as it was.
     `DiskFull` when the drive fills, `ReferenceFailed` when ffmpeg cannot make it."""
     from .detect import WORK_W
-    from .video import _popen, ffmpeg_paths, working_size
+    from .video import _popen, check_chain, ffmpeg_paths, working_size
 
+    check_chain(chain)
     out_path = Path(out_path)
     w, h = working_size(info, WORK_W)
     vf = ",".join(([chain] if chain else []) + [f"scale={w}:{h}:flags=area", "format=yuv420p"])

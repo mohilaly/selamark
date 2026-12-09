@@ -98,6 +98,15 @@ class FilterUnavailable(EngineError, ValueError):
         super().__init__(f"the ffmpeg in use has no filter named {', '.join(self.names)}")
 
 
+class UnsafeChain(EngineError, ValueError):
+    """A picture chain (the Pre-filter, or one a key file keeps) that SELAMARK does not run: a filter or
+    an option it does not allow, or signs it does not read. `why` says which, as the end of a sentence."""
+
+    def __init__(self, why: str):
+        self.why = why
+        super().__init__(f"the picture filters can't be used: {why}")
+
+
 class DiskFull(EngineError, OSError):
     """The copies did not fit: the drive holding `folder` ran out of space (`free` bytes left)."""
 

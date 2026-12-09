@@ -404,3 +404,210 @@ def test_a_report_written_with_the_evidence_hidden_leaves_no_reference_open(wind
     t.export_pdf(tmp_path / "r2.pdf")
     assert shown.closed == 0 and t._reference is shown
     t._reference = None
+
+
+def with_evidence(t, monkeypatch, tmp_path, used_reference: bool, key_file: bool = True):
+    """A finished answer in view with its evidence (as a trace gives it), the pictures' drawing left out;
+    its key file written as 0.14 does (with a reference) unless `key_file` is False."""
+    from fractions import Fraction
+
+    from sela_mark.detect import Evidence
+    from selamark_app import trace_page
+    from selamark_app.model import Answer, ClipFacts, Phase, Run, SearchOutcome, TraceOutcome, Tried, Verdict
+
+    man = tmp_path / "jobR.manifest.json"
+    if key_file:
+        man.write_text(
+            json.dumps(
+                {
+                    **JOB,
+                    "job": "jobR",
+                    "source": str(tmp_path / "Film.mp4"),
+                    "reference": {**FIELD, "file": "jobR.reference"},
+                }
+            )
+        )
+    ev = Evidence(
+        "24/1", 24, 240, 240, [[0, 0]], [24] * 10, [6] * 10, [1.0] * 10, {"r002": [0.1] * 10}, [[0, 0]]
+    )
+    tr = TraceOutcome(
+        Verdict.MATCH,
+        ("Name Two",),
+        (model.ScoreRow("r002", "Name Two", 9.0, 0.9, -12.0, True),),
+        9.0,
+        800,
+        900,
+        400,
+        1.0,
+        1e-6,
+        1,
+        {},
+        1,
+        evidence=ev,
+        used_reference=used_reference,
+    )
+    o = SearchOutcome(
+        Answer.MATCH, (Tried(man, "jobR", reference=used_reference, verdict=Verdict.MATCH),), 1, 1e-6, man, tr
+    )
+    monkeypatch.setattr(type(t), "run", property(lambda self: Run(Phase.DONE, outcome=o)))
+    facts = ClipFacts(
+        tmp_path / "leak.mp4", 640, 360, Fraction(24), 10.0, 240, False, None, False, 1000, "fps=24/1"
+    )
+    t.shown = trace_page.Suspect(facts)
+    drawn = []
+    monkeypatch.setattr(t.pair, "set_trace", lambda *a: drawn.append(a))
+    return o, drawn
+
+
+@pytest.mark.parametrize("damage", ["gone", "damaged"])
+def test_show_evidence_with_a_key_file_gone_or_damaged_says_why(window, monkeypatch, tmp_path, damage):
+    """A key file removed or damaged after the trace: Show Evidence raised in the window's code (nothing
+    on screen in a packaged app), and the evidence was marked as made, so it stayed blank."""
+    t = window().trace
+    o, drawn = with_evidence(t, monkeypatch, tmp_path, used_reference=False, key_file=damage == "damaged")
+    if damage == "damaged":
+        o.manifest.write_text("{not json", encoding="utf-8")
+    t.card.evidence_btn.setEnabled(True)
+    t.card.evidence_btn.setChecked(True)
+    assert t._evidence_for is None and drawn == []
+    said = t.result_msg.text.text()
+    assert said.startswith("The pictures can't be shown:") and "key file" in said, said
+
+
+def test_export_pdf_with_a_damaged_key_file_writes_the_report_without_its_pictures(
+    window, monkeypatch, tmp_path
+):
+    from selamark_app import report, trace_page
+    from selamark_app.model import ClipFacts
+
+    t = window().trace
+    o, _drawn = with_evidence(t, monkeypatch, tmp_path, used_reference=False)
+    o.manifest.write_text("{not json", encoding="utf-8")
+    facts = ClipFacts(
+        tmp_path / "leak.mp4",
+        640,
+        360,
+        __import__("fractions").Fraction(24),
+        10.0,
+        240,
+        False,
+        None,
+        False,
+        1000,
+        "fps=24/1",
+    )
+    monkeypatch.setattr(trace_page.TracePage, "result", property(lambda self: report.Report(o, None, facts)))
+    written = []
+    monkeypatch.setattr(
+        report, "write_pdf", lambda path, r: written.append(r) or Path(path).write_bytes(b"%PDF")
+    )
+    assert t.export_pdf(tmp_path / "r.pdf") == tmp_path / "r.pdf"
+    assert written and written[0].pictures is None
+    said = t.result_msg.text.text()
+    assert "Report saved" in said and "without its pictures" in said and "key file" in said, said
+
+
+def test_the_saved_reference_opens_while_the_window_keeps_running(window, monkeypatch, tmp_path, qtbot):
+    """Show Evidence decrypted the saved reference on the window's thread: seconds for a long film, with
+    the window frozen. It opens on a worker; the window says so and keeps running; the pictures come
+    when it is open."""
+    import contextlib
+    import threading
+    import time
+
+    from PySide6.QtCore import QTimer
+
+    from selamark_app import trace_page
+
+    t = window().trace
+    o, drawn = with_evidence(t, monkeypatch, tmp_path, used_reference=True)
+    ref = tmp_path / "plain.mkv"
+    ref.write_bytes(b"film")
+    on = []
+
+    @contextlib.contextmanager
+    def slow(manifest):
+        on.append(threading.current_thread() is threading.main_thread())
+        time.sleep(1.0)
+        yield ref
+
+    monkeypatch.setattr(trace_page, "opened", slow)
+    ticks, said = [], []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(20)
+    QTimer.singleShot(300, lambda: said.append(t.result_msg.text.text()))
+    t.card.evidence_btn.setEnabled(True)
+    t.card.evidence_btn.setChecked(True)
+    qtbot.waitUntil(lambda: t._evidence_for is o, timeout=5000)
+    timer.stop()
+    assert said and "Opening the saved reference" in said[0], said
+    assert on == [False], "decrypted off the window's thread"
+    assert len(ticks) >= 10, f"the window kept running: {len(ticks)} ticks in a second"
+    assert drawn and drawn[-1][0].original == ref and drawn[-1][0].reference
+    assert "Opening the saved reference" not in t.result_msg.text.text()
+    t.card.evidence_btn.setChecked(False)
+    assert t._reference is None
+
+
+def test_leaving_the_page_while_the_reference_opens_keeps_nothing_open(window, monkeypatch, tmp_path, qtbot):
+    import contextlib
+    import time
+
+    from selamark_app import trace_page
+
+    w = window()
+    w.show_page(1)
+    t = w.trace
+    with_evidence(t, monkeypatch, tmp_path, used_reference=True)
+    closed = []
+
+    @contextlib.contextmanager
+    def slow(manifest):
+        time.sleep(0.5)
+        try:
+            yield tmp_path / "plain.mkv"
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(trace_page, "opened", slow)
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(100, lambda: w.show_page(2))  # while it opens
+    t.card.evidence_btn.setEnabled(True)
+    t.card.evidence_btn.setChecked(True)
+    qtbot.waitUntil(lambda: closed == [True], timeout=5000)
+    assert t._reference is None and t._evidence_for is None
+
+
+def test_closing_the_app_while_the_reference_opens_waits_for_it_to_be_removed(
+    window, monkeypatch, tmp_path, qtbot
+):
+    """The worker was a daemon thread: closing the window while the reference opened ended the
+    process before its cleanup ran, and the unencrypted film stayed in the temporary folder."""
+    import contextlib
+    import threading
+    import time
+
+    from PySide6.QtCore import QTimer
+
+    from selamark_app import trace_page
+
+    w = window()
+    w.show_page(1)
+    t = w.trace
+    with_evidence(t, monkeypatch, tmp_path, used_reference=True)
+    workers = []
+
+    @contextlib.contextmanager
+    def slow(manifest):
+        workers.append(threading.current_thread())
+        time.sleep(0.5)
+        yield tmp_path / "plain.mkv"
+
+    monkeypatch.setattr(trace_page, "opened", slow)
+    QTimer.singleShot(100, t.shutdown)  # the window closes while it opens
+    t.card.evidence_btn.setEnabled(True)
+    t.card.evidence_btn.setChecked(True)
+    qtbot.waitUntil(lambda: bool(workers), timeout=5000)
+    assert not workers[0].daemon, "the process must wait for the worker, which removes what it opened"

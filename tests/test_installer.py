@@ -65,3 +65,17 @@ def test_a_good_iscc_run_reports_its_installer(tmp_path):
     run, setup = make_installer(tmp_path, 'echo setup> "%SETUP%"')
     assert run.returncode == 0, run.stdout + run.stderr
     assert setup.exists() and setup.name in run.stdout
+
+
+def test_an_upgrade_removes_the_earlier_versions_program_files_first():
+    """An upgrade wrote the new files over the old: a library or module the new version no longer
+    carries stayed in {app}\\_internal, and could be loaded in place of the right one. The installer
+    now removes that folder before it installs (it holds only the program; jobs, keys and settings are
+    elsewhere), and removes nothing else whole."""
+    import re
+
+    iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
+    section = iss[iss.index("[InstallDelete]") : iss.index("[Icons]")]
+    assert re.search(r'^Type: filesandordirs; Name: "\{app\}\\_internal"\s*$', section, re.M), section
+    whole = re.findall(r"^Type: filesandordirs; .*$", iss, re.M)
+    assert whole == ['Type: filesandordirs; Name: "{app}\\_internal"'], whole

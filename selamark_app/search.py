@@ -25,6 +25,7 @@ import hashlib
 import os
 import re
 import threading
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -101,8 +102,8 @@ class DiskMemo:
     with it; otherwise the file is read whole again. The suspect's own digest is read from its
     bytes once per search and pinned here for that search."""
 
-    def __init__(self, root: Path):
-        self.root = root
+    def __init__(self, root: Path, log: Callable[[str], None] = lambda s: None):
+        self.root, self._log = root, log
         self._pinned: dict[Path, str] = {}
         self._checked: dict[Path, str] = {}  # kept hashes whose sample matched in this search
         self.alignments: dict = {}  # detect's time maps and frame registrations, shared by
@@ -158,7 +159,19 @@ class DiskMemo:
 
     def put_sha256(self, path: Path, h: str) -> None:
         """Keep `h` as the hash of the file now at `path`, with a sample of its content."""
-        _write(self._hash_path(path), f"{h} {sample_sha256(path)}".encode("ascii"))
+        try:
+            entry, data = self._hash_path(path), f"{h} {sample_sha256(path)}".encode("ascii")
+        except OSError:
+            return  # the file is not there to sample: nothing is kept, and its reader says why
+        self._keep(entry, data)
+
+    def _keep(self, path: Path, data: bytes) -> None:
+        """Write a cache file. The cache only saves time: a write that fails (a full drive, a file
+        where the folder should be) is said in the log and the search goes on without it."""
+        try:
+            _write(path, data)
+        except OSError as e:
+            self._log(f"Could not keep {path.name} in the search's cache at {self.root}: {e}")
 
     def _track_path(self, sha: str, chain: str) -> Path:
         return self.root / TRACKS / f"{sha[:32]}_{hashlib.sha1(chain.encode('utf-8')).hexdigest()[:12]}.npy"
@@ -175,7 +188,7 @@ class DiskMemo:
 
         buf = io.BytesIO()
         np.save(buf, track, allow_pickle=False)
-        _write(self._track_path(sha, chain), buf.getvalue())
+        self._keep(self._track_path(sha, chain), buf.getvalue())
 
     def track(self, path: Path, chain: str, tick: Callable[[float], None]) -> np.ndarray:
         sha = self.sha256(path)
@@ -393,7 +406,7 @@ def search(
     """A job whose original film is not found is compared and read against its saved reference, if it
     has one that opens as its own; each reference opened is removed when the search ends, however it
     ends."""
-    memo = DiskMemo(req.cache_dir)
+    memo = DiskMemo(req.cache_dir, log)
     with contextlib.ExitStack() as stack:
         return _search(req, progress, cancel, log, memo, _References(stack, memo))
 
@@ -526,6 +539,12 @@ def _search(
             p = _read_problem(j, e)
             tried[id(j)] = replace(t, problem=_and_reference(j, p) if _about_original(j, e) else p)
             log(f"{j.m.job}: {type(e).__name__}: {e}")
+            continue
+        except Cancelled:
+            raise
+        except Exception as e:  # a fault nobody foresaw: still this job's only, kept whole in the log
+            tried[id(j)] = replace(t, problem=engine.explain(e))
+            log(f"{j.m.job}: {''.join(traceback.format_exception(e)).rstrip()}")
             continue
         outcomes[id(j)], warning = _outcome(j, res, req, suspect, h)
         warnings += (warning,) if warning else ()

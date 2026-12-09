@@ -4,6 +4,7 @@ import shutil
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from conftest import reencode, wait_idle
 
 from sela_mark import errors
@@ -29,6 +30,7 @@ NAMED = [
     errors.SourceChanged(Path("src.mp4")),
     errors.DiskFull(Path("D:/Copies"), 12 << 20),
     errors.FilterUnavailable(["zscale"]),
+    errors.UnsafeChain("they use the filter “movie”, which SELAMARK does not run"),
     errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
     errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
     errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
@@ -243,6 +245,35 @@ def test_a_pre_filter_with_a_filter_ffmpeg_lacks_is_named_when_entered_and_block
     assert m.pre_filter.property("invalid") is True
     assert not m.render()
     assert "“zscale”" in m.rows_msg.text.text()
+    m.pre_filter.setText("delogo=x=1:y=1:w=2:h=2")
+    m.pre_filter.editingFinished.emit()
+    assert msg(m.pre_filter_msg) == "" and not m.pre_filter.property("invalid")
+
+
+@pytest.mark.parametrize("have", [frozenset({"delogo", "fps", "movie", "metadata"}), None])
+def test_a_pre_filter_that_could_touch_files_is_named_when_entered_and_blocks_the_render(
+    window, fake_source, monkeypatch, have
+):
+    """A Pre-filter that reads or writes files (movie, metadata's file=) would make a key file that a
+    trace refuses: it is said when entered, also when the bundled ffmpeg's filters can't be read."""
+    import selamark_app.mark_page as mark_page
+
+    def filters():
+        if have is None:
+            raise OSError("no ffmpeg")
+        return have
+
+    monkeypatch.setattr(mark_page, "available_filters", filters)
+    w = window()
+    m = w.mark
+    assert m.load_source(fake_source())
+    m.add_names(["Name One"])
+    m.pre_filter.setText("delogo=x=1:y=1:w=2:h=2,movie=a.png")
+    m.pre_filter.editingFinished.emit()
+    text = msg(m.pre_filter_msg)
+    assert "“movie”" in text and "SELAMARK does not run" in text, text
+    assert m.pre_filter.property("invalid") is True
+    assert not m.render()
     m.pre_filter.setText("delogo=x=1:y=1:w=2:h=2")
     m.pre_filter.editingFinished.emit()
     assert msg(m.pre_filter_msg) == "" and not m.pre_filter.property("invalid")

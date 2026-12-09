@@ -951,6 +951,16 @@ def test_an_original_changed_between_its_sampled_stretches_is_never_read_against
         ("exclude", [[0.1, 0.1, 0.5]]),
         ("version", "2"),
         ("job", None),
+        ("settings", {"tiles_x": None, "tiles_y": 2}),
+        ("settings", {"tiles_x": 0, "tiles_y": 2}),
+        ("settings", {"tiles_x": 2, "tiles_y": 2.5}),
+        ("settings", {"tiles_x": True}),
+        ("settings", {"ramp_frames": "x"}),
+        ("settings", {"ramp_frames": -1}),
+        ("settings", {"tardos_cutoff": 0.7}),
+        ("settings", {"tardos_cutoff": "0.05"}),
+        ("settings", {"alpha": None}),
+        ("settings", {"pre_filter": 5}),
     ],
 )
 def test_any_damaged_key_file_field_is_one_jobs_problem(tmp_path, no_video, field, value):
@@ -962,7 +972,7 @@ def test_any_damaged_key_file_field_is_one_jobs_problem(tmp_path, no_video, fiel
     src = write(tmp_path / "Film.mp4", b"source")
     bad = job(tmp_path, "jobBad", src, {"Name Five": b"5" * 64})
     raw = json.loads(bad.read_text(encoding="utf-8"))
-    if field == "recipients":
+    if value == "r001 as id 7":
         raw["recipients"][0]["id"] = 7
     else:
         raw[field] = value
@@ -973,6 +983,65 @@ def test_any_damaged_key_file_field_is_one_jobs_problem(tmp_path, no_video, fiel
     o = run(tmp_path, tmp_path / "copies" / "jobA_r001_NameOne.mp4", [bad, good])
     assert o.answer is Answer.EXACT and o.manifest == good and o.trace.accused == ("Name One",), o.answer
     assert searched(o)["jobBad"] == "could not read its key file", searched(o)
+
+
+def test_a_key_file_that_names_nobody_is_refused_before_any_reading(tmp_path):
+    """A key file with "recipients": [] (one a render reserves before its copies are made, or one
+    damaged so) is read as a key file, but a trace of it stops at once, as a damaged key file: there is
+    nobody it could name, and the bound divides by how many it names."""
+    import json
+
+    from sela_mark.detect import detect
+    from sela_mark.errors import DamagedKeyFile
+
+    src = write(tmp_path / "Film.mp4", b"source")
+    m = job(tmp_path, "jobE", src, {"Name One": b"1" * 64})
+    raw = json.loads(m.read_text(encoding="utf-8"))
+    raw["recipients"] = []
+    m.write_text(json.dumps(raw), encoding="utf-8")
+    Manifest.load(m)
+    with pytest.raises(DamagedKeyFile, match="names nobody"):
+        detect(m, tmp_path / "never-read.mp4")
+
+
+def test_a_job_whose_read_fails_unexpectedly_is_that_jobs_problem_and_its_traceback_is_logged(
+    tmp_path, no_video, monkeypatch
+):
+    """A key file with "tiles_x": null raised TypeError inside detect, which the search did not catch:
+    one bad key file failed every trace. An error nobody foresaw is now that job's problem, the other
+    jobs are still read, and the log keeps where it came from."""
+    import numpy as np
+
+    from sela_mark import film
+
+    src = write(tmp_path / "Film.mp4", b"source")
+    bad = job(tmp_path, "jobBad", src, {"Name Five": b"5" * 64})
+    good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
+    t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
+    monkeypatch.setattr(S, "activity_track", lambda *a, **k: t)
+    monkeypatch.setattr(film, "look", lambda path, fps, duration, tick: film.Look(fps, (0.0,), (t,)))
+    monkeypatch.setattr(film, "same_picture", lambda *a, **k: True)
+
+    def bug(*a, **k):
+        raise TypeError(
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
+        )
+
+    detect = stand_in_detect({good: "match"})
+    monkeypatch.setattr(
+        S, "detect", lambda manifest, *a, **kw: bug() if Path(manifest) == bad else detect(manifest, *a, **kw)
+    )
+    said: list[str] = []
+    o = S.search(
+        SearchRequest(
+            write(tmp_path / "found.mp4", b"x" * 64), (S.Job(bad), S.Job(good)), tmp_path / "cache"
+        ),
+        log=said.append,
+    )
+    assert o.answer is Answer.MATCH and o.manifest == good and o.trace.accused == ("Name One",), o.answer
+    row = next(r for r in o.tried if r.job == "jobBad")
+    assert row.problem is not None and "TypeError" in row.problem.detail, row
+    assert any("Traceback" in line and "TypeError" in line for line in said), said
 
 
 def test_a_damaged_checks_log_never_changes_a_verdict(tmp_path, no_video, monkeypatch):
@@ -1181,13 +1250,13 @@ def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never
     from selamark_app.model import Film, original_gap
 
     src = write(tmp_path / "Film.mp4", b"source")
-    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,zscale=t=linear")
     good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
     t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
 
     def track(path, chain, tick, **kw):  # as ffmpeg does with a filter it lacks
-        if "nosuchfilter" in chain:
-            raise UnreadableVideo(path, "No such filter: 'nosuchfilter'")
+        if "zscale" in chain:
+            raise UnreadableVideo(path, "No such filter: 'zscale'")
         return t
 
     lacking_all_but_fps(monkeypatch)
@@ -1200,14 +1269,14 @@ def test_a_job_whose_chain_names_a_filter_this_ffmpeg_lacks_says_which_and_never
     o = run(tmp_path, found, [bad, good])
     assert o.answer is Answer.MATCH and o.manifest == good and o.trace.accused == ("Name One",)
     old = next(x for x in o.tried if x.job == "jobOld")
-    assert "nosuchfilter" in old.problem.message and "Relink" not in old.problem.message, old.problem.message
+    assert "zscale" in old.problem.message and "Relink" not in old.problem.message, old.problem.message
     assert old.film is not Film.NO_ORIGINAL and not original_gap(old), "no original would fill this gap"
 
     o = run(tmp_path, found, [bad])
     assert o.answer is Answer.INCOMPLETE, o.answer
     w = words(o, None)
     said = " ".join((w.headline, w.line, w.sure, w.how))
-    assert "nosuchfilter" in said and "Relink" not in said and "original" not in w.headline.lower(), said
+    assert "zscale" in said and "Relink" not in said and "original" not in w.headline.lower(), said
     assert "plug in their drive" not in said, "no drive brings a filter back"
 
 
@@ -1224,7 +1293,7 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     from selamark_app.model import original_gap
 
     src = write(tmp_path / "Film.mp4", b"source")
-    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,nosuchfilter=t=linear")
+    bad = with_chain(job(tmp_path, "jobOld", src, {"Name Five": b"5" * 64}), "fps=24/1,zscale=t=linear")
     good = job(tmp_path, "jobA", src, {"Name One": b"1" * 64})
     t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
     made, read = [], []
@@ -1243,13 +1312,13 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     monkeypatch.setattr(S, "detect", detect)
     found = write(tmp_path / "found.mp4", b"x" * 64)
     run(tmp_path, found, [bad])  # with an ffmpeg that has the filter: its track is kept
-    assert made == ["fps=24/1,nosuchfilter=t=linear"] and read == [bad]
+    assert made == ["fps=24/1,zscale=t=linear"] and read == [bad]
 
     lacking_all_but_fps(monkeypatch)
     made.clear(), read.clear()
     o = run(tmp_path, found, [bad, good])
     old = next(x for x in o.tried if x.job == "jobOld")
-    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    assert "zscale" in old.problem.message and not original_gap(old), old
     assert read == [good] and o.tests == 1, (
         "the job is not read, and is no test the error chance is split over"
     )
@@ -1258,7 +1327,7 @@ def test_a_filter_this_ffmpeg_lacks_is_named_when_the_jobs_film_was_read_before(
     src.unlink()  # its original gone too: still the filter, never Relink
     o = run(tmp_path, found, [bad])
     old = o.tried[0]
-    assert "nosuchfilter" in old.problem.message and not original_gap(old), old
+    assert "zscale" in old.problem.message and not original_gap(old), old
     w = words(o, None)
     assert o.answer is Answer.INCOMPLETE and "Relink" not in " ".join((w.headline, w.line, w.sure, w.how))
 
@@ -1384,3 +1453,30 @@ def test_the_finished_bar_is_green_only_when_a_person_is_named(window, tmp_path)
         assert t.bar.stage.text() == "Trace finished"
         green = t.bar.bar.property("state") == "done"
         assert green == (answer in (Answer.MATCH, Answer.EXACT)), f"{answer.value}: green {green}"
+
+
+def test_a_cache_that_cannot_be_written_never_stops_a_search(tmp_path, no_video, monkeypatch):
+    """The search keeps hashes and film tracks in its cache folder. When that could not be written
+    (a full drive, a file in its place), an exact copy was never named: the search stopped with
+    FileExistsError; and a job's original was blamed for it ("relink it"). The cache is a help: a
+    write that fails is said in the log and the search goes on."""
+    import numpy as np
+
+    from sela_mark import film
+
+    src = write(tmp_path / "Film.mp4", b"source")
+    m = job(tmp_path, "jobA", src, {"Name One": b"1" * 64, "Name Two": b"2" * 64})
+    blocked = write(tmp_path / "cache_is_a_file", b"x")
+    said: list[str] = []
+    copy = tmp_path / "copies" / "jobA_r002_NameTwo.mp4"
+    o = S.search(SearchRequest(copy, (S.Job(m),), blocked), log=said.append)
+    assert o.answer is Answer.EXACT and o.trace.accused == ("Name Two",), o.answer
+    assert any("cache" in line for line in said), said
+
+    t = np.abs(np.random.default_rng(1).normal(3, 2, (2, 240)))
+    monkeypatch.setattr(S, "activity_track", lambda *a, **k: t)
+    monkeypatch.setattr(film, "look", lambda path, fps, duration, tick: film.Look(fps, (0.0,), (t,)))
+    monkeypatch.setattr(film, "same_picture", lambda *a, **k: True)
+    monkeypatch.setattr(S, "detect", stand_in_detect({m: "match"}, "Name Two"))
+    o = S.search(SearchRequest(write(tmp_path / "found.mp4", b"x" * 64), (S.Job(m),), blocked))
+    assert o.answer is Answer.MATCH and o.trace.accused == ("Name Two",), (o.answer, o.tried)

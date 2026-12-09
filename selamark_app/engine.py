@@ -37,6 +37,7 @@ from sela_mark.errors import (
     TooShort,
     Unmarkable,
     UnreadableVideo,
+    UnsafeChain,
     WouldOverwrite,
     WrongDuration,
 )
@@ -76,6 +77,8 @@ def clip_facts(path: Path) -> ClipFacts:
         info.sar,
         info,
         stamp,
+        info.color.get("color_transfer", ""),
+        info.sound_tracks,
     )
 
 
@@ -332,6 +335,13 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                 f"The picture filters of this job use {which}, which SELAMARK's ffmpeg "
                 "does not have. For a new job, change or clear the Pre-filter; a job made with another "
                 "ffmpeg is traced with an ffmpeg that has it (SELAMARK_FFMPEG_DIR).",
+                detail,
+            )
+        case UnsafeChain(why=why):
+            return Problem(
+                ProblemKind.INPUT,
+                f"The picture filters of this job can't be used: {why}. For a new job, change or clear "
+                "the Pre-filter.",
                 detail,
             )
         case UnreadableVideo(path=path):

@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPaintEv
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from sela_mark.embed import Settings, card_level, preview_card
-from sela_mark.video import Info, ffmpeg_paths, grab_frame, source_chain
+from sela_mark.video import Info, chain_problem, ffmpeg_paths, grab_frame, source_chain
 
 from . import theme
 from .model import CARD_XY, ClipFacts, file_stamp, timecode
@@ -157,6 +157,8 @@ def stream_filters(facts: ClipFacts, size: tuple[int, int], pre_filter: str | No
     starts (it may be gone by then, and this is the window's thread)."""
     w, h = size
     chain = facts.chain
+    if pre_filter and chain_problem(pre_filter):
+        pre_filter = None  # one SELAMARK does not run: the field says so, and nothing reads through it
     if pre_filter:
         chain = (
             source_chain(facts.info, pre_filter)

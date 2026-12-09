@@ -16,8 +16,10 @@ import multiprocessing as mp
 import os
 import queue
 import re
+import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,7 +98,14 @@ def reference_note(said: str) -> str:
     )
 
 
-def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
+def failed(e: BaseException, original: Path | None = None) -> Failed:
+    """A target's last word for a failure: the sentence the window shows, and the whole traceback on
+    stderr, which in an engine process is its log, kept because the run failed (child.run)."""
+    traceback.print_exception(e, file=sys.stderr)
+    return Failed(engine.explain(e, original=original))
+
+
+def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> bool:
     """`key` is for tests and the self-test (a fixed key per job); the app leaves it to embed,
     which draws a fresh one."""
     q.put(Started(os.getpid()))
@@ -138,13 +147,15 @@ def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
     except Cancelled:
         q.put(CancelledEv())
     except BaseException as e:
-        q.put(Failed(engine.explain(e)))
+        q.put(failed(e))
+        return False
     finally:
         if film is not None:
             film.stop()
+    return True
 
 
-def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> None:
+def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> bool:
     """Save the small reference of an older job's film (`request`: its key file, and its original if
     relinked). The key file is replaced whole only once the reference is saved."""
     manifest, original = request
@@ -156,10 +167,12 @@ def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> None:
     except Cancelled:
         q.put(CancelledEv())
     except BaseException as e:
-        q.put(Failed(engine.explain(e, original=original)))
+        q.put(failed(e, original=original))
+        return False
+    return True
 
 
-def run_search(req: SearchRequest, q, cancel) -> None:
+def run_search(req: SearchRequest, q, cancel) -> bool:
     q.put(Started(os.getpid()))
     try:
         with keep_awake():
@@ -168,7 +181,9 @@ def run_search(req: SearchRequest, q, cancel) -> None:
     except Cancelled:
         q.put(CancelledEv())
     except BaseException as e:
-        q.put(Failed(engine.explain(e)))
+        q.put(failed(e))
+        return False
+    return True
 
 
 @dataclass

@@ -54,6 +54,8 @@ from .video import (
     SOUND_RATE,
     Sound,
     StderrTail,
+    chain_problem,
+    check_chain,
     check_filters,
     even_size,
     frame_count,
@@ -164,6 +166,11 @@ class Recipient:
     sha256: str = ""
 
 
+# A path a key file names may hold no control character: a NUL makes os.stat raise ValueError,
+# which code that expects a missing file (OSError) does not catch.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
 @dataclass
 class Manifest:
     version: int
@@ -256,11 +263,12 @@ class Manifest:
             bad.append("key_hex")
         if not isinstance(self.version, int) or isinstance(self.version, bool):
             bad.append("version")
-        if not isinstance(self.source, str) or not self.source:
+        if not isinstance(self.source, str) or not self.source or _CONTROL.search(self.source):
             bad.append("source")
         if not isinstance(self.recipients, list) or not all(
             isinstance(r, Recipient)
             and all(isinstance(v, str) for v in (r.id, r.name, r.file, r.sha256))
+            and not _CONTROL.search(r.file)
             and r.id
             for r in self.recipients
         ):
@@ -280,14 +288,23 @@ class Manifest:
             and isinstance(self.scheme, str)
         ):
             bad.append("job, settings or chain")
-        elif not sound_described(self.settings.get("audio")):
-            bad.append("the marked sound")
+        else:
+            bad += mark_settings_bad(self.settings)
+            if not sound_described(self.settings.get("audio")):
+                bad.append("the marked sound")
         if self.reference is not None:
             from .reference import check_field
 
             bad += check_field(self.reference)
         if bad:
             raise DamagedKeyFile(f"{', '.join(bad)} can't be read.")
+        # Its chains go to ffmpeg: one that could read or write files is never run (video.SAFE_FILTERS).
+        chains = [self.chain, self.settings.get("pre_filter") or ""]
+        if self.reference is not None:
+            chains.append(self.reference["chain"])
+        for chain in chains:
+            if why := chain_problem(chain):
+                raise DamagedKeyFile(f"its picture filters can't be used: {why}.")
 
     @property
     def key(self) -> bytes:
@@ -298,6 +315,29 @@ class Manifest:
         """How the job's sound was marked (`settings["audio"]`), or None when it was not."""
         a = self.settings.get("audio")
         return a if isinstance(a, dict) else None
+
+
+def mark_settings_bad(s: dict) -> list[str]:
+    """The settings a trace reads (detect: the pattern's tiles, the ramp, the strength, the Tardos
+    cutoff) that a key file holds but that can't be read; each may be absent (its default then)."""
+
+    def present(k: str) -> bool:
+        return k in s
+
+    def whole(v: object, lo: int, hi: int) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+    def number(v: object) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    bad = [k for k in ("tiles_x", "tiles_y") if present(k) and not whole(s[k], 1, 64)]
+    if present("ramp_frames") and not whole(s["ramp_frames"], 0, 10_000):
+        bad.append("ramp_frames")
+    if present("alpha") and not (number(s["alpha"]) and s["alpha"] > 0):
+        bad.append("alpha")
+    if present("tardos_cutoff") and not (number(s["tardos_cutoff"]) and 0 < s["tardos_cutoff"] < 0.5):
+        bad.append("tardos_cutoff")
+    return bad
 
 
 def sound_described(a: object) -> bool:
@@ -912,7 +952,10 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     source_hash = sha256(source, meter.counter("prepare", source.stat().st_size, 0, 0.8))
     chain = source_chain(info, s.pre_filter)
     check_filters(chain)  # before any work: a filter this ffmpeg lacks stops here, by its name
+    check_chain(chain)  # and one SELAMARK does not run (a key file holding it would be refused)
     check_card(s)  # and a card setting out of range, by its own
+    if bad := mark_settings_bad(asdict(s)):  # and a hidden-mark setting its key file could not hold
+        raise ValueError(f"the hidden mark's settings: {', '.join(bad)} out of range")
     w, h = even_size(info)
     seg_frames = max(2 * s.ramp_frames + 2, round(s.seg_seconds * float(info.fps)))
     key = key or new_key()

@@ -13,7 +13,8 @@ import sys
 def run(target, request, q, cancel, log: str) -> None:
     """Call target(request, q, cancel) with stderr (Python's and the C runtime's) and fatal-error
     tracebacks written to `log`. The targets put their own last word for every failure they can
-    catch, so a return means the run ended normally: the log is then removed."""
+    catch and return False after one (its traceback written to the log): the log is then kept, and
+    removed after any other return."""
     # The app starts the engine as a daemonic process (ended with the app), and Python refuses a
     # daemonic process children of its own: a long mark read runs on worker processes, which end
     # with this one (sela_mark.detect._watch_parent). The app's side of this process is unchanged.
@@ -22,11 +23,13 @@ def run(target, request, q, cancel, log: str) -> None:
     os.dup2(f.fileno(), 2)  # what C code and ffmpeg's own children print, too
     sys.stderr = f
     faulthandler.enable(f, all_threads=True)
-    target(request, q, cancel)
+    ended = target(request, q, cancel)
     faulthandler.disable()
     sys.stderr = sys.__stderr__
     os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
     f.close()
+    if ended is False:
+        return  # a failure: its traceback stays for whoever looks into it
     try:
         os.remove(log)
     except OSError:

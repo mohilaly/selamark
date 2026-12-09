@@ -188,8 +188,26 @@ def free_space(folder: Path) -> int | None:
     return None
 
 
+HDR = {"smpte2084": "PQ", "arib-std-b67": "HLG"}  # ffprobe's names of the HDR transfers
+
+
+def facts_notes(f: ClipFacts) -> list[str]:
+    """What the copies will not keep of this film, in plain words (none for most films). How copies
+    are made is not changed by it: an 8-bit H.264 picture, the film's colour tags, its first sound track."""
+    notes = []
+    if f.transfer in HDR:
+        notes.append(
+            f"This film is HDR ({HDR[f.transfer]}). The copies are made 8-bit and keep its HDR tags, "
+            "so smooth gradients can show steps the master does not have."
+        )
+    if f.sound_tracks > 1:
+        notes.append(f"This film has {f.sound_tracks} sound tracks. The copies keep only the first.")
+    return notes
+
+
 def facts_text(f: ClipFacts) -> dict[str, str]:
-    return {
+    notes = facts_notes(f)
+    return ({"Note": " ".join(notes)} if notes else {}) | {
         "File": f.path.name,
         "Folder": str(f.path.parent),
         "Picture": f"{f.width} × {f.height}" + (f", shown {f.aspect:.2f}:1" if f.sar != 1 else ""),
@@ -953,6 +971,8 @@ class MarkPage(QWidget):
             }
         )
         self.facts_grid.setToolTip("\n".join(f"{k}: {v}" for k, v in said.items()))
+        if notes := facts_notes(facts):
+            self.source_msg.show_message(" ".join(notes), "warning")
         self.drop.set_text(facts.path.name, "Drop another video to replace it")
         self.viewer.load(facts, self.pre_filter.text().strip() or None)
         self._sound_for(facts.has_audio)
