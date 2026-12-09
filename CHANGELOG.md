@@ -2,6 +2,33 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
 
+## 0.14.1 (9 December 2026)
+
+A security fix and a round of hardening. Nothing changes how copies are made: a copy made with the same key and settings is the same file, byte for byte.
+
+**A key file can no longer touch your files**
+- **A key file someone sends you could change files on this computer.** A job's key file keeps the picture filters its film is read through, and a trace ran them as they were written. A key file made to harm could have emptied a file you can write, or read one, the next time any video was traced. SELAMARK now runs only picture filters that read and write no file (what it writes itself, and filters such as delogo, crop, scale, eq, hqdn3d and zscale), with none of their file options. A key file with any other is refused as it opens: that job says its key file is damaged, and every other job is traced as before. Every key file 0.8.0 to 0.14.0 wrote with its own filters still opens.
+- **The Pre-filter takes the same filters.** One that is not among them is named under the field as you type, and the render does not start. A job made before with a Pre-filter that reads files (drawtext, subtitles, ass, movie) can no longer be traced: its card names the filter.
+
+**One problem stays one job's problem**
+- **A damaged key file no longer stops every trace.** A key file that names nobody, or whose hidden-mark settings can't be read, is refused as it opens, as other damage was; and a fault nobody foresaw while one job is read is that job's problem, with the others still read.
+- **A cache that can't be written no longer stops a trace.** The trace keeps what it has read in a cache to save time. When that could not be written (a full drive), an exact copy was not named, and a job's original film was blamed ("relink it"). It now goes on without the cache.
+- **Show Evidence and Export PDF Report, with a key file removed or damaged since the trace,** say that the pictures can't be shown, and why; the report is still written, without its pictures. The evidence had stayed blank.
+
+**The window keeps running**
+- **The saved reference opens beside the window.** Show Evidence and Export PDF Report of a trace that read the saved reference decrypted it first, with the window frozen for seconds on a long film. It now says "Opening the saved reference…" and the window keeps running; hiding the evidence or leaving the page lets it go.
+
+**When something goes wrong, it is written down**
+- **An engine run that fails keeps its log, with where the fault came from** (the logs folder in SELAMARK's data folder). It was removed, with only the message left.
+- **A fault in the window itself is written to a log there too,** and a message says so and where. In the installed app it vanished.
+
+**Mark page**
+- **It says what copies will not keep of a film:** an HDR master (PQ or HLG) is made into 8-bit copies that keep its HDR tags, so smooth gradients can show steps the master does not have; and of a film with several sound tracks, the copies keep only the first. Both were so before; now the page says it when the film is chosen.
+
+**Also**
+- **Windows: an update removes the earlier version's program files before installing,** so none it no longer carries is left behind. Your jobs, keys and settings are elsewhere and stay as they are.
+- **Command line: `detect` reads the saved reference when the file at the original's place is not the job's film or can't be read,** as the app does (`--force` still reads a file that differs).
+
 ## 0.14.0 (8 December 2026)
 
 A clip of a few seconds now names its copy: a new job is marked with a fine pattern that puts 128 bits of a copy's code in each second of film where there were 4. A trace no longer needs the original film at hand: a job keeps a small encrypted reference of it beside its key. The Trace page watches a folder and takes a link, and the sound can carry a second hidden mark, off unless you switch it on. A copy sent out before keeps the pattern it was made with, and this version reads it better than the last one did.
