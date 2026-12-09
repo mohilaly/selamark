@@ -35,8 +35,8 @@ from sela_mark.errors import (
     SourceChanged,
     TextDoesNotFit,
     TooShort,
-    UnreadableVideo,
     Unmarkable,
+    UnreadableVideo,
     WouldOverwrite,
     WrongDuration,
 )

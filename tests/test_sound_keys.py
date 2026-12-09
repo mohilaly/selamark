@@ -49,21 +49,24 @@ def test_a_key_file_without_a_sound_loads_as_before(tmp_path):
 
 
 def test_a_marked_sound_is_described_in_the_key_file(tmp_path):
-    assert GOOD == dict(
-        version=1,
-        track=0,
-        rate=48000,
-        channels=2,
-        layout="stereo",
-        samples=480000,
-        bits=80,
-        bits_per_second=8,
-        band=[500.0, 4000.0],
-        level_db=-25.0,
-        frame=2048,
-        cutoff=0.05,
-        codec="aac",
-        bitrate="256k",
+    assert (
+        dict(
+            version=1,
+            track=0,
+            rate=48000,
+            channels=2,
+            layout="stereo",
+            samples=480000,
+            bits=80,
+            bits_per_second=8,
+            band=[500.0, 4000.0],
+            level_db=-25.0,
+            frame=2048,
+            cutoff=0.05,
+            codec="aac",
+            bitrate="256k",
+        )
+        == GOOD
     )
     assert sound_settings(Sound(6, "5.1(side)", 48000, "ac3", 0.0, 10.0, 1), 48000)["bitrate"] == "512k"
     m = Manifest.load(key_file(tmp_path, audio=GOOD))

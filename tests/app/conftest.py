@@ -4,24 +4,24 @@ import os
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-import queue  # noqa: E402
-import subprocess  # noqa: E402
-import threading  # noqa: E402
-from dataclasses import replace  # noqa: E402
-from fractions import Fraction  # noqa: E402
-from pathlib import Path  # noqa: E402
+import queue
+import subprocess
+import threading
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
 
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
-from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QMessageBox, QWidget  # noqa: E402
+import fake_engine
+import numpy as np
+import pytest
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QMessageBox, QWidget
 
-import fake_engine  # noqa: E402
-from selamark_app import engine, mark_page, theme, viewer  # noqa: E402
-from selamark_app.main_window import MainWindow  # noqa: E402
-from selamark_app.model import ClipFacts  # noqa: E402
-from selamark_app.runner import through_last_word  # noqa: E402
-from selamark_app.store import Store, fixed_key  # noqa: E402
+from selamark_app import engine, mark_page, theme, viewer
+from selamark_app.main_window import MainWindow
+from selamark_app.model import ClipFacts
+from selamark_app.runner import through_last_word
+from selamark_app.store import Store, fixed_key
 
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 

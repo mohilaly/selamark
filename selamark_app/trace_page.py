@@ -125,7 +125,7 @@ from .model import (
 from .runner import EngineProcess, run_search
 from .search import known_jobs, relink_plan
 from .store import Store
-from .theme import C, TONE
+from .theme import TONE, C
 from .watch import VIDEO_EXTS, FolderWatch
 from .widgets import (
     ActionBar,

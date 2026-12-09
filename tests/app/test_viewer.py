@@ -12,9 +12,9 @@ from conftest import FFMPEG, reencode
 from PySide6.QtGui import QImage
 
 from sela_mark import video
+from sela_mark.embed import Settings
 from selamark_app import engine, viewer
 from selamark_app.model import timecode
-from sela_mark.embed import Settings
 from selamark_app.viewer import card_for_view, card_qimage
 
 

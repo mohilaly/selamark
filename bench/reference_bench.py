@@ -22,9 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sela_mark import reference  # noqa: E402
-from sela_mark.detect import detect  # noqa: E402
-from sela_mark.embed import Manifest  # noqa: E402
+from sela_mark import reference
+from sela_mark.detect import detect
+from sela_mark.embed import Manifest
 
 
 def score(res, rid: str | None) -> tuple[float, str]:
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     with reference.opened(a.manifest) as plain:
         opened_s = time.perf_counter() - t0
         size = m.reference["size"]
-        film_s = m.n_frames / float(eval(m.fps))  # noqa: S307 - "24000/1001"
+        film_s = m.n_frames / float(eval(m.fps))
         out = dict(
             reference_bytes=size,
             plain_bytes=plain.stat().st_size,

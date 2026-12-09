@@ -5,10 +5,9 @@ import math
 
 import numpy as np
 import pytest
-
-from sela_mark.detect import Evidence
 from PySide6.QtCore import QRectF, Qt
 
+from sela_mark.detect import Evidence
 from selamark_app.evidence import (
     FULL_SCALE,
     Moment,

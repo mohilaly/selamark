@@ -19,14 +19,14 @@ import re
 import shutil
 import sys
 import tempfile
-import unicodedata
 import threading
+import unicodedata
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Callable
 
 import cv2
 import numpy as np
@@ -207,7 +207,7 @@ class Manifest:
             tmp.unlink(missing_ok=True)
 
     @staticmethod
-    def load(path: Path) -> "Manifest":
+    def load(path: Path) -> Manifest:
         """The job a key file holds. A file that is not there is the caller's to say (OSError); one
         that is there but is not a key file selamark wrote is DamagedKeyFile, naming what is wrong."""
         try:

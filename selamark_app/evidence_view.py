@@ -57,9 +57,9 @@ from .evidence import (
     code_dense,
     code_shares,
     code_window,
-    parts_across,
     detail_range,
     heat_rgba,
+    parts_across,
     running_total,
 )
 from .model import timecode

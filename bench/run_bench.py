@@ -16,8 +16,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sela_mark.detect import detect  # noqa: E402
-from sela_mark.embed import Manifest  # noqa: E402
+from sela_mark.detect import detect
+from sela_mark.embed import Manifest
 
 X264 = ["-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p", "-an"]
 

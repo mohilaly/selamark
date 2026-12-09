@@ -188,6 +188,7 @@ def reads_on_workers(request, q, cancel) -> None:
     """A long mark read's start, as detect makes it in the engine: its pool of worker processes,
     given one segment to read. Its last word says whether the workers started."""
     import numpy as np
+
     import sela_mark.detect as dt
     from selamark_app.model import Problem, ProblemKind
 

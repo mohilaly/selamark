@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from sela_mark.card import REGULAR
 from sela_mark import pattern as pt
+from sela_mark.card import REGULAR
 from sela_mark.detect import detect, mark_given, mark_residual, recipient_code
 from sela_mark.embed import Manifest, Settings, embed, preview_card, render_visible
 from sela_mark.errors import NoFfmpeg, NotAVideo
@@ -627,6 +627,7 @@ def test_a_source_replaced_while_its_copies_are_made_publishes_nothing(clip, tmp
     published, the job stops, says why, and leaves no copy and no key."""
     import os
     import shutil
+
     from sela_mark.errors import SourceChanged
 
     src = tmp_path / "src.mp4"

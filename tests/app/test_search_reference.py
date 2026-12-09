@@ -9,9 +9,8 @@ from conftest import make_clip, reencode
 
 from sela_mark.embed import Settings, embed
 from selamark_app.answer import words
-from selamark_app.model import Answer, ProblemKind, SearchRequest
-from selamark_app.search import Job, search, relink_plan
-from selamark_app.model import Library
+from selamark_app.model import Answer, Library, ProblemKind, SearchRequest
+from selamark_app.search import Job, relink_plan, search
 
 pytestmark = pytest.mark.slow
 

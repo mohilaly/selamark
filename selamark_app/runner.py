@@ -18,9 +18,9 @@ import queue
 import re
 import tempfile
 import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Iterator
 
 from sela_mark.embed import REFERENCE_NOT_SAVED, embed, output_names
 from sela_mark.progress import Cancelled

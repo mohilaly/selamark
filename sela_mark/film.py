@@ -17,10 +17,10 @@ Nothing here looks at a key or a codeword, so choosing which jobs to read cannot
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 

@@ -305,7 +305,6 @@ def test_the_card_cannot_be_dragged_while_its_copies_are_being_made(window, fake
 
 def test_the_app_and_the_engine_agree_where_two_names_become_one():
     from sela_mark.embed import CARD_MEET as engines
-
     from selamark_app.model import CARD_MEET
 
-    assert CARD_MEET == engines
+    assert engines == CARD_MEET

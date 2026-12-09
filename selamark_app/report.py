@@ -42,8 +42,7 @@ from .model import (
     breaks_at_separators,
     odds_text,
 )
-from .theme import TONE, UI_FONT, ARABIC_FALLBACK
-
+from .theme import ARABIC_FALLBACK, TONE, UI_FONT
 
 PAGE_W = 640  # the text width at 96 dpi: A4 less 2 cm each side
 DPI = 96  # the document's own units

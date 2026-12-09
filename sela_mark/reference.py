@@ -37,9 +37,10 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Callable, Iterable, Iterator
+from typing import BinaryIO
 
 from .errors import DiskFull, ReferenceDamaged, ReferenceFailed
 from .progress import Cancelled, CancelToken, check
@@ -565,4 +566,4 @@ def sweep(root: Path | None = None) -> list[Path]:
     return removed
 
 
-__all__ = ["CHUNK", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write", "Cancelled"]
+__all__ = ["CHUNK", "Cancelled", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write"]

@@ -6,18 +6,18 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+import fake_engine
 import pytest
+from conftest import InlineEngine
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
-import fake_engine
-from conftest import InlineEngine
 from selamark_app import jobs_page, mark_page, model
 from selamark_app.model import (
     Finished,
-    LibraryEntry,
     Library,
+    LibraryEntry,
     MarkJob,
     Progressed,
     RecipientRow,
@@ -231,9 +231,10 @@ def test_without_its_original_an_old_job_cannot_make_one_and_says_why(window, tm
 
 
 def test_the_report_says_the_trace_read_the_saved_reference(tmp_path):
+    from fractions import Fraction
+
     from selamark_app import report
     from selamark_app.model import Answer, ClipFacts, SearchOutcome, TraceOutcome, Tried, Verdict
-    from fractions import Fraction
 
     man = tmp_path / "jobR.manifest.json"
     t = TraceOutcome(

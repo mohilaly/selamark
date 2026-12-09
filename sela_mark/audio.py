@@ -30,6 +30,7 @@ from functools import lru_cache
 import numpy as np
 from scipy.ndimage import uniform_filter
 from scipy.signal import (
+    butter,
     csd,
     fftconvolve,
     get_window,
@@ -37,7 +38,6 @@ from scipy.signal import (
     resample,
     resample_poly,
     sosfiltfilt,
-    butter,
     stft,
     welch,
 )
@@ -613,12 +613,12 @@ class Sums:
     lineups: list = field(default_factory=list)  # per stretch read: (speed, offset s, mode, fit, peak)
 
     @staticmethod
-    def zero(nb: int) -> "Sums":
+    def zero(nb: int) -> Sums:
         return Sums(
             np.zeros((1 + N_DECOYS, nb)), np.zeros((1 + N_DECOYS, nb)), np.zeros(nb), np.zeros(nb, np.int64)
         )
 
-    def add(self, other: "Sums") -> None:
+    def add(self, other: Sums) -> None:
         self.corr += other.corr
         self.var += other.var
         self.energy += other.energy

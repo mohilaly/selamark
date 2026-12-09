@@ -129,10 +129,10 @@ def test_the_jobs_checks_list_keeps_both_ends_of_a_line_and_its_whole_in_a_toolt
     import json
 
     from PySide6.QtCore import Qt
+    from test_decide import job, write
 
     from selamark_app.engine import entry_from_manifest
     from selamark_app.model import Library
-    from test_decide import job, write
 
     m = job(tmp_path, "jobA", write(tmp_path / "Film.mp4", b"source"), {"Name One": b"1" * 64})
     rec = dict(

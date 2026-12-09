@@ -249,7 +249,7 @@ def test_choosing_the_folder_opens_a_folder_window(
 
 def test_a_link_is_fetched_then_traced_and_its_answer_names_the_link(
     window, fake_source, searches, monkeypatch, qtbot, server
-):  # noqa: F811
+):
     answers, held, asked = searches
     w, t = page(window, monkeypatch)
     t.link_refuse_local = False  # the test's server is on this computer

@@ -8,9 +8,9 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime, timezone
 from pathlib import Path
-from typing import Callable
 
 from PySide6.QtCore import QByteArray, QSettings, QStandardPaths
 
@@ -30,7 +30,7 @@ class Store:
         self.job_key = job_key  # None: every render draws a fresh key (the app); tests pass fixed_key
 
     @staticmethod
-    def default() -> "Store":
+    def default() -> Store:
         data = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
         return Store(QSettings("SELA", "selamark"), data)
 
@@ -133,10 +133,10 @@ class Store:
             t = datetime.fromisoformat(str(v)) if v else None
         except ValueError:
             return None
-        return t if t is None or t.tzinfo else t.replace(tzinfo=timezone.utc)
+        return t if t is None or t.tzinfo else t.replace(tzinfo=UTC)
 
     def save_last_update_check(self, when: datetime) -> None:
-        self.settings.setValue("updates/last_check", when.astimezone(timezone.utc).isoformat())
+        self.settings.setValue("updates/last_check", when.astimezone(UTC).isoformat())
         self.settings.sync()
 
     def watch_folder(self) -> Path | None:

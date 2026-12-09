@@ -89,11 +89,12 @@ def test_the_facts_show_the_sound_only_with_details_open(qapp):
 
 
 def test_the_jobs_page_says_whether_a_jobs_sound_was_marked(window, tmp_path):
+    from test_decide import job, write
+
     from sela_mark.embed import Manifest, sound_settings
     from sela_mark.video import Sound
     from selamark_app.engine import entry_from_manifest
     from selamark_app.model import Library
-    from test_decide import job, write
 
     plain = job(tmp_path, "jobA", write(tmp_path / "Film.mp4", b"source"), {"Name One": b"1" * 64})
     marked = job(tmp_path, "jobB", write(tmp_path / "Film2.mp4", b"source2"), {"Name One": b"2" * 64})

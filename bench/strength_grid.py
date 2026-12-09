@@ -33,8 +33,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sela_mark.embed import Manifest, Settings, embed, sha256  # noqa: E402
-from sela_mark.video import ENCODERS  # noqa: E402
+from sela_mark.embed import Manifest, Settings, embed, sha256
+from sela_mark.video import ENCODERS
 
 NAMES = ["Test Alpha", "Test Bravo", "Test Charlie", "Test Delta"]
 KEY = hashlib.sha256(b"selamark bench: strength grid").digest()

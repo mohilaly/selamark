@@ -30,8 +30,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import sela_mark.embed as em  # noqa: E402
-from sela_mark.video import even_size, open_encoder, probe, read_yuv, source_chain  # noqa: E402
+import sela_mark.embed as em
+from sela_mark.video import even_size, open_encoder, probe, read_yuv, source_chain
 
 
 class _Pipe:

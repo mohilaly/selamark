@@ -46,11 +46,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Callable
 
 from PySide6.QtCore import QLockFile, QObject, Signal
 
@@ -166,7 +166,7 @@ class Release:
     assets: tuple[Asset, ...] = ()  # only files whose address is this release's own (asset_url_ok)
 
     @staticmethod
-    def from_github(raw: object, local: bool = False) -> "Release":
+    def from_github(raw: object, local: bool = False) -> Release:
         """A release as GitHub's REST API gives it; anything else is BAD_RELEASE. `local`: it came from
         the local stand-in, whose files may be on the stand-in too."""
         try:
@@ -459,7 +459,7 @@ def _open(url: str, timeout: float, download: bool = False):
                 Problem.RATE_LIMITED, f"HTTP {e.code}", _retry_after(e.headers, time.time())
             ) from None
         raise UpdateError(Problem.SERVER, f"HTTP {e.code} from {url}") from None
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, ssl.SSLError) as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError) as e:
         raise UpdateError(Problem.OFFLINE, str(getattr(e, "reason", e))) from None
 
 
@@ -467,7 +467,7 @@ def fetch_latest(url: str = LATEST_URL, timeout: float = TIMEOUT_S) -> Release:
     try:
         with _open(url, timeout) as r:
             body = r.read(1 << 20)
-    except (socket.timeout, TimeoutError, ConnectionError) as e:
+    except (TimeoutError, ConnectionError) as e:
         raise UpdateError(Problem.OFFLINE, str(e)) from None
     try:
         raw = json.loads(body.decode("utf-8"))
@@ -506,7 +506,7 @@ def _get(
                 sink(chunk)
                 if progress is not None:
                     progress(got, max(total, got))
-    except (socket.timeout, TimeoutError, ConnectionError) as e:
+    except (TimeoutError, ConnectionError) as e:
         raise UpdateError(Problem.OFFLINE, str(e)) from None
 
 
@@ -1204,4 +1204,4 @@ class Downloader(QObject):
 
 
 def now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

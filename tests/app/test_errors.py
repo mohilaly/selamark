@@ -93,6 +93,7 @@ def test_name_too_long_for_the_picture(qtbot, window, media):
 
 def test_a_name_too_long_fails_only_its_own_row(qtbot, window, fake_source, fake_render, monkeypatch):
     import fake_engine
+
     from selamark_app import mark_page
 
     monkeypatch.setattr(mark_page, "run_render", fake_engine.refuses_the_longest_name)

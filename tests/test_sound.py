@@ -8,14 +8,14 @@ import threading
 import numpy as np
 import pytest
 from scipy.io import wavfile
+from test_audio import programme
+from test_roundtrip import KEY, make_clip
 
 import sela_mark.embed as em
 from sela_mark import audio
 from sela_mark.embed import Settings, embed
 from sela_mark.progress import Cancelled
 from sela_mark.video import probe_sound, read_sound, sound_reader
-from test_audio import programme
-from test_roundtrip import KEY, make_clip
 
 pytestmark = pytest.mark.slow
 RATE = 48000

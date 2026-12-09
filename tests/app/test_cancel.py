@@ -110,8 +110,9 @@ def test_an_engine_that_dies_after_publishing_keeps_its_copies_and_key_file(tmp_
 
 
 def _stopped(window, fake_source, monkeypatch, engine_fn):
-    import selamark_app.mark_page as mark_page
     from conftest import InlineEngine
+
+    import selamark_app.mark_page as mark_page
 
     monkeypatch.setattr(mark_page, "EngineProcess", InlineEngine)
     monkeypatch.setattr(mark_page, "run_render", engine_fn)
@@ -174,6 +175,7 @@ def test_a_key_name_reserved_and_never_filled_is_no_key(qtbot, window, fake_sour
     hard links): the page said a key file was kept. A key is reported only when the file there is a
     key file this job can use."""
     from functools import partial
+
     from selamark_app.runner import kept_after_stop
 
     w, m = _stopped(
@@ -194,6 +196,7 @@ def test_an_empty_file_at_a_copys_name_is_not_a_kept_copy(qtbot, window, fake_so
     """A copy's name reserved and stopped before the run id was written in it: an empty file, not a
     copy (a published copy is never empty)."""
     from functools import partial
+
     from selamark_app.runner import kept_after_stop
 
     w, m = _stopped(window, fake_source, monkeypatch, partial(fake_engine.leaves_at_the_key_name, copy=b""))

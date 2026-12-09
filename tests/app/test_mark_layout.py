@@ -382,7 +382,6 @@ def test_a_card_that_comes_and_goes_is_on_for_a_while_and_off_for_a_while(window
     assert (m.look().show_s, m.look().every_s) == (1200.0, 1201.0)
     m.add_names(["Name One"])
     from sela_mark.embed import check_card
-
     from selamark_app import engine
 
     check_card(engine.settings_for(m.current_job()))

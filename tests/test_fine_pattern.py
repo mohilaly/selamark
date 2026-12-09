@@ -6,12 +6,11 @@ import subprocess
 
 import numpy as np
 import pytest
+from test_roundtrip import make_clip
 
 from sela_mark import pattern as pt
 from sela_mark.detect import detect
 from sela_mark.embed import Settings, embed
-
-from test_roundtrip import make_clip
 
 KEY, OTHER_KEY = bytes(range(32)), bytes(range(100, 132))
 NAMES = ["Name One", "Name Two", "Name Three"]

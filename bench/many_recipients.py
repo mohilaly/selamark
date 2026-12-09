@@ -18,8 +18,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sela_mark.detect import detect  # noqa: E402
-from sela_mark.embed import Manifest, Settings, embed  # noqa: E402
+from sela_mark.detect import detect
+from sela_mark.embed import Manifest, Settings, embed
 
 WA = ["-vf", "scale=640:-2", "-c:v", "libx264", "-b:v", "350k", "-an"]
 

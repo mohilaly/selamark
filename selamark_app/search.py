@@ -25,10 +25,10 @@ import hashlib
 import os
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Callable
 
 import cv2
 import numpy as np
@@ -791,8 +791,7 @@ def _original_problem(j: _Loaded, e: BaseException | None = None) -> Problem:
     p = engine.explain(e, original=j.original) if e is not None else None
     if p is not None and (
         p.kind in (ProblemKind.MISSING_ORIGINAL, ProblemKind.WRONG_ORIGINAL)
-        or isinstance(e, EngineError)
-        and not _about_original(j, e)
+        or (isinstance(e, EngineError) and not _about_original(j, e))
     ):
         return p
     return Problem(

@@ -40,7 +40,6 @@ from .widgets import (
     tool_button,
 )
 
-
 REFERENCE_WORDS = {
     Status.SAVED: "saved",
     Status.NONE: "none",

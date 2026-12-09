@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pytest
 from conftest import open_sheet
+from test_quit import listed
 
 from sela_mark.embed import Manifest, Settings, embed
 from sela_mark.errors import WouldOverwrite
 from selamark_app import runner
 from selamark_app.model import Kept, MarkJob, kept_words
 from selamark_app.runner import EngineProcess, kept_after_stop, render_leftovers, run_files
-from test_quit import listed
 
 RUN = "0a1b2c3d"
 KEY = bytes(range(32))

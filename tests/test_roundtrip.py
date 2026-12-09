@@ -1,9 +1,9 @@
 """End to end on synthetic clips, through the command line as a user runs it."""
 
 import json
+import subprocess
 from fractions import Fraction
 from pathlib import Path
-import subprocess
 
 import pytest
 
@@ -20,7 +20,6 @@ from sela_mark.errors import (
     Unmarkable,
     WouldOverwrite,
 )
-
 
 # Fixed keys: a trace's verdict is then the same every run (a random key is sometimes too weak
 # for a short clip). A second job of the same film gets a key of its own.
@@ -458,9 +457,10 @@ def test_display_shape_and_sync_kept(tmp_path):
 
 @pytest.mark.slow
 def test_long_name_fits_on_screen(tmp_path):
-    from sela_mark.embed import render_visible
     import numpy as np
     from PIL import Image
+
+    from sela_mark.embed import render_visible
 
     for size in ((1920, 1080), (1080, 1920), (426, 240)):
         boxes = render_visible("Abdulrahman Mohammed Alexample", size, Settings(), tmp_path / "o.png")

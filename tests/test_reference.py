@@ -234,9 +234,8 @@ def test_opened_gives_the_reference_for_one_trace_then_removes_it(tmp_path, temp
 
 def test_opened_removes_it_after_an_exception_inside(tmp_path, temp_root):
     m = make_job(tmp_path, os.urandom(1000))
-    with pytest.raises(KeyError):
-        with ref.opened(m) as path:
-            raise KeyError("the trace failed")
+    with pytest.raises(KeyError), ref.opened(m) as path:
+        raise KeyError("the trace failed")
     assert not path.exists() and list(temp_root.iterdir()) == []
 
 
@@ -247,9 +246,8 @@ def test_a_damaged_reference_leaves_nothing_behind_and_says_so(tmp_path, temp_ro
     blob[-3] ^= 1
     f.write_bytes(bytes(blob))
     assert ref.status(m) is ref.Status.SAVED  # a quick look: there, of the right size
-    with pytest.raises(ReferenceDamaged):
-        with ref.opened(m):
-            pass
+    with pytest.raises(ReferenceDamaged), ref.opened(m):
+        pass
     assert list(temp_root.iterdir()) == []
 
 
@@ -257,9 +255,8 @@ def test_another_jobs_reference_put_in_its_place_is_refused(tmp_path, temp_root)
     mine = make_job(tmp_path / "a", os.urandom(3000))
     theirs = make_job(tmp_path / "b", os.urandom(3000), OTHER)
     (mine.parent / "job.reference").write_bytes((theirs.parent / "job.reference").read_bytes())
-    with pytest.raises(ReferenceDamaged):
-        with ref.opened(mine):
-            pass
+    with pytest.raises(ReferenceDamaged), ref.opened(mine):
+        pass
     assert list(temp_root.iterdir()) == []
 
 
@@ -267,9 +264,8 @@ def test_a_missing_reference_is_said_to_be_missing(tmp_path, temp_root):
     m = make_job(tmp_path, os.urandom(100))
     (m.parent / "job.reference").unlink()
     assert ref.status(m) is ref.Status.MISSING
-    with pytest.raises(FileNotFoundError):
-        with ref.opened(m):
-            pass
+    with pytest.raises(FileNotFoundError), ref.opened(m):
+        pass
 
 
 def test_sweep_removes_what_a_crashed_run_left_and_keeps_a_live_one(tmp_path, temp_root):
@@ -437,9 +433,9 @@ def test_a_full_drive_while_saving_it_is_named_and_leaves_nothing(tmp_path, fake
 
 def made_job(tmp_path, monkeypatch, save=True):
     """embed with the copies stood in for: the key file is published as embed publishes it."""
-    import sela_mark.embed as em
     from fractions import Fraction
 
+    import sela_mark.embed as em
     from sela_mark.video import Info
 
     def made(source, out_dir, names, job, s, files, manifest_path, *rest):

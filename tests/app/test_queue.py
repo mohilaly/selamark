@@ -2,12 +2,11 @@
 its place, and Render Queue makes them one after another. Only what the window shows and does is
 tested here: sources and renders are fakes (conftest)."""
 
+import fake_engine
 from conftest import open_sheet, wait_idle
-
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu
 
-import fake_engine
 from selamark_app import mark_page
 from selamark_app.model import CardLook, MarkJob, Phase, job_from_raw, job_to_raw
 
@@ -527,6 +526,7 @@ def test_a_second_start_while_a_run_is_on_starts_no_second_engine(qapp):
     """The run refuses the second start before its engine is started: an engine started first
     would run with nothing holding it."""
     import pytest
+
     from selamark_app.driver import RunDriver
     from selamark_app.model import IllegalTransition
 

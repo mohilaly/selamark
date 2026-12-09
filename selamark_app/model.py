@@ -13,11 +13,12 @@ import math
 import os
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING
 
 from sela_mark.checks import checks_made
 from sela_mark.detect import Evidence
@@ -104,7 +105,7 @@ class Logged:
 
 @dataclass(frozen=True)
 class Finished:
-    outcome: "RenderOutcome | SearchOutcome"
+    outcome: RenderOutcome | SearchOutcome
 
 
 @dataclass(frozen=True)
@@ -129,19 +130,19 @@ class Run:
     message: str = ""
     started_at: float = 0.0
     problem: Problem | None = None
-    outcome: "RenderOutcome | SearchOutcome | None" = None
+    outcome: RenderOutcome | SearchOutcome | None = None
     leftovers: tuple[Path, ...] = ()
 
     @property
     def busy(self) -> bool:
         return self.phase in BUSY
 
-    def to(self, phase: Phase, **changes) -> "Run":
+    def to(self, phase: Phase, **changes) -> Run:
         if phase not in ALLOWED[self.phase]:
             raise IllegalTransition(f"{self.phase.value} -> {phase.value}")
         return replace(self, phase=phase, **changes)
 
-    def start(self, now: float) -> "Run":
+    def start(self, now: float) -> Run:
         return (
             Run().to(Phase.RUNNING, started_at=now)
             if self.phase is Phase.IDLE
@@ -157,15 +158,15 @@ class Run:
             )
         )
 
-    def cancel(self) -> "Run":
+    def cancel(self) -> Run:
         return self.to(Phase.CANCELLING) if self.phase is Phase.RUNNING else self
 
-    def edited(self) -> "Run":
+    def edited(self) -> Run:
         """The form changed. A finished run no longer describes it; a running one keeps the
         request it started from."""
         return self if self.phase is Phase.IDLE or self.busy else Run()
 
-    def apply(self, ev: EngineEvent) -> "Run":
+    def apply(self, ev: EngineEvent) -> Run:
         if not self.busy:
             return self  # a straggler after the run ended changes nothing
         match ev:
@@ -458,7 +459,7 @@ class CardLook:
             card_fade_s=self.fade_s,
         )
 
-    def valid(self) -> "CardLook":
+    def valid(self) -> CardLook:
         """This look with every value inside what the app offers (a stored value may not be)."""
 
         def within(v, lo, hi):
@@ -638,7 +639,7 @@ class RenderEstimate:
         return self.bytes * SPACE_MARGIN + SPACE_SPARE
 
 
-def estimate_render(f: "ClipFacts", copies: int, encoder: str, crf: int) -> RenderEstimate:
+def estimate_render(f: ClipFacts, copies: int, encoder: str, crf: int) -> RenderEstimate:
     """Roughly how big the copies will be together, and how long making them takes."""
     pixels = f.width * f.height * f.frames * copies
     bits = pixels * BITS_PER_PIXEL_17.get(encoder, 0.18) * 2 ** ((17 - crf) / 6)
@@ -826,7 +827,7 @@ PHONE_NOTE = (
 @dataclass(frozen=True)
 class SearchRequest:
     suspect: Path
-    jobs: tuple["Job", ...]  # selamark_app.search.Job: a manifest and where its original is now
+    jobs: tuple[Job, ...]  # selamark_app.search.Job: a manifest and where its original is now
     cache_dir: Path  # hashes and film tracks kept between searches
     first: Path | None = None  # a job to try first (Jobs page, Trace a File)
     epsilon: float = 1e-6  # the most it may be that anyone named did not leak, for this file
@@ -1192,7 +1193,7 @@ class Preferences:
         return d
 
     @staticmethod
-    def from_raw(raw: Mapping[str, object], defaults: "Preferences") -> "Preferences":
+    def from_raw(raw: Mapping[str, object], defaults: Preferences) -> Preferences:
         """Parse stored values (strings, on some platforms) into a valid Preferences."""
 
         def text(k, d):
@@ -1289,7 +1290,7 @@ class LibraryEntry:
         )
 
     @staticmethod
-    def from_raw(d: Mapping[str, object]) -> "LibraryEntry":
+    def from_raw(d: Mapping[str, object]) -> LibraryEntry:
         return LibraryEntry(
             Path(str(d["manifest"])),
             str(d["job"]),
@@ -1305,12 +1306,12 @@ class LibraryEntry:
 class Library:
     entries: tuple[LibraryEntry, ...] = ()
 
-    def put(self, e: LibraryEntry) -> "Library":
+    def put(self, e: LibraryEntry) -> Library:
         """Add or replace (same manifest); newest first."""
         rest = tuple(x for x in self.entries if x.manifest != e.manifest)
         return Library((e,) + rest)
 
-    def drop(self, manifest: Path) -> "Library":
+    def drop(self, manifest: Path) -> Library:
         return Library(tuple(x for x in self.entries if x.manifest != manifest))
 
     def find(self, manifest: Path) -> LibraryEntry | None:
@@ -1322,7 +1323,7 @@ class Library:
         )
 
     @staticmethod
-    def loads(text: str) -> "Library":
+    def loads(text: str) -> Library:
         """Read a stored library; entries that cannot be read are skipped, never fatal."""
         try:
             raw = json.loads(text)

@@ -1,8 +1,8 @@
 """The whole journey through the app, as a producer would take it, on a 12 s synthetic clip."""
 
 import json
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 
 from conftest import open_sheet, reencode, wait_idle
 from PySide6.QtCore import Qt

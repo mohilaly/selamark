@@ -6,7 +6,7 @@ import colorsys
 import re
 import sys
 import tempfile
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from string import Template
 
@@ -465,7 +465,7 @@ def _icon_file(name: str, color: str) -> str:
     return out.as_posix()
 
 
-@lru_cache(maxsize=None)
+@cache
 def _pixmap(name: str, color: str, px: int, dpr: float) -> QPixmap:
     svg = asset("icons", f"{name}.svg").read_text(encoding="utf-8").replace("currentColor", color)
     r = QSvgRenderer(QByteArray(svg.encode()))

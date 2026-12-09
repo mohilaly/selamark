@@ -11,13 +11,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from test_roundtrip import KEY, OTHER_KEY, leak, make_clip
 
 import sela_mark.detect as dt
 from sela_mark.detect import Plain, detect
 from sela_mark.embed import Settings, embed
 from sela_mark.progress import Cancelled
-
-from test_roundtrip import KEY, OTHER_KEY, leak, make_clip
 
 FIELDS = (
     "verdict",

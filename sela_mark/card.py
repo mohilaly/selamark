@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import struct
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -61,7 +61,7 @@ def _weight_class(data: bytes) -> int:
     return 400
 
 
-@lru_cache(maxsize=None)
+@cache
 def _face(path: str) -> tuple[str, QFont.Weight]:
     """Load a font file once; the family this platform files it under, and its weight.
 

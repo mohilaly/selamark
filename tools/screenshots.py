@@ -26,6 +26,8 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from datetime import UTC
+
 from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -228,7 +230,7 @@ def main() -> int:
     shot(app, w, "04-trace-empty")
     t = w.trace
     t.load_suspect(leak)
-    wait(app, lambda: t.driver.run.stage == "mark" and t.driver.run.done > 0.4 or not t.driver.busy, 120)
+    wait(app, lambda: (t.driver.run.stage == "mark" and t.driver.run.done > 0.4) or not t.driver.busy, 120)
     shot(app, w, "05-trace-running")
     wait(app, lambda: not t.driver.busy, 300)
     expect(t, "MATCH")
@@ -357,7 +359,7 @@ def main() -> int:
     offer = w._offer(
         Release(
             "0.9.0",
-            datetime(2027, 1, 15, tzinfo=timezone.utc),
+            datetime(2027, 1, 15, tzinfo=UTC),
             "## What's new\n\n- Faster traces of long files\n- Clearer answers when a file is "
             "too short to read",
             "https://github.com/mohilaly/selamark/releases/tag/v0.9.0",
@@ -404,7 +406,9 @@ def main() -> int:
 def frames(app: QApplication, t) -> None:
     wait(
         app,
-        lambda: t.pair.left.image is not None and t.pair.right.image is not None or bool(t.pair.left.notice),
+        lambda: (
+            (t.pair.left.image is not None and t.pair.right.image is not None) or bool(t.pair.left.notice)
+        ),
         60,
     )
 

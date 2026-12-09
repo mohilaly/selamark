@@ -8,16 +8,15 @@ import json
 import socket
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from conftest import open_sheet
 
 import sela_mark
 from selamark_app import update
 from selamark_app.update import Problem, Release, UpdateError
-
-from conftest import open_sheet
 
 PAGE = "https://github.com/mohilaly/selamark/releases/tag/"
 
@@ -117,7 +116,7 @@ def test_newer_same_and_older_releases(github, tag, newer):
     rel = update.fetch_latest(github.latest)
     assert rel.version == tag[1:]
     assert update.is_newer(rel, "0.8.2") is newer, "versions compare as numbers: 0.8.10 is after 0.8.2"
-    assert rel.published == datetime(2026, 12, 20, 9, 30, tzinfo=timezone.utc)
+    assert rel.published == datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
     assert rel.page == PAGE + tag
 
 
@@ -363,7 +362,7 @@ def test_github_errors_are_named(github, code, headers, body, problem, words):
 
 
 def test_the_check_runs_at_most_once_a_day():
-    now = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 20, 12, tzinfo=UTC)
     assert update.due(None, now)
     assert not update.due(now - timedelta(hours=23), now)
     assert update.due(now - timedelta(hours=24), now)

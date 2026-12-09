@@ -31,9 +31,9 @@ import numpy as np
 from scipy.signal import butter, fftconvolve, resample_poly, sosfilt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sela_mark import audio  # noqa: E402
-from sela_mark.keys import log10_false_alarm_bound, score  # noqa: E402
-from sela_mark.video import ffmpeg_paths  # noqa: E402
+from sela_mark import audio
+from sela_mark.keys import log10_false_alarm_bound, score
+from sela_mark.video import ffmpeg_paths
 
 RATE = 48000
 SECONDS = 60

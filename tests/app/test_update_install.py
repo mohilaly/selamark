@@ -14,11 +14,10 @@ import time
 from pathlib import Path
 
 import pytest
+from test_update import PAGE, GitHub
 
 from selamark_app import signature, update
 from selamark_app.update import Problem, Release, UpdateError
-
-from test_update import PAGE, GitHub  # noqa: F401  (the stand-in for api.github.com)
 
 SECRET = bytes(range(32))  # the tests' release key
 INSTALLER = b"MZ" + bytes(range(256)) * 12000  # about 3 MB: a download of several chunks

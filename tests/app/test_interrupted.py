@@ -9,12 +9,12 @@ import sys
 import time
 from pathlib import Path
 
-from conftest import open_sheet, wait_idle
-
 import fake_engine
+from conftest import open_sheet, wait_idle
+from test_quit import listed
+
 from selamark_app import mark_page, runner
 from selamark_app.model import MarkJob
-from test_quit import listed
 
 
 def a_dead_pid() -> int:
