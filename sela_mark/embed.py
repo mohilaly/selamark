@@ -282,8 +282,10 @@ class Manifest:
             and isinstance(self.scheme, str)
         ):
             bad.append("job, settings or chain")
-        elif not sound_described(self.settings.get("audio")):
-            bad.append("the marked sound")
+        else:
+            bad += mark_settings_bad(self.settings)
+            if not sound_described(self.settings.get("audio")):
+                bad.append("the marked sound")
         if self.reference is not None:
             from .reference import check_field
 
@@ -307,6 +309,29 @@ class Manifest:
         """How the job's sound was marked (`settings["audio"]`), or None when it was not."""
         a = self.settings.get("audio")
         return a if isinstance(a, dict) else None
+
+
+def mark_settings_bad(s: dict) -> list[str]:
+    """The settings a trace reads (detect: the pattern's tiles, the ramp, the strength, the Tardos
+    cutoff) that a key file holds but that can't be read; each may be absent (its default then)."""
+
+    def present(k: str) -> bool:
+        return k in s
+
+    def whole(v: object, lo: int, hi: int) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+    def number(v: object) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    bad = [k for k in ("tiles_x", "tiles_y") if present(k) and not whole(s[k], 1, 64)]
+    if present("ramp_frames") and not whole(s["ramp_frames"], 0, 10_000):
+        bad.append("ramp_frames")
+    if present("alpha") and not (number(s["alpha"]) and s["alpha"] > 0):
+        bad.append("alpha")
+    if present("tardos_cutoff") and not (number(s["tardos_cutoff"]) and 0 < s["tardos_cutoff"] < 0.5):
+        bad.append("tardos_cutoff")
+    return bad
 
 
 def sound_described(a: object) -> bool:
@@ -923,6 +948,8 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     check_filters(chain)  # before any work: a filter this ffmpeg lacks stops here, by its name
     check_chain(chain)  # and one SELAMARK does not run (a key file holding it would be refused)
     check_card(s)  # and a card setting out of range, by its own
+    if bad := mark_settings_bad(asdict(s)):  # and a hidden-mark setting its key file could not hold
+        raise ValueError(f"the hidden mark's settings: {', '.join(bad)} out of range")
     w, h = even_size(info)
     seg_frames = max(2 * s.ramp_frames + 2, round(s.seg_seconds * float(info.fps)))
     key = key or new_key()

@@ -40,7 +40,7 @@ import numpy as np
 from . import audio
 from . import pattern as pt
 from .embed import SOUND_VERSION, Manifest, Recipient, sha256
-from .errors import OriginalDiffers, TooShort
+from .errors import DamagedKeyFile, OriginalDiffers, TooShort
 from .keys import biases, codeword, log10_false_alarm_bound, score, score_parts
 from .progress import CancelToken, Meter, Reporter
 from .video import (
@@ -1201,6 +1201,8 @@ def detect(
     meter = Meter(STAGES, progress, cancel)
     meter.at("hash")
     m = Manifest.load(manifest_path)
+    if not m.recipients:  # a key file reserved by a render that never finished (embed.publish)
+        raise DamagedKeyFile("it names nobody: the render that wrote it did not finish.", Path(manifest_path))
     if _needs_reference(m, original, reference):
         from .reference import opened
 
