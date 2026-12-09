@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QAbstractTableModel,
+    QEventLoop,
     QModelIndex,
     QRect,
     QRectF,
@@ -646,6 +647,8 @@ class TracePage(QWidget):
         self.first: Path | None = None  # a job to try first (Jobs page, Trace a File)
         self._evidence_for: SearchOutcome | None = None
         self._reference: contextlib.ExitStack | None = None  # a saved reference opened for the pictures
+        self._opening: dict | None = None  # a saved reference being opened for them, on a worker thread
+        self._evidence_trouble = ""  # why the pictures could not be made, the last time they were asked for
         self.driver = RunDriver(self)
         self.driver.changed.connect(self._on_run)
         self.watch = FolderWatch(store, self)
@@ -1390,7 +1393,10 @@ class TracePage(QWidget):
     def _put_away(self) -> None:
         """The answer's pictures are off the screen. If they were drawn from the job's saved reference,
         the film lies unencrypted in a private temporary folder for them: it is removed now, not when
-        another answer comes or the app closes. Shown again, the pictures open it again."""
+        another answer comes or the app closes. Shown again, the pictures open it again. One still being
+        opened is given up, and removed as soon as it is open."""
+        if self._opening is not None:
+            self._opening["give_up"] = True
         if self._reference is None:
             return
         self.pair.set_trace(None, None, 1.0, ("", ""))
@@ -1400,31 +1406,34 @@ class TracePage(QWidget):
         self._close_reference()
 
     def _prepare_evidence(self) -> bool:
-        """The pictures of the answering job's check: frames, timeline and chart, made once."""
+        """The pictures of the answering job's check: frames, timeline and chart, made once. False when
+        they can't be made: the page says why (`_evidence_trouble`), and they are tried again next time."""
         o = self.outcome
         if o is None or o.trace is None or o.trace.evidence is None:
             return False
         if self._evidence_for is o:
             return True
-        self._evidence_for = o
+        if self._opening is not None:  # the saved reference is being opened for them already
+            return False
+        self._evidence_trouble = ""
         t, ev = o.trace, o.trace.evidence
         entry = self._entry(o.manifest)
         suspect = self.shown.facts
-        original = entry.original_path if entry else engine.manifest_original(o.manifest)
-        size, pre = engine.manifest_picture(o.manifest)
-        self._close_reference()
         reference = t.used_reference and not ev.exact
+        try:  # the key file may have been removed or damaged since the trace
+            original = entry.original_path if entry else engine.manifest_original(o.manifest)
+            size, pre = engine.manifest_picture(o.manifest)
+            saved = Manifest.load(o.manifest).reference if reference else None
+        except Exception as e:
+            return self._no_pictures(self._key_file_words(o.manifest, e))
+        self._close_reference()
         if reference:  # the trace read the job's saved reference: its pictures are that, opened while shown
-            try:
-                self._reference = contextlib.ExitStack()
-                path = self._reference.enter_context(opened(o.manifest))
-                r = Manifest.load(o.manifest).reference
-                size, pre, original = (r["width"], r["height"]), None, path
-            except Exception as e:
-                self._close_reference()
-                self.result_msg.show_message(f"The pictures can't be shown: {engine.explain(e).message}")
-                self._evidence_for = None
+            if saved is None:
+                return self._no_pictures("this job's key file no longer names a saved reference.")
+            path = self._open_reference(o)
+            if path is None:
                 return False
+            size, pre, original = (saved["width"], saved["height"]), None, path
         self.pair.set_trace(
             TraceSource(
                 o.manifest,
@@ -1453,7 +1462,72 @@ class TracePage(QWidget):
         )
         self.legend.setVisible(not ev.exact)
         self._show_recipient(first)
+        self._evidence_for = o
         return True
+
+    def _no_pictures(self, why: str) -> bool:
+        self._evidence_trouble = why
+        self.result_msg.show_message(f"The pictures can't be shown: {why}")
+        return False
+
+    @staticmethod
+    def _key_file_words(manifest: Path, e: BaseException) -> str:
+        if isinstance(e, FileNotFoundError):
+            return (
+                f"this job's key file is not at {manifest}. Plug in the drive that holds it, or put it "
+                "back from your backup of the keys folder."
+            )
+        return engine.explain(e).message
+
+    def _open_reference(self, o: SearchOutcome) -> Path | None:
+        """Decrypt the job's saved reference for the pictures: seconds for a long film, so on a worker
+        thread, while the window keeps running and says so. The reference, or None: it could not be opened
+        (said on the page), or it was given up meanwhile (the evidence hidden, the page left, another
+        answer, the app closing), and is then removed as soon as it is open."""
+        lock = threading.Lock()
+        job: dict = {"done": False, "give_up": False, "abandoned": False}
+
+        def work() -> None:
+            stack = contextlib.ExitStack()
+            try:
+                path, error = stack.enter_context(opened(o.manifest)), None
+            except BaseException as e:
+                stack.close()
+                stack, path, error = None, None, e
+            with lock:
+                job.update(done=True, stack=stack, path=path, error=error)
+                if job["abandoned"] and stack is not None:
+                    stack.close()
+
+        note = "Opening the saved reference…"
+        self.result_msg.show_message(note, "info")
+        self.pdf_btn.setEnabled(False)
+        self._opening = job
+        threading.Thread(target=work, daemon=True, name="selamark-reference").start()
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.timeout.connect(lambda: (job["done"] or job["give_up"]) and loop.quit())
+        timer.start(25)
+        loop.exec()
+        timer.stop()
+        self._opening = None
+        if self.result_msg.text.text() == note:
+            self.result_msg.clear()
+        with lock:
+            job["abandoned"] = not job["done"]
+            given_up = job["give_up"] or self.outcome is not o
+            stack = job.get("stack")
+        if job["abandoned"]:
+            return None
+        if given_up:
+            if stack is not None:
+                stack.close()
+            return None
+        if job["error"] is not None:
+            self._no_pictures(engine.explain(job["error"]).message)
+            return None
+        self._reference = stack
+        return job["path"]
 
     def _show_recipient(self, rid: str | None) -> None:
         """The timeline shows how each block of the film agrees with this recipient (the strongest at first)."""
@@ -1513,6 +1587,8 @@ class TracePage(QWidget):
         self.card.setVisible(done)
         shown = done and self.card.evidence_btn.isChecked() and self._evidence_for is run.outcome
         self.evidence.setVisible(shown)
+        if not done and self._opening is not None:
+            self._opening["give_up"] = True
         if not done and self._evidence_for is not None:
             self.pair.set_trace(None, None, 1.0, ("", ""))
             self.timeline.set_data(None)
@@ -1575,6 +1651,8 @@ class TracePage(QWidget):
         r = self.result
         if r is None:
             return None
+        if self._opening is not None:  # the saved reference is being opened: the button is back once it is
+            return None
         interactive = path is None
         try:
             if interactive:  # no save dialog: it can fail to appear; write, then open it
@@ -1584,9 +1662,8 @@ class TracePage(QWidget):
                 path, n = folder / f"{stem}.pdf", 2
                 while path.exists():
                     path, n = folder / f"{stem}_{n}.pdf", n + 1
-            report.write_pdf(
-                path, replace(r, pictures=self._pictures() if self._prepare_evidence() else None)
-            )
+            pictures = self._pictures() if self._prepare_evidence() else None
+            report.write_pdf(path, replace(r, pictures=pictures))
         except OSError as e:
             self.result_msg.show_message(
                 f"Could not write the report to {path}: {e.strerror or e}. Choose a "
@@ -1597,8 +1674,15 @@ class TracePage(QWidget):
             if not self.card.evidence_btn.isChecked():  # opened for the report's pictures only
                 self._put_away()
         self.store.save_last_folder("report", path)
+        without = (
+            f" It was written without its pictures: {self._evidence_trouble}"
+            if pictures is None and self._evidence_trouble
+            else ""
+        )
         self.result_msg.show_message(
-            f"Report saved: {path}", "info", action=("Show in Folder", lambda: reveal(path))
+            f"Report saved: {path}.{without}",
+            "warning" if without else "info",
+            action=("Show in Folder", lambda: reveal(path)),
         )
         if interactive:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
@@ -1813,6 +1897,8 @@ class TracePage(QWidget):
             stack.close()
 
     def shutdown(self) -> None:
+        if self._opening is not None:
+            self._opening["give_up"] = True
         if self._fetch is not None:
             self._fetch[0].set()
         self.watch.shutdown()

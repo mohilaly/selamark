@@ -33,7 +33,7 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
 
     kept = re.compile(
         r"selamark_app|selamark-(?:encoders|pairs?|engine|film|grab|play|thumbs|update-check|logs|icons|"
-        r"selftest|update-download)(?![\w-])|^selamark-$|^selamark-\\d\+\\\.|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
+        r"selftest|update-download|reference)(?![\w-])|^selamark-$|^selamark-\\d\+\\\.|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
         r"sa\.sela\.selamark|SELA\.selamark"
     )
     # "selamark" by itself is a name given to the system: the settings' name, a User-Agent.
