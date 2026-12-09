@@ -301,6 +301,7 @@ class Info:
     color: dict
     sar: Fraction = Fraction(1)  # pixel shape, as displayed
     av_delay: float = 0.0  # seconds the picture starts after the sound (negative: before)
+    sound_tracks: int = 0  # how many sound tracks the file has (a copy keeps the first)
 
 
 def _rotation(v: dict) -> int:
@@ -378,6 +379,7 @@ def probe(path: str | Path) -> Info:
         color,
         sar,
         delay if abs(delay) >= 0.001 else 0.0,
+        sum(1 for s in d["streams"] if s["codec_type"] == "audio"),
     )
 
 

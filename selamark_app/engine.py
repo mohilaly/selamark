@@ -77,6 +77,8 @@ def clip_facts(path: Path) -> ClipFacts:
         info.sar,
         info,
         stamp,
+        info.color.get("color_transfer", ""),
+        info.sound_tracks,
     )
 
 

@@ -1366,6 +1366,10 @@ class ClipFacts:
     sar: Fraction = Fraction(1)  # pixel shape: 64/45 makes 720 x 576 a 16:9 picture
     info: Info | None = field(default=None, compare=False)  # the file as probed, its odd size too
     stamp: tuple[int, int] | None = field(default=None, compare=False)  # its file_stamp before it was probed
+    transfer: str = (
+        ""  # the picture's transfer as ffprobe names it: smpte2084 (PQ) and arib-std-b67 (HLG) are HDR
+    )
+    sound_tracks: int = 0  # how many sound tracks the file has
 
     @property
     def aspect(self) -> float:
