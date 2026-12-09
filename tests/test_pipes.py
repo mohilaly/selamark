@@ -62,7 +62,7 @@ def within(seconds, fn):
     def go():
         try:
             out["value"] = fn()
-        except BaseException as e:  # noqa: BLE001
+        except BaseException as e:
             out["error"] = e
 
     t = threading.Thread(target=go, daemon=True)

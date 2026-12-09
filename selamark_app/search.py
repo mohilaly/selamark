@@ -210,7 +210,7 @@ class SourceTrack:
         try:
             self.chain = source_chain(probe(self.source), pre_filter)
             self.track = activity_track(self.source, self.chain, tick, threads=TRACK_THREADS)
-        except Exception:  # noqa: BLE001 - only a head start: the search makes it otherwise
+        except Exception:
             self.track = None
 
     def stop(self) -> None:
@@ -268,7 +268,7 @@ def relink_plan(
     def source_sha(m: Path) -> str | None:
         try:
             return Manifest.load(m).source_sha256
-        except Exception:  # noqa: BLE001 - a key file that can't be read is left as it is
+        except Exception:
             return None
 
     def entry(m: Path) -> LibraryEntry | None:
@@ -278,7 +278,7 @@ def relink_plan(
                 or next((e for e in library.entries if e.manifest.resolve() == m.resolve()), None)
                 or engine.entry_from_manifest(m, None)
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     film_sha = source_sha(manifest)
@@ -335,7 +335,7 @@ class _Loaded:
             return self.m.chain
         try:
             return source_chain(probe(self.original), self.m.settings.get("pre_filter"))
-        except Exception:  # noqa: BLE001 - no original to read: no film to compare
+        except Exception:
             return None
 
 
@@ -415,7 +415,7 @@ def _search(
         try:  # every field checked as it loads: a damaged key file is this job's problem only
             m = Manifest.load(job.manifest)
             loaded.append(_Loaded(job, m, Path(job.original or m.source)))
-        except Exception as e:  # noqa: BLE001 - one unreadable key file must not stop the search
+        except Exception as e:
             unread.append(
                 Tried(
                     job.manifest,
@@ -735,7 +735,7 @@ def _outcome(j: _Loaded, res, req: SearchRequest, suspect: Path, h: str):
         earlier = tuple(checks_of(j.job.manifest, h))  # this file's checks before this one
     except FileNotFoundError:
         earlier = ()  # no check of this job yet
-    except Exception:  # noqa: BLE001 - reading the history never changes a verdict
+    except Exception:
         earlier, unread = (), True
     try:
         record, n = record_check(

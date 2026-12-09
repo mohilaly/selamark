@@ -461,7 +461,7 @@ def test_a_stopped_attempt_leaves_nothing(github, tmp_path, monkeypatch, when):
         monkeypatch.setattr(update, "download_installer", download)
         progress = None
     else:
-        progress = lambda g, t: stop.set()  # noqa: E731
+        progress = lambda g, t: stop.set()
     with pytest.raises(UpdateError) as e:
         update.ready_to_install(latest(github), tmp_path, progress, stop)
     assert e.value.problem is Problem.CANCELLED and not any(tmp_path.iterdir())
@@ -1160,7 +1160,7 @@ def test_a_helper_that_has_had_its_last_word_is_not_waited_for(tmp_path):
 
 # ---------- in the window ----------
 
-from conftest import open_sheet  # noqa: E402
+from conftest import open_sheet
 
 
 @pytest.fixture

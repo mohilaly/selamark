@@ -16,7 +16,7 @@ sign_release = importlib.util.module_from_spec(spec)
 sys.modules["sign_release"] = sign_release
 spec.loader.exec_module(sign_release)
 
-from selamark_app import signature, update  # noqa: E402
+from selamark_app import signature, update
 
 SECRET = bytes(range(32))
 WIN, MAC = "selamark-1.2.0-win64-setup.exe", "selamark-1.2.0-macos-arm64.dmg"

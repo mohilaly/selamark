@@ -1005,7 +1005,7 @@ class TracePage(QWidget):
     def _entry(self, manifest: Path) -> LibraryEntry | None:
         try:
             return self.library.find(manifest) or engine.entry_from_manifest(manifest, None)
-        except Exception:  # noqa: BLE001 - the key file went away since the search
+        except Exception:
             return None
 
     def relink(self, path: Path | None = None, manifest: Path | None = None) -> None:
@@ -1139,7 +1139,7 @@ class TracePage(QWidget):
         for path in dict.fromkeys(Path(p) for p in paths):
             try:
                 files.append(Suspect(engine.clip_facts(path)))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 bad.append((path.name, engine.explain(e).message))
         if bad:
             self.suspect_msg.show_message(
@@ -1271,7 +1271,7 @@ class TracePage(QWidget):
                 self._running = None
                 self._say(f)
                 raise
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self._running = None
                 f.run = Run(Phase.FAILED, problem=engine.explain(e))
                 self._say(f)
@@ -1420,7 +1420,7 @@ class TracePage(QWidget):
                 path = self._reference.enter_context(opened(o.manifest))
                 r = Manifest.load(o.manifest).reference
                 size, pre, original = (r["width"], r["height"]), None, path
-            except Exception as e:  # noqa: BLE001 - the pictures only: the answer stands
+            except Exception as e:
                 self._close_reference()
                 self.result_msg.show_message(f"The pictures can't be shown: {engine.explain(e).message}")
                 self._evidence_for = None
@@ -1748,7 +1748,7 @@ class TracePage(QWidget):
                 q.put(("cancelled",))
             except fetch.FetchError as e:
                 q.put(("failed", str(e)))
-            except Exception as e:  # noqa: BLE001 - said, never raised on a thread nobody reads
+            except Exception as e:
                 q.put(("failed", f"The link could not be fetched: {e}"))
 
         self._fetch = (cancel, q, url)

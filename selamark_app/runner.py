@@ -137,7 +137,7 @@ def run_render(job: MarkJob, q, cancel, key: bytes | None = None) -> None:
         )
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:  # noqa: BLE001 - every failure must reach the user as a sentence
+    except BaseException as e:
         q.put(Failed(engine.explain(e)))
     finally:
         if film is not None:
@@ -155,7 +155,7 @@ def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> None:
         q.put(Finished(field))
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:  # noqa: BLE001
+    except BaseException as e:
         q.put(Failed(engine.explain(e, original=original)))
 
 
@@ -167,7 +167,7 @@ def run_search(req: SearchRequest, q, cancel) -> None:
         q.put(Finished(out))
     except Cancelled:
         q.put(CancelledEv())
-    except BaseException as e:  # noqa: BLE001
+    except BaseException as e:
         q.put(Failed(engine.explain(e)))
 
 

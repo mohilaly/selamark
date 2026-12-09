@@ -893,7 +893,7 @@ def _save_reference(
         meter.note(
             "reference", f"{REFERENCE_NOT_SAVED}: it was stopped by Cancel. The copies and the key are made."
         )
-    except Exception as e:  # noqa: BLE001 - the job is made; only its reference is missing
+    except Exception as e:
         meter.note("reference", f"{REFERENCE_NOT_SAVED}: {e}. The copies and the key are made.")
 
 

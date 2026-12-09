@@ -138,7 +138,7 @@ class FrameGrabber(QObject):
                     self.ready,
                     ((path, pre), frame, to_qimage(grab_frame(path, t, size, pre, info))),
                 )
-            except Exception as e:  # noqa: BLE001 - shown in the viewer, never fatal
+            except Exception as e:
                 signal, args = self.failed, ((path, pre), str(e))
             finally:
                 self.busy = False

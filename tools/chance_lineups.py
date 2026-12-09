@@ -24,11 +24,11 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sela_mark import film  # noqa: E402
-from sela_mark.detect import activity_track, suspect_chain  # noqa: E402
-from sela_mark.embed import Manifest  # noqa: E402
-from sela_mark.video import probe  # noqa: E402
-from selamark_app.search import DiskMemo  # noqa: E402
+from sela_mark import film
+from sela_mark.detect import activity_track, suspect_chain
+from sela_mark.embed import Manifest
+from sela_mark.video import probe
+from selamark_app.search import DiskMemo
 
 
 def scan(
@@ -46,7 +46,7 @@ def scan(
         if film.enough(lu, seen) or film.partial(lu):
             try:
                 same = film.same_picture(path, original, chain, fps, lu)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 same = None
         rows.append(
             dict(

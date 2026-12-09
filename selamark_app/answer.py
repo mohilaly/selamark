@@ -148,7 +148,7 @@ def copy_files(o: SearchOutcome) -> tuple[str, ...]:
         return ()
     try:
         m = Manifest.load(o.manifest)
-    except Exception:  # noqa: BLE001 - the answer stands without the file names
+    except Exception:
         return ()
     files = {r.name: r.file for r in m.recipients}
     return tuple(files[n] for n in o.trace.accused if n in files)

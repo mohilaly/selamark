@@ -129,7 +129,7 @@ def checked_link(url: str) -> urllib.parse.SplitResult:
     """The link, when it is one SELAMARK fetches; FetchError otherwise. A video site is a page."""
     try:
         parts = urllib.parse.urlsplit(url.strip())
-        parts.port  # noqa: B018 - a port that is not a number raises
+        parts.port
     except ValueError:
         raise FetchError(LINK_WORDS) from None
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:

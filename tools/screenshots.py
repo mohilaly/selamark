@@ -28,13 +28,13 @@ sys.path.insert(0, str(ROOT))
 
 from datetime import UTC
 
-from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt
+from PySide6.QtWidgets import QApplication
 
-from selamark_app import model, runner, theme  # noqa: E402
-from selamark_app.main_window import MainWindow  # noqa: E402
-from selamark_app.store import Store  # noqa: E402
-from selamark_app.widgets import Sheet  # noqa: E402
+from selamark_app import model, runner, theme
+from selamark_app.main_window import MainWindow
+from selamark_app.store import Store
+from selamark_app.widgets import Sheet
 
 OUT = ROOT / "work" / "screens"
 if "--out" in sys.argv:

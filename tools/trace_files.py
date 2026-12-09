@@ -22,10 +22,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sela_mark.progress import Progress  # noqa: E402
-from selamark_app import answer  # noqa: E402
-from selamark_app.model import Library, SearchRequest  # noqa: E402
-from selamark_app.search import known_jobs, search  # noqa: E402
+from sela_mark.progress import Progress
+from selamark_app import answer
+from selamark_app.model import Library, SearchRequest
+from selamark_app.search import known_jobs, search
 
 
 def peak_rss_mb() -> float | None:
@@ -62,7 +62,7 @@ def peak_rss_mb() -> float | None:
             k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
             k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb)
             return round(c.PeakWorkingSetSize / (1 << 20), 1)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
 
@@ -102,7 +102,7 @@ def trace(
     error = None
     try:
         out = search(req, progress=progress, log=log)
-    except Exception as e:  # noqa: BLE001 - a crash is a result here
+    except Exception as e:
         out, error = None, f"{type(e).__name__}: {e}"
     wall = round(time.monotonic() - t0, 1)
     cpu1 = os.times()

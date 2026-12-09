@@ -288,7 +288,7 @@ class PairLoader(QObject):
                 return self._cache[key]
         try:
             val = make()
-        except Exception as e:  # noqa: BLE001 - shown in the pane, never fatal
+        except Exception as e:
             val = e
         with self._cv:
             self._cache[key] = val

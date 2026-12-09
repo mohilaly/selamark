@@ -88,11 +88,11 @@ def test_the_speed_the_picture_confirms_wins_over_one_that_fits_by_chance():
 
 # ---------- the whole trace, on a film of still shots ----------
 
-import subprocess  # noqa: E402
+import subprocess
 
-import pytest  # noqa: E402
+import pytest
 
-from sela_mark.embed import Settings, embed  # noqa: E402
+from sela_mark.embed import Settings, embed
 
 KEY = bytes(range(32))
 

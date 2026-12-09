@@ -25,11 +25,11 @@ def test_the_engine_is_asked_to_mark_the_sound_only_when_the_switch_is_on(tmp_pa
 
 # ---------- what a trace says when the sound took part ----------
 
-from pathlib import Path  # noqa: E402
+from pathlib import Path
 
-from selamark_app import report  # noqa: E402
-from selamark_app.answer import sound_detail, words  # noqa: E402
-from selamark_app.model import Answer, Film, ScoreRow, SearchOutcome, TraceOutcome, Tried, Verdict  # noqa: E402
+from selamark_app import report
+from selamark_app.answer import sound_detail, words
+from selamark_app.model import Answer, Film, ScoreRow, SearchOutcome, TraceOutcome, Tried, Verdict
 
 M = Path("jobA.manifest.json")
 

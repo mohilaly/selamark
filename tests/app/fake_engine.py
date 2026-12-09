@@ -202,7 +202,7 @@ def reads_on_workers(request, q, cancel) -> None:
         finally:
             r.close()
         q.put(Finished(ok))
-    except BaseException as e:  # noqa: BLE001
+    except BaseException as e:
         q.put(Failed(Problem(ProblemKind.ENGINE_CRASHED, f"{type(e).__name__}: {e}")))
 
 

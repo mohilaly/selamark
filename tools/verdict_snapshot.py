@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from sela_mark.detect import detect  # noqa: E402
+from sela_mark.detect import detect
 
 FIELDS = (
     "verdict",

@@ -24,13 +24,13 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QCoreApplication, QElapsedTimer, QSettings, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, QSettings, QTimer
+from PySide6.QtWidgets import QApplication
 
-from sela_mark.video import available_encoders  # noqa: E402
-from selamark_app import theme  # noqa: E402
-from selamark_app.main_window import MainWindow  # noqa: E402
-from selamark_app.store import Store  # noqa: E402
+from sela_mark.video import available_encoders
+from selamark_app import theme
+from selamark_app.main_window import MainWindow
+from selamark_app.store import Store
 
 SECONDS = 180
 

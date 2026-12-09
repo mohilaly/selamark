@@ -1142,7 +1142,7 @@ class Checker(QObject):
                 self.found.emit(fetch_latest(self.url))
             except UpdateError as e:
                 self.failed.emit(e)
-            except Exception as e:  # noqa: BLE001 (never take the app down)
+            except Exception as e:
                 self.failed.emit(UpdateError(Problem.BAD_RELEASE, repr(e)))
 
         threading.Thread(target=work, daemon=True, name="selamark-update-check").start()
@@ -1188,7 +1188,7 @@ class Downloader(QObject):
                 self.done.emit(ready)
             except UpdateError as e:
                 self.failed.emit(e)
-            except Exception as e:  # noqa: BLE001 (never take the app down)
+            except Exception as e:
                 self.failed.emit(UpdateError(Problem.INSTALL, repr(e)))
 
         self._thread = threading.Thread(target=work, daemon=True, name="selamark-update-download")

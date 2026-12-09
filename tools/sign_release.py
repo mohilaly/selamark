@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from selamark_app import signature, update  # noqa: E402
+from selamark_app import signature, update
 
 REPO = update.REPO
 KEY_ENV = "SELAMARK_SIGNING_KEY"

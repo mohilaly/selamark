@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         for spec in a.attacks:
             path, _, rid = spec.partition("=")
             path = Path(path)
-            quiet = lambda *_: None  # noqa: E731
+            quiet = lambda *_: None
             t1 = time.perf_counter()
             with_original = detect(a.manifest, path, a.original, log=quiet)
             t2 = time.perf_counter()

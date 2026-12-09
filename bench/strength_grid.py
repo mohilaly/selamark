@@ -86,8 +86,8 @@ def quality(marked: Path, plain: Path, folder: Path) -> dict:
         cwd=folder,
     )
     frames = json.loads((folder / "vmaf.json").read_text(encoding="utf-8"))["frames"]
-    col = lambda k: [f["metrics"][k] for f in frames]  # noqa: E731
-    mean = lambda v: sum(v) / len(v)  # noqa: E731
+    col = lambda k: [f["metrics"][k] for f in frames]
+    mean = lambda v: sum(v) / len(v)
     vmaf, psnr, ssim = col("vmaf"), col("psnr_y"), col("float_ssim")
     return dict(
         frames=len(frames),

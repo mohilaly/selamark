@@ -52,7 +52,7 @@ def reference_status(e: LibraryEntry) -> Status | None:
     """Whether a job has its film's saved reference beside its key file (None: its key file can't be read)."""
     try:
         return status(e.manifest)
-    except Exception:  # noqa: BLE001 - a key file that can't be read is the trace's to explain
+    except Exception:
         return None
 
 
@@ -403,7 +403,7 @@ class JobsPage(QWidget):
         self._ref_job = e
         try:
             self.ref_driver.start(EngineProcess(run_make_reference, (e.manifest, e.original)))
-        except Exception as ex:  # noqa: BLE001
+        except Exception as ex:
             self.msg.show_message(f"Can't make the reference: {engine.explain(ex).message}")
             self._ref_job = None
 
@@ -483,7 +483,7 @@ class JobsPage(QWidget):
         self.store.save_last_folder("manifest", path)
         try:
             entry = engine.entry_from_manifest(path, copies_dir)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             self.msg.show_message(f"Can't add that job: {engine.explain(e).message}")
             return None
         self.library_changed.emit(self.library.put(entry))

@@ -939,7 +939,7 @@ class MarkPage(QWidget):
         self.source_msg.clear()
         try:
             facts = engine.clip_facts(path)
-        except Exception as e:  # noqa: BLE001 - any unreadable file is a message, not a crash
+        except Exception as e:
             self.source_msg.show_message(engine.explain(e).message)
             return False
         self.store.save_last_folder("source", path)
@@ -1581,7 +1581,7 @@ class MarkPage(QWidget):
             run.current, run.index = run.pending.pop(0), run.index + 1
             try:
                 why = self._queue_start(run.current)
-            except Exception as e:  # noqa: BLE001 - one job that cannot be prepared must not stop the rest
+            except Exception as e:
                 why = f"It could not be prepared ({e})."
             if why is None:
                 return

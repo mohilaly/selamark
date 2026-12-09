@@ -6,8 +6,8 @@ link. Searches are faked (test_trace_many's `searches`); links are served from 1
 import threading
 
 from conftest import wait_idle
-from test_fetch import VIDEO, server  # noqa: F401 - a fixture
-from test_trace_many import named, nothing, page, said, searches  # noqa: F401 - a fixture
+from test_fetch import VIDEO, server
+from test_trace_many import named, nothing, page, said, searches
 
 from selamark_app import fetch
 
@@ -276,7 +276,7 @@ def test_a_page_link_is_refused_in_plain_words(window, fake_source, searches, mo
     assert t.suspect_msg.text.text() == fetch.PAGE_WORDS and not t.fetch_row.isVisible() and not asked
 
 
-def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, monkeypatch, qtbot, server):  # noqa: F811
+def test_cancel_stops_a_fetch_and_leaves_nothing(window, fake_source, searches, monkeypatch, qtbot, server):
     answers, held, asked = searches
     w, t = page(window, monkeypatch)
     t.link_refuse_local = False

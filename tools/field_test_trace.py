@@ -21,10 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from make_field_kit import DEFAULT_KIT, default_store  # noqa: E402
-from trace_files import trace  # noqa: E402
+from make_field_kit import DEFAULT_KIT, default_store
+from trace_files import trace
 
-from sela_mark.embed import Manifest, sha256  # noqa: E402
+from sela_mark.embed import Manifest, sha256
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".3gp", ".mts", ".hevc"}
 
