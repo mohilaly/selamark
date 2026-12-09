@@ -17,7 +17,8 @@ from pathlib import Path
 
 from .checks import record_check
 from .detect import detect
-from .embed import Settings, check_card, embed
+from .embed import Manifest, Settings, check_card, embed
+from .errors import OriginalDiffers, UnreadableVideo
 from .progress import Cancelled, Progress
 from .video import ENCODERS
 
@@ -221,17 +222,41 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
         print(f"Done in {time.time() - t0:.0f} s. Manifest (secret: keep it off shared drives): {path}")
         return 0
 
-    res = detect(
-        a.manifest,
-        a.suspect,
-        a.original,
-        a.frames_per_segment,
-        a.epsilon,
-        a.tests,
-        a.force,
-        progress=ProgressLines(),
-        cancel=stop,
-    )
+    def read(reference: Path | None = None):
+        return detect(
+            a.manifest,
+            a.suspect,
+            a.original,
+            a.frames_per_segment,
+            a.epsilon,
+            a.tests,
+            a.force,
+            progress=ProgressLines(),
+            cancel=stop,
+            reference=reference,
+        )
+
+    why_reference = "the original film was not found"
+    try:
+        res = read()
+    except (OriginalDiffers, UnreadableVideo) as e:
+        # A file is where the original was, but it is not the job's film or can't be read: the job's
+        # saved reference stands in for it, as in the app's search (--force reads a file that differs).
+        m = Manifest.load(a.manifest)
+        original = Path(a.original or m.source)
+        usable = not a.force if isinstance(e, OriginalDiffers) else Path(e.path) == original
+        if m.reference is None or not usable:
+            raise
+        why_reference = f"the file at {original} " + (
+            "is not the film the copies were made from" if isinstance(e, OriginalDiffers) else "can't be read"
+        )
+        print(
+            f"The original film could not be used ({why_reference}); reading the job's saved reference instead."
+        )
+        from .reference import opened
+
+        with opened(a.manifest) as ref:
+            res = read(ref)
     if res.verdict != "exact copy":
         print(f"\nUsable bits: {res.usable_bits} of {res.total_bits}")
         print(f"{'recipient':28s} {'z':>7s} {'bits agree':>10s} {'log10 bound':>12s}  verdict")
@@ -241,7 +266,7 @@ def run(ap: argparse.ArgumentParser, a: argparse.Namespace, stop: threading.Even
                 f"{r['log10_false_alarm_bound']:12.1f}  {'MATCH' if r['accused'] else '-'}"
             )
     if res.used_reference:
-        print("\nRead against the job's saved reference, because the original film was not found.")
+        print(f"\nRead against the job's saved reference, because {why_reference}.")
     print("\n" + VERDICT[res.verdict].format(who=", ".join(res.accused)))
     if res.verdict == "match":
         print(
