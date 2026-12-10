@@ -76,16 +76,19 @@ score counted twice) are each caught.
   innocent only. Several people mixing their copies is covered by the same argument: each innocent's
   codeword is still independent of the mix.
 
-### 1.2 "Mark not found" never clears anyone (Tested by examples)
+### 1.2 "Mark not found" never clears anyone (Tested)
 
 **The rule.** No answer says a person did not leak. A trace that names nobody says why (no mark of
 ours found, too damaged, a mark that fits no single copy, not our film, could not check), and each of
 these says "nobody named" and, where the mark could be there, "nobody cleared".
 
-**Checked by** the examples of `tests/app/test_decide.py`: every kind of finding, alone and in pairs
-both ways round, with the words each answer gives. No property test or mutant here yet; one that
-checks no job left unread or unchecked lets the answer clear anyone is added with the search's
-properties.
+**Checked by** the examples of `tests/app/test_decide.py` (every kind of finding, alone and in
+pairs both ways round, with the words each answer gives) and by
+`tests/app/test_unchecked_properties.py`: the search is run over any mix of jobs, each key file gone
+or damaged, its film another film, its original gone, a filter missing, the file its own source, or
+its mark read with any verdict or a failed read, and no answer clears a job it did not check or
+read. Mutants S01 to S07 and S60 in `tools/mutants/search.toml` each put back a bug that hid or
+cleared such a job; each is killed.
 
 ### 1.3 Only a match stops the search (Tested)
 
