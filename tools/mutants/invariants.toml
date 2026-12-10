@@ -1,0 +1,128 @@
+# Invariants (docs/INVARIANTS.md): each mutant breaks one; its tests must fail. Run: tools/mutants.py
+# id: B.. a bug fixed earlier, I.. an invariant. old: the text replaced (exactly once in file).
+
+[[mutant]]
+id = "I01"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "the bound claims 30 % more than the Chernoff optimum"
+file = "sela_mark/keys.py"
+old = "return min(res.fun, 0.0) / math.log(10)"
+new = "return min(1.3 * res.fun, 0.0) / math.log(10)"
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I02"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "a bit's weights of a 0 and a 1 swapped in the bound"
+file = "sela_mark/keys.py"
+old = "    lo = -y * np.sqrt(p / (1 - p))\n"
+new = "    lo = -y * np.sqrt((1 - p) / p)\n"
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I03"
+rule = "a codeword's bit is 1 with exactly its bias"
+bug = "codeword bits drawn with the wrong comparison"
+file = "sela_mark/keys.py"
+old = 'return uniform(key, len(p), "code", recipient_id) < p'
+new = 'return uniform(key, len(p), "code", recipient_id) < p * p'
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I10"
+rule = "a scan hands one version of a file over at most once per run"
+bug = "a file whose trace is under way is handed over again by the next scan"
+file = "selamark_app/watch.py"
+old = "if self._same(p, st) or self.handed.get(p) == st or self.set_aside.get(p) == st:"
+new = "if self._same(p, st) or self.set_aside.get(p) == st:"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I11"
+rule = "a scan hands one version of a file over at most once per run"
+bug = "a cancelled trace's file is handed over again by itself"
+file = "selamark_app/watch.py"
+old = "            self.set_aside[Path(path)] = st\n"
+new = "            pass\n"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I12"
+rule = "a version whose trace ended is never handed over again, also after a restart"
+bug = "the ended trace is not written down"
+file = "selamark_app/watch.py"
+old = "        self.known[str(path)] = (*st, True)\n        self.store.save_watched(self.folder, self.known)"
+new = "        self.known[str(path)] = (*st, True)"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I13"
+rule = "Trace What's There never hands over a version under way or ended"
+bug = "What's There hands over every file in the folder"
+file = "selamark_app/watch.py"
+old = "            if not (self._same(p, st) and self.known[str(p)][2]) and self.handed.get(p) != st\n"
+new = "            if True\n"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I20"
+rule = "progress never goes back and stays within 0 to 1"
+bug = "a stage's report replaces the progress instead of raising it"
+file = "sela_mark/progress.py"
+old = "        self._done = max(self._done, start + share * min(max(frac, 0.0), 1.0))"
+new = "        self._done = start + share * min(max(frac, 0.0), 1.0)"
+tests = ["tests/test_progress_properties.py"]
+
+[[mutant]]
+id = "I30"
+rule = "only a match stops the search"
+bug = "a mark that names nobody ends the search (fixed in 0.13)"
+file = "selamark_app/search.py"
+old = '        if res.verdict == "match":  # a mark that names nobody is kept, and the next job read'
+new = '        if res.verdict in ("match", "no match"):'
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I31"
+rule = "the error chance is split over every job planned, fixed before the first read"
+bug = "each read is told only the jobs read so far"
+file = "selamark_app/search.py"
+old = "            req.epsilon,\n            k,\n            req.force,"
+new = "            req.epsilon,\n            i + 1,\n            req.force,"
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I32"
+rule = "the file's name only chooses which job is read first"
+bug = "a job the file name names is the only one read"
+file = "selamark_app/search.py"
+old = "    plan = [j for j in plan if tried[id(j)].problem is None]\n"
+new = "    plan = [j for j in plan if tried[id(j)].problem is None]\n    plan = [j for j in plan if named_in(suspect.name, j.m.job)] or plan\n"
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I33"
+rule = "the order of the jobs never changes the answer"
+bug = "the answer looks at the first job's finding only"
+file = "selamark_app/search.py"
+old = "        hit = next((t for t in tried if t.verdict is verdict), None)"
+new = "        hit = tried[0] if tried and tried[0].verdict is verdict else None"
+tests = ["tests/app/test_search_properties.py::test_the_answer_never_depends_on_the_order_of_what_was_found"]
+
+[[mutant]]
+id = "I40"
+rule = "a copy is the same bit for bit however many copies one decode feeds"
+bug = "the copies of one batch are all given the first one's signs"
+file = "sela_mark/embed.py"
+old = "                    which = which.reshape(-1)\n"
+new = "                    which = np.zeros_like(which.reshape(-1))\n"
+tests = ["tests/test_copy_determinism.py"]
+
+[[mutant]]
+id = "I41"
+rule = "a copy is the same bit for bit however many copies one decode feeds"
+bug = "the fade at a segment's edge counted from the batch's first frame read"
+file = "sela_mark/embed.py"
+old = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames)"
+new = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames) * (1 + 0.01 * len(batch))"
+tests = ["tests/test_copy_determinism.py"]

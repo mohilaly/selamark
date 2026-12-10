@@ -23,6 +23,7 @@ packages = ["sela_mark", "selamark_app"]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.36",
     "pyinstaller>=6.22.3",
     "pytest>=9.2.0",
     "pytest-qt>=4.5.0",
