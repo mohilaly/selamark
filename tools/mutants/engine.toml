@@ -882,3 +882,55 @@ new = '''
     except ZeroDivisionError:
 '''
 tests = ["tests/test_card_properties.py::test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range"]
+
+# ---- how a trace reads the mark (tests/test_read_properties.py) ----
+
+[[mutant]]
+id = "E77"
+rule = "a trace reads each segment evenly and a short clip whole"
+bug = "a short clip is read at 6 frames a segment"
+file = "sela_mark/detect.py"
+old = '''
+    per = max(frames_per_segment, math.ceil(READ_AT_LEAST / len(by_seg)))
+'''
+new = '''
+    per = frames_per_segment
+'''
+tests = ["tests/test_read_properties.py::test_a_trace_reads_each_segment_evenly_and_a_short_clip_whole"]
+
+[[mutant]]
+id = "E78"
+rule = "what lies under a name card changes nothing the mark is read from"
+bug = "the name cards stay in the residual"
+file = "sela_mark/detect.py"
+old = '''
+    full = (v_g > 0.98) & (keep > 0.5)  # the name cards differ per copy: leave them out
+'''
+new = '''
+    full = v_g > 0.98
+'''
+tests = ["tests/test_read_properties.py::test_what_lies_under_a_name_card_changes_nothing_the_mark_is_read_from"]
+
+[[mutant]]
+id = "E79"
+rule = "every frame lined up before the original's end is read, whatever comes before it"
+bug = "one piece past the original's end stops the read"
+file = "sela_mark/detect.py"
+old = '''
+            if o is None:  # past the original's end from here: a later piece of a re-cut may not be
+                continue
+'''
+new = '''
+            if o is None:  # past the original's end from here: a later piece of a re-cut may not be
+                break
+'''
+tests = ["tests/test_read_properties.py::test_every_frame_lined_up_before_the_originals_end_is_read_whatever_comes_before_it"]
+
+[[mutant]]
+id = "E80"
+rule = "a registration is never reused across a cut"
+bug = "the last registration is reused after a cut"
+file = "sela_mark/detect.py"
+old = "if j - lj <= 2 * float(fps) and abs((mo - lmo) - (j - lj) * speed) <= 2:"
+new = "if j - lj <= 2 * float(fps):"
+tests = ["tests/test_read_properties.py::test_a_registration_is_never_reused_across_a_cut"]
