@@ -5,18 +5,16 @@ import json
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 
 import numpy as np
 import pytest
 from test_roundtrip import KEY, make_clip
 
-import sela_mark.embed as em
 from sela_mark import reference as ref
 from sela_mark.detect import WORK_W, detect, mark_given, mark_residual
 from sela_mark.embed import Manifest, Settings, embed
 from sela_mark.errors import ReferenceDamaged
-from sela_mark.video import probe, read_luma, source_chain, working_size
+from sela_mark.video import probe, read_luma, working_size
 
 pytestmark = pytest.mark.slow
 
