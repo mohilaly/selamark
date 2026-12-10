@@ -20,11 +20,12 @@ A job can keep a small encrypted reference of its film beside its key, so a trac
 
 Preconditions:
 
-- The Mark journey has run. `Older Film.mp4` is made from the `life` source, a film other than the Mark journey's.
+- The Mark journey has run. `Older Film.mp4` is made from the `mandelbrot` source (deterministic), a film other than the Mark journey's.
 
 - **Older job.** Drop the film, select all names in the table and click the bin (tooltip `Remove the selected names`), then type `Name Eight` and `Name Nine`. Open `More settings…`, click the switch so it is off, click `Done`, then click `Render 2 Copies`. The key file has no reference.
 - **Make Reference.** On `JOBS`, select the job: its Reference cell says none. Click `Make Reference`. The message says the reference is saved, the key file names an existing reference file, and the Reference cell says saved.
-- **Moved original.** Rename the film into `scratch/moved away/`, then drop `older leak.mp4` (copy 2, re-encoded). The answer is `match` naming `Name Nine`, `used_reference` is true, and How found says "saved reference". No opened reference is left in `scratch/tmp`.
+- **Control.** With the film still in place, drop `older leak.mp4` (copy 2, started 1 s in, scaled to 480 wide, x264 at 400k). The answer is `match` naming `Name Nine`. If this fails, the leak or the film is at fault, not the reference.
+- **Moved original.** Rename the film into `scratch/moved away/`, then drop the same leak. The answer is `match` naming `Name Nine`, `used_reference` is true, and How found says "saved reference". No opened reference is left in `scratch/tmp`.
 - **Evidence.** Click `Show Evidence`. The right title contains `SAVED REFERENCE`. Click `Hide Evidence`, and `scratch/tmp` holds no opened reference.
 - **Proof.** Two screenshots, mid-journey and at the end, and `shown` records the Jobs row, the message, the card and the right title.
 
@@ -32,3 +33,4 @@ Preconditions:
 
 - The temp check is meaningful only because the run has its own temp folder. Run it against a shared temp folder and other programs' files can make it fail or pass by chance.
 - The More settings sheet holds the switch only while it is open. Look for it inside the sheet.
+- Choose the film carefully. With ffmpeg's `life` source (a random cellular automaton, scaled up 2x by repeating pixels), the leak named nobody in 4 runs out of 5 on an Apple silicon Mac, even with the original in place: 3 runs said `too damaged` and 1 said `other film`. Each run drew a different random film, since `life` takes a new seed every time. That is a fact about such footage, not about the reference, and the control check above tells the two apart.

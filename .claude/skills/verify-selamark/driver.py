@@ -682,7 +682,7 @@ class Run:
         film = self.film(
             self.media / "Older Film.mp4",
             12,
-            "life=s=320x180:r=24:mold=10:ratio=0.4:life_color=#5aa0ff:death_color=#14182a,scale=640:360:flags=neighbor",
+            "mandelbrot=s=640x360:r=24",
         )
         self.page("mark")
         self.drop(m.drop, [film])
@@ -755,6 +755,14 @@ class Run:
         j.shown.update(jobs_row=row, jobs_message=msg)
 
         leak = self.reencode(copies[1], self.media / "older leak.mp4", "-ss", "1", "-vf", "scale=480:-2")
+        # The control: with the original in place the same leak names Name Nine, so a failure below
+        # is the saved reference's, not the leak's.
+        j.shown["original_in_place"] = self.drop_trace(j, leak)
+        j.check(
+            "with the original in place, the leak names Name Nine",
+            self.outcome_said() == ("match", ("Name Nine",)),
+            self.outcome_said(),
+        )
         moved = self.scratch / "moved away"
         moved.mkdir(exist_ok=True)
         film.rename(moved / film.name)  # the user moves the original away

@@ -7,7 +7,7 @@ This map lists what a user does in SELAMARK and how to prove each of those workf
 - Run `uv sync`, then run `driver.py doctor`. Do not drive unless it reports `"ok": true`, an ffmpeg with `x264` among its encoders, and the version and commit you meant to test.
 - Run on a machine that is not someone's working desktop (see `../SKILL.md`, Where to run it).
 - Each run makes its own `work/verify/<timestamp>/`: `scratch/` holds the settings file, library, copies and keys folders, and temp folder, and `evidence/` holds the proof. Never point a run at the app's real data.
-- The films are synthetic, made with ffmpeg's `lavfi` (`testsrc2`, `life`, `sine`), 640x360 at 24 fps, 12 s. The people are test names (`Name One` to `Name Three`, `Name Eight`, `Name Nine`). Keys are fixed per job (`store.fixed_key`), so the same person is named on every run.
+- The films are synthetic, made with ffmpeg's `lavfi` (`testsrc2`, `mandelbrot`, `sine`), 640x360 at 24 fps, 12 s. The people are test names (`Name One` to `Name Three`, `Name Eight`, `Name Nine`). Keys are fixed per job (`store.fixed_key`), so the same person is named on every run.
 
 ## Driving conventions
 

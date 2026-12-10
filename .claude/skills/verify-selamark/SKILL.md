@@ -20,7 +20,7 @@ git archive HEAD | ssh "$HOST" 'mkdir -p ~/Library/Caches/selamark-verify/code &
 ssh "$HOST" 'cd ~/Library/Caches/selamark-verify/code && export PATH=/opt/homebrew/bin:$PATH && uv sync'
 ```
 
-To include uncommitted files, use `git ls-files -co --exclude-standard | tar -cf - -T -` in place of `git archive HEAD`. A copied tree has no `.git`. Pass `SELAMARK_VERIFY_COMMIT=$(git rev-parse HEAD)` so the doctor records which commit it drove. When you finish, remove the Mac's scratch folder (`rm -rf ~/Library/Caches/selamark-verify`).
+To include uncommitted files, use `git ls-files -co --exclude-standard | tar -cf - -T -` in place of `git archive HEAD`. A copied tree has no `.git`. Pass `SELAMARK_VERIFY_COMMIT=$(git rev-parse HEAD)` so the doctor records which commit it drove. Start a run detached on the Mac (`nohup ... > run.log 2>&1 < /dev/null &`). Wait for it with `until ! pgrep -f "driver[.]py run"; do sleep 3; done`: the brackets stop the wait from matching its own command line. When you finish, remove the Mac's scratch folder (`rm -rf ~/Library/Caches/selamark-verify`).
 
 ## Launch
 
@@ -45,7 +45,7 @@ It only reads, and prints JSON: the app's version and commit, Python, the ffmpeg
 ## Drive
 
 ```
-uv run --with pypdf python .claude/skills/verify-selamark/driver.py run                    # every journey, about 3 min on an Apple silicon Mac
+uv run --with pypdf python .claude/skills/verify-selamark/driver.py run                    # every journey, about 2.5 min on an Apple silicon Mac
 uv run --with pypdf python .claude/skills/verify-selamark/driver.py run --only trace,link  # some of them; mark always runs first
 uv run --with pypdf python .claude/skills/verify-selamark/driver.py run --keep-scratch     # keep films, copies, keys, state to look at
 uv run --with pypdf python .claude/skills/verify-selamark/driver.py run --out DIR          # a run folder of your own
