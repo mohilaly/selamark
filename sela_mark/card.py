@@ -36,7 +36,7 @@ FONTS = Path(__file__).resolve().parent / "fonts"
 BOLD = FONTS / "IBMPlexSansArabic-Bold.ttf"
 REGULAR = FONTS / "IBMPlexSansArabic-Medium.ttf"
 MIN_TEXT_PX = 7  # smallest visible text; a line that still does not fit is refused
-EDGE_PX = 3  # the name and its header keep this far from the top and the bottom
+EDGE_PX = 3  # the name, its header and the footer keep this far from the top and the bottom
 _app = None
 
 
@@ -184,13 +184,9 @@ def draw(name: str, size: tuple[int, int], s: Settings) -> tuple[Image.Image, li
             # words, not the name, set the line's direction. Only "{name}" is replaced: any other
             # brace (a year in braces, a half-typed field) is drawn as typed.
             text = s.footer.replace("{name}", f"⁨{name}⁩")
-            put(
-                _fit(text, regular, min(h * 0.044, w * 0.044) * scale, 0.94 * w, size),
-                w / 2,
-                0.9 * h,
-                alpha(150),
-                False,
-            )
+            foot = _fit(text, regular, min(h * 0.044, w * 0.044) * scale, 0.94 * w, size)
+            # At 90% of the height, or moved up just far enough to stay EDGE_PX off the bottom.
+            put(foot, w / 2, min(0.9 * h, h - EDGE_PX - foot.boundingRect().bottom()), alpha(150), False)
     finally:
         p.end()
     rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)
