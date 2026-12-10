@@ -172,7 +172,7 @@ class FrameStream:
     """Frames from `start` onward at preview size, decoded ahead on a reader thread."""
 
     def __init__(self, facts: ClipFacts, start_frame: int, size: tuple[int, int], pre_filter: str | None):
-        self.size, self.next_index = size, start_frame
+        self.size = size
         self.frames: queue.Queue = queue.Queue(maxsize=12)
         w, h = size
         vf = stream_filters(facts, size, pre_filter)

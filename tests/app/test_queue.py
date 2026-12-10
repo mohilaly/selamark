@@ -3,7 +3,7 @@ its place, and Render Queue makes them one after another. Only what the window s
 tested here: sources and renders are fakes (conftest)."""
 
 import fake_engine
-from conftest import open_sheet, wait_idle
+from conftest import open_sheet
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu
 
@@ -501,7 +501,6 @@ def test_a_number_still_being_typed_is_taken_before_the_job_is_read(
 ):
     """A typed number is taken at Enter or on leaving its box. Ctrl+R leaves no box: the job was
     made, or queued, with the number the box had before."""
-    from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
     seen = made(monkeypatch)

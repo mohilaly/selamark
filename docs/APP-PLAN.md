@@ -22,7 +22,7 @@ How the app is put together, the engine surface it may call, and the shape of it
 from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
 from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256
 from sela_mark.embed import REFERENCE_NOT_SAVED
-from sela_mark.reference import opened, sweep, status, make, Status
+from sela_mark.reference import opened, sweep, status, make, Status, pid_alive
 from sela_mark.detect import detect, Result, Evidence, mark_residual, mark_given, recipient_code
 from sela_mark.detect import exact_result, activity_track, Memo
 from sela_mark.film import look, lined_up, enough, partial, same_picture, telling, looked_at, Lineup
@@ -52,6 +52,7 @@ opened(manifest_path) -> ContextManager[Path]   # the reference unencrypted, in 
                                            # ReferenceDamaged if it is not this job's as saved; FileNotFoundError if gone
 sweep(root=None) -> list[Path]             # removes what a killed run left of an opened reference; call at start
 status(manifest_path) -> Status            # NONE, SAVED, MISSING or DAMAGED (size), at a glance, nothing decrypted
+pid_alive(pid) -> bool                     # whether a process is running, asked without touching it (os.kill would end it on Windows)
 make(manifest_path, original=None, progress=None, cancel=None, force=False) -> dict
                                            # saves one for an older job from its original (checked by SHA-256);
                                            # the key file is replaced whole, never written in place

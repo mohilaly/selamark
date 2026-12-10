@@ -34,7 +34,6 @@ from scipy.signal import (
     csd,
     fftconvolve,
     get_window,
-    istft,
     resample,
     resample_poly,
     sosfiltfilt,
@@ -125,7 +124,7 @@ def _frames_at(x: np.ndarray, x0: int, rate: int, k0: int, k1: int) -> np.ndarra
 
 def _samples_at(X: np.ndarray, k0: int, rate: int, a: int, b: int) -> np.ndarray:
     """Samples a to b - 1 of the inverse STFT of frames X (bins, frames) numbered from k0, as
-    `_istft` of the whole sound gives them; X must hold every frame that reaches those samples
+    scipy's `istft` of the whole sound (Hann window, boundary on) gives them; X must hold every frame that reaches those samples
     (k0 <= a // hop, k0 + frames >= (b - 1) // hop + 2)."""
     n, hp = _frame(rate)
     m = X.shape[1]
@@ -143,15 +142,6 @@ def _stft(x: np.ndarray, rate: int) -> tuple[np.ndarray, np.ndarray]:
     n, hop = _frame(rate)
     f, _, X = stft(x, rate, "hann", n, n - hop, boundary="zeros", padded=True)
     return f, X
-
-
-def _istft(X: np.ndarray, rate: int, length: int) -> np.ndarray:
-    n, hop = _frame(rate)
-    _, x = istft(X, rate, "hann", n, n - hop, boundary=True)
-    out = np.zeros(length)
-    m = min(length, len(x))
-    out[:m] = x[:m]
-    return out
 
 
 def _band(f: np.ndarray) -> slice:
@@ -465,13 +455,6 @@ def coarse_candidates(
     if 1.0 not in picks:
         picks.append(1.0)
     return [(s, tried[s][1], tried[s][0]) for s in picks]
-
-
-def coarse_align(
-    suspect: np.ndarray, original: np.ndarray, rate: int, offset: float | None = None
-) -> tuple[float, float, float]:
-    """(speed, offset s, peak) of the best envelope lineup: see `coarse_candidates`."""
-    return coarse_candidates(suspect, original, rate, offset)[0]
 
 
 def _bandpass(x: np.ndarray, rate: int) -> np.ndarray:

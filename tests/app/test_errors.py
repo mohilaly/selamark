@@ -9,7 +9,7 @@ from conftest import reencode, wait_idle
 
 from sela_mark import errors
 from selamark_app.engine import explain
-from selamark_app.model import Answer, Phase, ProblemKind, RowStatus, Verdict
+from selamark_app.model import Answer, Phase, ProblemKind, RowStatus
 from selamark_app.prefs import PrefsDialog
 
 NAMED = [
