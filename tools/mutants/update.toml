@@ -112,3 +112,68 @@ file = "selamark_app/update.py"
 old = "        and not (attempt is not None and (attempt / MAC_RESULT).exists())\n"
 new = ""
 tests = ["tests/app/test_updnote_properties.py"]
+
+# ---------- LOCALURL: nothing reaches this computer or the local network ----------
+
+[[mutant]]
+id = "U13"
+rule = "a link's redirect goes only out on the internet, also through IPv4 inside IPv6"
+bug = "an IPv6 address is judged alone, whatever IPv4 address it carries (B021, B331)"
+file = "selamark_app/fetch.py"
+old = "        if inner is not None and not (inner.is_global and not inner.is_multicast):\n            return False\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U14"
+rule = "a link's redirect goes only out on the internet, also through IPv4 inside IPv6"
+bug = "an IPv4 address behind NAT64's 64:ff9b::/96 is not looked at"
+file = "selamark_app/fetch.py"
+old = "if inner is None and n >> 32 in (0, 0x64FF9B << 64):"
+new = "if inner is None and n >> 32 == 0:"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U15"
+rule = "a link's redirect goes only out on the internet"
+bug = "a link's redirect is followed to any address"
+file = "selamark_app/fetch.py"
+old = "        if self.refuse_local and not address_ok(parts.hostname):\n            raise FetchError(LOCAL_WORDS)\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U16"
+rule = "the update check reaches the local stand-in only from a request that started on it"
+bug = "GitHub's API can redirect the check to this computer (B057, B295)"
+file = "selamark_app/update.py"
+old = "if not allowed_api_url(target) or (_local(target) and not _local(req.full_url)):"
+new = "if not allowed_api_url(target):"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U17"
+rule = "a download from the stand-in is redirected only within the stand-in"
+bug = "a download is sent on to any port on this computer"
+file = "selamark_app/update.py"
+old = "        return _local(target) and port == urllib.parse.urlsplit(source).port\n"
+new = "        return _local(target)\n"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U18"
+rule = "Get It opens only a release's page"
+bug = "any address under /releases/ is opened, a download among them (B211)"
+file = "selamark_app/update.py"
+old = "_PAGE = re.compile(re.escape(RELEASES_PAGE) + r\"/(?:latest|tag/[A-Za-z0-9][A-Za-z0-9._+-]*)\")"
+new = "_PAGE = re.compile(re.escape(RELEASES_PAGE) + r\"/.*\")"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U19"
+rule = "a download is redirected only to GitHub's file hosts"
+bug = "a download is redirected to any host over HTTPS"
+file = "selamark_app/update.py"
+old = "        and parts.hostname in DOWNLOAD_HOSTS\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
