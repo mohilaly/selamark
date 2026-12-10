@@ -111,9 +111,13 @@ def bench_table():
 
 
 @settings(max_examples=1000, deadline=None)
-@given(st.one_of(st.floats(-60.0, 0.0), st.integers(-60, 0).flatmap(lambda n: st.floats(n - 0.5, n + 0.5))))
+@given(
+    st.one_of(
+        st.floats(-60.0, 0.0), st.integers(-60, 0).flatmap(lambda n: st.floats(n - 0.5, min(0.0, n + 0.5)))
+    )
+)
 def test_the_bench_table_never_states_a_bound_tighter_than_measured(b):
     """Rule: the bench table writes a log10 bound b as 10^k with k at least b and less than b + 1.
     Harm: the README claims a bound up to ten times stronger than the bench measured."""
     k = int(bench_table().bound_words(b).removeprefix("10^"))
-    assert b <= k < b + 1, (b, k)
+    assert k - 1 < b <= k, (b, k)  # no b + 1: it rounds
