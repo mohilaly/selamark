@@ -1048,3 +1048,12 @@ new = '''
             text = s.footer.format(name=f"⁨{name}⁩")
 '''
 tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]
+
+[[mutant]]
+id = "E93"
+rule = "every path a loaded key file names can be handed to the file system on every system"
+bug = "a path holding a lone surrogate loads, and os.stat of it raises on macOS and Linux"
+file = "sela_mark/embed.py"
+old = "        p.encode(\"utf-8\", \"surrogateescape\")"
+new = "        p.encode(\"utf-8\", \"surrogatepass\")"
+tests = ["tests/test_keyfile_properties.py::test_every_path_a_loaded_key_file_names_can_be_handed_to_the_file_system"]
