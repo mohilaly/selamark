@@ -550,11 +550,11 @@ def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray
 # registration reused after a failed one and the examples kept are exactly those of a one-by-one
 # read.
 
-# A trace that reads fewer frames than this reads them here: 48 is about 4 s of a fine-pattern film
-# at 24 fps (6 of a segment's 12 frames are read). On a 20-core machine, warm cache, a 2 s clip (24
-# frames) traced in the same time on workers or here; a 5 s clip (60) in 8.5 s instead of 13.2 s, a
-# 10 s clip (120) in 11 s instead of 26 s.
-POOL_MIN_FRAMES = 48
+# A trace that reads fewer frames than this reads them here: 72 is 6 s of a fine-pattern film at 24 fps
+# (6 of a segment's 12 frames are read). Measured, warm cache, workers against here: on a 14-core Mac
+# a 5 s clip (60 frames) took 5.0 s against 4.6 s, a 6 s clip (72) 4.0 s against 5.0 s, a 10 s clip
+# (120) 7.1 s against 10.4 s; on a 20-core Linux machine a 10 s clip took 11 s against 26 s.
+POOL_MIN_FRAMES = 72
 
 
 def pool_min_frames() -> int:
