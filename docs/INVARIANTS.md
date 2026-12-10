@@ -33,18 +33,23 @@ y = tanh(z / κ)). Recipient r's score is
    (`search.search`: the file's hash, the film's motion and pictures, and the file's name).
 2. *An innocent's codeword is independent of the evidence.* Recipient r's copy was not used, so the
    file holds nothing of r's codeword; given the biases, X^(r) is independent of y. (This rests on
-   HMAC-SHA256 behaving as a random function of the label: an assumption about the hash, not a test.)
+   HMAC-SHA256 behaving as a random function of the label, and on the PCG64 stream it seeds
+   (`keys._words`) giving bits as good as independent: assumptions about the hash and the generator,
+   not a test.)
 3. *Chernoff.* For any λ ≥ 0, P(S_r ≥ s | y, p) ≤ e^(−λs) · Π_i E[e^(λ y_i w_i(X_i))]
    = e^(−λs) · Π_i (p_i e^(λ y_i √((1−p_i)/p_i)) + (1 − p_i) e^(−λ y_i √(p_i/(1−p_i)))).
    `keys.log10_false_alarm_bound` computes the logarithm of this right-hand side with `logaddexp` (no
    underflow) and minimises it over λ in [0, 50]. Every λ gives a valid bound, so a minimiser that
-   stops short only makes the bound weaker, never wrong; the result is capped at 0 (a chance of 1).
-4. *From a bound at one score to a naming rule.* Write B(s) for the bound the code computes and
-   B*(s) for the infimum over λ. B(s) ≥ B*(s) for every s, and B* falls as s rises. So
+   stops short only makes the bound weaker, never wrong; the result, a log10, is capped at 0 (a
+   chance of 1).
+4. *From a bound at one score to a naming rule.* Write B(s) for the bound on the chance, a number in
+   (0, 1], whose log10 the code returns (B(s) = 10^`log10_false_alarm_bound`), and B*(s) for the
+   infimum over λ. B(s) ≥ B*(s) for every s, and B* falls as s rises. So
    {B(S) ≤ α} ⊆ {B*(S) ≤ α} = {S ≥ s*} for the smallest s* with B*(s*) ≤ α, and
    P(B(S) ≤ α) ≤ P(S ≥ s*) ≤ B*(s*) ≤ α.
 5. *Every recipient, every job.* A job with N recipients names r when B(S_r) ≤ ε / (N · k), where k
-   is the number of jobs the search planned to read (`detect`: `bar = log10 ε − log10 N − log10 k`).
+   is the number of jobs the search planned to read. The code compares the logs: r is named when
+   `log10_false_alarm_bound` ≤ `bar` = log10 ε − log10 N − log10 k (`detect`).
    k is fixed before the first job is read (`search._search`: `k = len(plan)`). By the union bound over
    the at most N innocents of each of the k jobs, P(anyone innocent named) ≤ Σ_jobs N · ε/(N·k) = ε.
    A file found to be an issued copy byte for byte is named by its SHA-256 instead, with no chance
