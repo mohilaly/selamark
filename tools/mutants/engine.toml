@@ -1,0 +1,245 @@
+# Engine bugs fixed earlier, put back one at a time: each mutant's property tests must fail.
+# Run: uv run python tools/mutants.py E01 E02 ... ; old: the text replaced (exactly once in file).
+
+# ---- picture chains (tests/test_chain_properties.py) ----
+
+[[mutant]]
+id = "E01"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "a filter that writes files (metadata) is on the allowed list"
+file = "sela_mark/video.py"
+old = '"bwdif", "fps", "crop", "setpts", "scale", "format",'
+new = '"bwdif", "fps", "crop", "setpts", "scale", "format", "metadata",'
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E02"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "the file= option is allowed on an allowed filter"
+file = "sela_mark/video.py"
+old = '{"file", "filename",'
+new = '{"filename",'
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E03"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "quotes and semicolons are allowed in a chain"
+file = "sela_mark/video.py"
+old = '''_CHAIN_SIGNS = re.compile(r"[A-Za-z0-9_ .,:=+\-*/()@#^]*")'''
+new = '''_CHAIN_SIGNS = re.compile(r"[A-Za-z0-9_ .,:=+\-*/()@#^';]*")'''
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E04"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "a file option written in capitals (FILE=) passes"
+file = "sela_mark/video.py"
+old = "if key.strip().lower() in FILE_OPTIONS:"
+new = "if key.strip() in FILE_OPTIONS:"
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E05"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "an option whose value holds another = passes"
+file = "sela_mark/video.py"
+old = 'if not _OPTION_NAME.fullmatch(key) or "=" in value:'
+new = "if not _OPTION_NAME.fullmatch(key):"
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E06"
+rule = "a key file loads only when each of its chains may run"
+bug = "a key file's chains are not checked as it loads (0.14.0)"
+file = "sela_mark/embed.py"
+old = '''            if why := chain_problem(chain):
+                raise DamagedKeyFile(f"its picture filters can't be used: {why}.")'''
+new = "            pass"
+tests = ["tests/test_chain_properties.py::test_a_key_file_loads_only_when_each_of_its_chains_may_run"]
+
+[[mutant]]
+id = "E07"
+rule = "a key file loads only when each of its chains may run"
+bug = "the saved reference's chain is not checked as the key file loads"
+file = "sela_mark/embed.py"
+old = '            chains.append(self.reference["chain"])'
+new = "            pass"
+tests = ["tests/test_chain_properties.py::test_a_key_file_loads_only_when_each_of_its_chains_may_run"]
+
+[[mutant]]
+id = "E08"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the frame reader runs any chain it is given"
+file = "sela_mark/video.py"
+old = "    check_chain(chain)  # never a chain SELAMARK does not run, whoever made it"
+new = "    pass"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E09"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the frame grabber runs any Pre-filter it is given"
+file = "sela_mark/video.py"
+old = "    check_chain(chain)\n    vf = "
+new = "    vf = "
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E10"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the reference writer runs any chain it is given"
+file = "sela_mark/reference.py"
+old = "    check_chain(chain)\n    out_path = Path(out_path)"
+new = "    out_path = Path(out_path)"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E11"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "embed checks its chain only when the first frame is read, after its encoders started"
+file = "sela_mark/embed.py"
+old = "    check_chain(chain)  # and one SELAMARK does not run"
+new = "    pass  # and one SELAMARK does not run"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E12"
+rule = "the Pre-filter field names every chain SELAMARK does not run"
+bug = "a Pre-filter is not checked when the bundled ffmpeg's filters can't be read"
+file = "selamark_app/model.py"
+old = "    if not text.strip():\n        return None\n    missing = ["
+new = "    if not text.strip() or have is None:\n        return None\n    missing = ["
+tests = ["tests/test_chain_properties.py::test_the_pre_filter_field_names_every_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E13"
+rule = "the filters of any chain are read by name, in order"
+bug = "a chain is split at every comma, also inside quotes and labels"
+file = "sela_mark/video.py"
+old = '        elif not quoted and not label and c in ",;":'
+new = '        elif c in ",;":'
+tests = ["tests/test_chain_properties.py::test_the_filters_of_any_chain_are_read_by_name_in_order"]
+
+[[mutant]]
+id = "E14"
+rule = "every chain SELAMARK writes may run"
+bug = "setpts, which a saved reference is read with, is not on the allowed list"
+file = "sela_mark/video.py"
+old = '"bwdif", "fps", "crop", "setpts", "scale",'
+new = '"bwdif", "fps", "crop", "scale",'
+tests = ["tests/test_chain_properties.py::test_every_chain_selamark_writes_may_run"]
+
+# ---- loading a key file (tests/test_keyfile_properties.py) ----
+
+[[mutant]]
+id = "E15"
+rule = "any file is a job or a damaged key file"
+bug = "a key file that is not JSON or not text raises a bare built-in error"
+file = "sela_mark/embed.py"
+old = "        except (ValueError, TypeError, KeyError) as e:  # not JSON, not text, or not a job's fields"
+new = "        except DamagedKeyFile as e:"
+tests = ["tests/test_keyfile_properties.py::test_any_file_is_a_job_or_a_damaged_key_file"]
+
+[[mutant]]
+id = "E16"
+rule = "a key file loads only if every step can use it"
+bug = "a frame rate that is no fraction above 0 loads"
+file = "sela_mark/embed.py"
+old = """            if not isinstance(self.fps, str) or not Fraction(self.fps) > 0:
+                bad.append("fps")"""
+new = "            pass"
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_with_any_one_field_changed_loads_only_if_every_step_can_use_it"]
+
+[[mutant]]
+id = "E17"
+rule = "a path a key file names loads only without a control character"
+bug = "a control character in the original's path loads (NUL stopped the thumbnails)"
+file = "sela_mark/embed.py"
+old = "or not self.source or _CONTROL.search(self.source):"
+new = "or not self.source:"
+tests = ["tests/test_keyfile_properties.py::test_a_path_a_key_file_names_loads_only_without_a_control_character"]
+
+[[mutant]]
+id = "E18"
+rule = "a path a key file names loads only without a control character"
+bug = "a control character in a copy's file name loads"
+file = "sela_mark/embed.py"
+old = "            and not _CONTROL.search(r.file)\n"
+new = ""
+tests = ["tests/test_keyfile_properties.py::test_a_path_a_key_file_names_loads_only_without_a_control_character"]
+
+[[mutant]]
+id = "E19"
+rule = "a key file loads only if every step can use it"
+bug = "the original's path is not checked (source null stopped a search)"
+file = "sela_mark/embed.py"
+old = "        if not isinstance(self.source, str) or not self.source or _CONTROL.search(self.source):\n            bad.append(\"source\")\n"
+new = ""
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_with_any_one_field_changed_loads_only_if_every_step_can_use_it"]
+
+[[mutant]]
+id = "E20"
+rule = "only a named other scheme is called another scheme"
+bug = "an empty scheme is called another scheme"
+file = "sela_mark/embed.py"
+old = 'if not isinstance(d.get("scheme", SCHEME), str) or not d.get("scheme", SCHEME):'
+new = 'if not isinstance(d.get("scheme", SCHEME), str):'
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E21"
+rule = "only a named other scheme is called another scheme"
+bug = "a scheme that is no name (null, a list) is called another scheme"
+file = "sela_mark/embed.py"
+old = 'if not isinstance(d.get("scheme", SCHEME), str) or not d.get("scheme", SCHEME):'
+new = 'if d.get("scheme", SCHEME) == "":'
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E22"
+rule = "only a named other scheme is called another scheme"
+bug = "a key file of another scheme is read as this one"
+file = "sela_mark/embed.py"
+old = """            if d.get("scheme", SCHEME) != SCHEME:
+                raise OtherScheme(d["scheme"], SCHEME)
+"""
+new = """            d.pop("scheme", None)
+"""
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E23"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "no hidden-mark setting is checked"
+file = "sela_mark/embed.py"
+old = '    bad = [k for k in ("tiles_x", "tiles_y") if present(k) and not whole(s[k], 1, 64)]'
+new = "    return []"
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E24"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "true and false pass as whole numbers"
+file = "sela_mark/embed.py"
+old = "        return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi"
+new = "        return isinstance(v, int) and lo <= v <= hi"
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E25"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "a Tardos cutoff of 1/2 or more passes"
+file = "sela_mark/embed.py"
+old = 'and 0 < s["tardos_cutoff"] < 0.5):'
+new = 'and 0 < s["tardos_cutoff"]):'
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E26"
+rule = "a key file that names nobody is refused before anything is read"
+bug = "a trace reads on with a key file that names nobody"
+file = "sela_mark/detect.py"
+old = "    if not m.recipients:  # a key file reserved by a render that never finished (embed.publish)\n"
+new = "    if False:\n"
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_that_names_nobody_is_refused_before_anything_is_read"]
