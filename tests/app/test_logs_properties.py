@@ -20,7 +20,9 @@ from selamark_app import runner
 
 @settings(max_examples=60, deadline=None)
 @given(
-    st.lists(st.integers(0, 10**6), unique=True, max_size=runner.KEEP_LOGS + 8),
+    st.lists(
+        st.integers(0, 10**6), unique=True, min_size=runner.KEEP_LOGS - 3, max_size=runner.KEEP_LOGS + 8
+    ),  # around the cap
     st.lists(
         st.sampled_from(["app-20260101-000000.log", "notes.txt", "engine-x.txt", "my.log"]), unique=True
     ),

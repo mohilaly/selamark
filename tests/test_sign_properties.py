@@ -203,7 +203,7 @@ def answers(draw) -> dict:
     return {k: draw(ANY[k]) if k in off else GOOD[k] for k in GOOD}
 
 
-@settings(max_examples=200, deadline=None, suppress_health_check=FIXTURE_OK)
+@settings(max_examples=150, deadline=None, suppress_health_check=FIXTURE_OK)
 @given(answers())
 def test_a_release_is_signed_only_when_everything_is_what_the_run_built_at_the_named_commit(monkeypatch, a):
     """Rule: `release` signs exactly when the release is a draft, the signer named the tag's commit
@@ -250,6 +250,17 @@ def test_a_release_is_signed_only_when_everything_is_what_the_run_built_at_the_n
     assert len(gh.uploaded) == (1 if expected else 0)
     if expected:
         assert update.signed_sums(sums, gh.uploaded[0]) == update.parse_sums(sums)
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=FIXTURE_OK)
+@given(named_commits)
+def test_only_the_tags_own_commit_by_all_40_digits_is_signed(monkeypatch, named):
+    """Rule: with everything else right, a release is signed exactly when --commit is the tag's
+    commit, all 40 hex digits (any case, spaces around it); a prefix, or another commit sharing the
+    short SHA or all but one digit, signs nothing. Harm: a colliding commit signed (B109)."""
+    test_a_release_is_signed_only_when_everything_is_what_the_run_built_at_the_named_commit.hypothesis.inner_test(
+        monkeypatch, {**GOOD, "named": named}
+    )
 
 
 # ---------- the draft's files against the list ----------

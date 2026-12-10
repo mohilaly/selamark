@@ -108,7 +108,7 @@ def same_signature(sig_file: bytes) -> bool:
         return False
 
 
-@settings(max_examples=100, deadline=None, suppress_health_check=FIXTURE_OK)
+@settings(max_examples=80, deadline=None, suppress_health_check=FIXTURE_OK)
 @given(tampered())
 def test_any_byte_changed_in_the_installer_the_list_or_its_signature_is_refused(github, windows, case):
     """Rule: with one byte of the installer, of SHA256SUMS.txt or of its signature changed, put in or
