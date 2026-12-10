@@ -260,3 +260,50 @@ file = "bench/strength_table.py"
 old = "    return f\"10^{math.ceil(log10_bound)}\""
 new = "    return f\"10^{round(log10_bound)}\""
 tests = ["tests/app/test_odds_properties.py::test_the_bench_table_never_states_a_bound_tighter_than_measured"]
+
+# ---- ISOLATE: one job's trouble stays that job's
+
+[[mutant]]
+id = "S29"
+rule = "a fault in one job's mark read is that job's alone"
+bug = "a fault nobody foresaw (TypeError from one key file) stops the whole search"
+file = "selamark_app/search.py"
+old = "        except Exception as e:  # a fault nobody foresaw: still this job's only, kept whole in the log"
+new = "        except ZeroDivisionError as e:  # a fault nobody foresaw: still this job's only, kept whole in the log"
+tests = ["tests/app/test_isolate_properties.py::test_a_fault_in_one_jobs_mark_read_is_that_jobs_alone"]
+
+[[mutant]]
+id = "S30"
+rule = "a failure in one job's film step is that job's alone"
+bug = "one job's unreadable original stops the search (T4)"
+file = "selamark_app/search.py"
+old = "        except FAILURES as e:  # this job's film only: the others are still compared"
+new = "        except EngineError as e:  # this job's film only: the others are still compared"
+tests = ["tests/app/test_isolate_properties.py::test_a_failure_in_one_jobs_film_step_is_that_jobs_alone"]
+
+[[mutant]]
+id = "S31"
+rule = "a cache that cannot be written never changes the answer"
+bug = "a full drive or a file where the cache folder should be stops the search"
+file = "selamark_app/search.py"
+old = "            _write(path, data)\n        except OSError as e:"
+new = "            _write(path, data)\n        except ZeroDivisionError as e:"
+tests = ["tests/app/test_isolate_properties.py::test_a_cache_that_cannot_be_written_never_changes_the_answer"]
+
+[[mutant]]
+id = "S32"
+rule = "a checks log that cannot be written never changes a verdict"
+bug = "a read-only keys folder stops the search (R3b)"
+file = "selamark_app/search.py"
+old = "    except OSError as e:\n        return engine.trace_outcome(res, {}, 0, earlier, unread), ("
+new = "    except FileNotFoundError as e:\n        return engine.trace_outcome(res, {}, 0, earlier, unread), ("
+tests = ["tests/app/test_isolate_properties.py::test_a_checks_log_that_cannot_be_read_or_written_never_changes_a_verdict"]
+
+[[mutant]]
+id = "S33"
+rule = "a checks log that cannot be read never changes a verdict"
+bug = "a byte that is not UTF-8 in the log throws away an exact verdict (F4b)"
+file = "selamark_app/search.py"
+old = "    except Exception:\n        earlier, unread = (), True"
+new = "    except FileNotFoundError:\n        earlier, unread = (), True"
+tests = ["tests/app/test_isolate_properties.py::test_a_checks_log_that_cannot_be_read_or_written_never_changes_a_verdict"]
