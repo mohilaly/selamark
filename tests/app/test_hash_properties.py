@@ -179,7 +179,7 @@ def test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash(
 @pytest.mark.parametrize("force", [False, True])
 def test_a_track_is_never_made_from_an_original_changed_between_its_samples(force, no_video, monkeypatch):
     """The original's hash is kept (as a render keeps it), no track yet; then the original is changed
-    between its sampled stretches, its size and modified time kept. The film step takes the kept hash,
-    makes the track from the changed file and keeps it under the job's hash: a later search lines the
-    copies up against another film's motion."""
+    between its sampled stretches, its size and modified time kept. The film step must read the file
+    whole before making a track: trusting the kept hash, it made the track from the changed file and
+    kept it under the job's hash, and later searches lined the copies up against another film's motion."""
     read_and_keep("between the samples", "its hash", force, monkeypatch)
