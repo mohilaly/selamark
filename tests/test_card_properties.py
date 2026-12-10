@@ -82,11 +82,6 @@ def test_a_card_stays_on_the_picture_and_its_keep_out_covers_it(name, size, s):
         assert not a[:, w // 2].any(), "the two names meet in the middle"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: at a large card size the footer, set at 90% of the height and not moved in as the "
-    "name and header are, is cut by the bottom edge (an Arabic letter's tail at 353%)",
-)
 @settings(max_examples=120, deadline=None)
 @given(NAMES, SIZES, cards())
 @example(
