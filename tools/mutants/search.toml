@@ -121,3 +121,77 @@ file = "sela_mark/detect.py"
 old = "    if len(same) == 1:\n        meter.finish()\n"
 new = "    if same:\n        meter.finish()\n"
 tests = ["tests/app/test_identical_order_properties.py::test_the_engine_says_exact_copy_only_for_a_hash_one_person_holds"]
+
+# ---- OWNED: clean-up removes or offers only what the run proves its own
+
+[[mutant]]
+id = "S14"
+rule = "a file is a run's own only by its id"
+bug = "a file that merely contains the run id is taken for the run's (F1a)"
+file = "selamark_app/runner.py"
+old = "path.read_bytes().strip() == run.encode(\"ascii\")"
+new = "run.encode(\"ascii\") in path.read_bytes()"
+tests = ["tests/app/test_owned_properties.py"]
+
+[[mutant]]
+id = "S15"
+rule = "a file is a run's own only by its id"
+bug = "any text is taken for a run id"
+file = "selamark_app/runner.py"
+old = "    if not isinstance(run, str) or not RUN_ID.fullmatch(run):\n        return False\n"
+new = "    if not isinstance(run, str):\n        return False\n"
+tests = ["tests/app/test_owned_properties.py::test_a_file_is_a_runs_own_only_by_its_id"]
+
+[[mutant]]
+id = "S16"
+rule = "clean-up hands over exactly the run's own files"
+bug = "every file at the run's names is offered (R7)"
+file = "selamark_app/runner.py"
+old = "        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if owned(p, run):\n"
+new = "        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if p.exists():\n"
+tests = ["tests/app/test_owned_properties.py::test_a_runs_clean_up_hands_over_exactly_its_own_files_each_proved_as_it_is_handed"]
+
+[[mutant]]
+id = "S17"
+rule = "each file is proved the run's as it is handed over"
+bug = "the files are proved once, when the listing begins (F1b)"
+file = "selamark_app/runner.py"
+old = "    for name, staged in names:\n        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if owned(p, run):\n                yield p\n"
+new = "    for p in [p for name, staged in names for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")) if owned(p, run)]:\n        yield p\n"
+tests = ["tests/app/test_owned_properties.py::test_a_runs_clean_up_hands_over_exactly_its_own_files_each_proved_as_it_is_handed"]
+
+[[mutant]]
+id = "S18"
+rule = "a key file is reported kept only when it loads as this job's"
+bug = "a reserved, unfilled key name is reported as a kept key"
+file = "selamark_app/runner.py"
+old = "Kept(key if _usable_key(key, job.job) else None"
+new = "Kept(key if key.is_file() else None"
+tests = ["tests/app/test_owned_properties.py::test_after_a_stop_only_a_published_copy_or_this_jobs_key_file_is_reported_kept"]
+
+[[mutant]]
+id = "S19"
+rule = "a copy is reported kept only when it is not the run's own reservation"
+bug = "a copy's name reserved and never filled is reported as a kept copy"
+file = "selamark_app/runner.py"
+old = "        if p.is_file() and p.stat().st_size > 0 and not owned(p, job.run_id):\n"
+new = "        if p.is_file() and p.stat().st_size > 0:\n"
+tests = ["tests/app/test_owned_properties.py::test_after_a_stop_only_a_published_copy_or_this_jobs_key_file_is_reported_kept"]
+
+[[mutant]]
+id = "S20"
+rule = "at launch only a dead render's files are offered"
+bug = "every recorded render is taken for dead, a running one too (E5b)"
+file = "selamark_app/runner.py"
+old = "        recs.append((path, rec, _running(rec)))\n"
+new = "        recs.append((path, rec, False))\n"
+tests = ["tests/app/test_owned_properties.py::test_at_launch_only_dead_renders_files_are_offered_each_by_its_own_run"]
+
+[[mutant]]
+id = "S21"
+rule = "at launch only a dead render's files are offered"
+bug = "a dead render sharing a job and folder with a running one has its files offered"
+file = "selamark_app/runner.py"
+old = "            if {(rec[\"job\"], rec[\"copies_dir\"]), (rec[\"job\"], rec[\"keys_dir\"])} & busy:\n                continue\n"
+new = ""
+tests = ["tests/app/test_owned_properties.py::test_at_launch_only_dead_renders_files_are_offered_each_by_its_own_run"]
