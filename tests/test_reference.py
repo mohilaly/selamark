@@ -174,6 +174,7 @@ def test_a_key_file_with_a_reference_loads_and_saves_it(tmp_path):
         {**GOOD, "file": "sub\\job.reference"},
         {**GOOD, "file": ""},
         {**GOOD, "file": ".."},
+        {**GOOD, "file": "job\ud800.reference"},  # no file system on macOS or Linux can name it
         {**GOOD, "sha256": "xyz"},
         {**GOOD, "plain_sha256": 5},
         {**GOOD, "size": -1},

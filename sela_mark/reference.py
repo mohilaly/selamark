@@ -156,9 +156,15 @@ def check_field(d) -> list[str]:
     if not isinstance(d, dict):
         return ["reference"]
     bad = [k for k, t in FIELDS.items() if not isinstance(d.get(k), t) or isinstance(d.get(k), bool)]
+    from .embed import usable_path
+
     name = d.get("file")
     if isinstance(name, str) and (
-        not name or name in (".", "..") or any(c in name for c in "/\\:\0") or Path(name).name != name
+        not name
+        or name in (".", "..")
+        or any(c in name for c in "/\\:\0")
+        or Path(name).name != name
+        or not usable_path(name)
     ):
         bad.append("file")
     for k in ("sha256", "plain_sha256"):
