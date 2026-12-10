@@ -1334,15 +1334,22 @@ def detect(
 
     def orig_frame(target: int):
         nonlocal orig_iter, o_idx, o_frame
-        if orig_iter is None or target < o_idx or target - o_idx > 30 * float(fps):
+        # o_frame is frame o_idx of the original, or None when the reader has given nothing since it
+        # (re)started; o_idx is then the frame before the one it started at.
+        if (
+            orig_iter is None
+            or target < o_idx
+            or (target == o_idx and o_frame is None)
+            or target - o_idx > 30 * float(fps)
+        ):
             if orig_iter is not None:
                 orig_iter.close()  # its ffmpeg stops now, not when the reader is collected
             start = max(0, target - 2)
             orig_iter = read_luma(original, chain, osize, start=start / float(fps) if start else None)
-            o_idx = start - 1
+            o_idx, o_frame = start - 1, None
         while o_idx < target:
             f = next(orig_iter, None)
-            if f is None:  # past the original's end: its last frame stays the one at hand
+            if f is None:  # past the original's end: the last frame read stays the one at hand
                 return None
             o_frame, o_idx = f, o_idx + 1
         return o_frame

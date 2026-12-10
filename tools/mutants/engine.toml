@@ -1052,8 +1052,63 @@ tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_wit
 [[mutant]]
 id = "E92"
 rule = "every frame lined up before the original's end is read, its last frame too"
-bug = "a frame asked for past the original's end leaves nothing at hand, so its last frame is not read after it"
+bug = "a frame asked for past the original's end leaves nothing at hand, so its last frame is not read after it (orig_frame as it was)"
 file = "sela_mark/detect.py"
-old = "            f = next(orig_iter, None)\n            if f is None:  # past the original's end: its last frame stays the one at hand\n                return None\n            o_frame, o_idx = f, o_idx + 1"
-new = "            o_frame = next(orig_iter, None)\n            if o_frame is None:\n                return None\n            o_idx += 1"
+old = """
+    def orig_frame(target: int):
+        nonlocal orig_iter, o_idx, o_frame
+        # o_frame is frame o_idx of the original, or None when the reader has given nothing since it
+        # (re)started; o_idx is then the frame before the one it started at.
+        if (
+            orig_iter is None
+            or target < o_idx
+            or (target == o_idx and o_frame is None)
+            or target - o_idx > 30 * float(fps)
+        ):
+            if orig_iter is not None:
+                orig_iter.close()  # its ffmpeg stops now, not when the reader is collected
+            start = max(0, target - 2)
+            orig_iter = read_luma(original, chain, osize, start=start / float(fps) if start else None)
+            o_idx, o_frame = start - 1, None
+        while o_idx < target:
+            f = next(orig_iter, None)
+            if f is None:  # past the original's end: the last frame read stays the one at hand
+                return None
+            o_frame, o_idx = f, o_idx + 1
+        return o_frame
+"""
+new = """
+    def orig_frame(target: int):
+        nonlocal orig_iter, o_idx, o_frame
+        if orig_iter is None or target < o_idx or target - o_idx > 30 * float(fps):
+            if orig_iter is not None:
+                orig_iter.close()  # its ffmpeg stops now, not when the reader is collected
+            start = max(0, target - 2)
+            orig_iter = read_luma(original, chain, osize, start=start / float(fps) if start else None)
+            o_idx = start - 1
+        while o_idx < target:
+            o_frame = next(orig_iter, None)
+            if o_frame is None:
+                return None
+            o_idx += 1
+        return o_frame
+"""
 tests = ["tests/test_read_properties.py::test_the_originals_last_frame_is_read_too"]
+
+[[mutant]]
+id = "E95"
+rule = "each frame is read beside the original frame it lines up with"
+bug = "the original's reader starts again but keeps the frame it had, so a frame is read against another picture"
+file = "sela_mark/detect.py"
+old = "            o_idx, o_frame = start - 1, None\n"
+new = "            o_idx = start - 1\n"
+tests = ["tests/test_read_properties.py::test_every_frame_is_read_beside_the_original_frame_it_lines_up_with"]
+
+[[mutant]]
+id = "E96"
+rule = "every frame lined up within the original is read, after any jump"
+bug = "a frame asked for where the reader started again with nothing read is not read"
+file = "sela_mark/detect.py"
+old = "            or (target == o_idx and o_frame is None)\n"
+new = ""
+tests = ["tests/test_read_properties.py::test_every_frame_is_read_beside_the_original_frame_it_lines_up_with"]
