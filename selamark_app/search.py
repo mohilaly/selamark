@@ -648,7 +648,9 @@ def _films(
             steps.say("film", f"Checking the original film of {j.m.job}")
             trouble = None
             try:
-                actual = memo.sha256(j.original, lambda n: steps.meter.at("film"))
+                # Whole, not the kept hash: a track made here is kept under this hash, and a sample
+                # cannot see a change between its stretches.
+                actual = memo.whole_sha256(j.original, lambda n: steps.meter.at("film"))
             except FAILURES as e:
                 actual, trouble = None, _original_problem(j, e)
             if actual is not None and actual != j.m.source_sha256 and not force:

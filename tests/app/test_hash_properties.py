@@ -172,17 +172,10 @@ def test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash(
     is the job's (or, with "use originals that differ", it is read and said to differ); a film track
     is kept only under the hash of the file it was made from. Harm: a changed original read against
     and someone named; a wrong original's track kept under the job's hash, wrong for every later
-    search. (One case fails today: the test below.)"""
-    if (change, kept) == ("between the samples", "its hash"):
-        return  # test_a_track_is_never_made_from_an_original_changed_between_its_samples
+    search."""
     read_and_keep(change, kept, force, monkeypatch)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search._films trusts a kept hash whose sample still matches and keeps the track made from the "
-    "changed file under the job's hash (the mark read, which hashes the file whole, refuses it)",
-)
 @pytest.mark.parametrize("force", [False, True])
 def test_a_track_is_never_made_from_an_original_changed_between_its_samples(force, no_video, monkeypatch):
     """The original's hash is kept (as a render keeps it), no track yet; then the original is changed
