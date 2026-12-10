@@ -1378,8 +1378,9 @@ def detect(
         seg, frames, fut = pending.popleft()
         for (j, mo, s_frame, o), (H, ev) in zip(frames, fut.result()):
             known[(j, mo)] = H
-            # Reuse the last registration only within 2 s and only on the same unbroken stretch
-            # (no cut or re-edit in between).
+            own = H is not None
+            # Reuse the last registration only within 2 s of the frame it was made on, and only on the
+            # same unbroken stretch (no cut or re-edit in between).
             if H is None and last is not None:
                 lH, lj, lmo = last
                 if j - lj <= 2 * float(fps) and abs((mo - lmo) - (j - lj) * speed) <= 2:
@@ -1387,7 +1388,8 @@ def detect(
                     ev = reader.submit(seg, [(s_frame, o, H, False)])  # its evidence with the one reused
             if H is None:
                 continue
-            last = (H, j, mo)
+            if own:
+                last = (H, j, mo)
             ready.append((j, mo, seg, ev))
         while len(ready) > 6 * reader.depth:
             take()
