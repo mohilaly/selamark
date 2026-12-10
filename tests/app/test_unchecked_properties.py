@@ -163,6 +163,23 @@ def test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone(fates,
         assert w.line.startswith("In the "), ("lead with what the jobs it checked found", w.line)
 
 
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(reads=st.lists(st.sampled_from(["mark not found", "not enough evidence"]), min_size=2, max_size=4))
+def test_an_answer_about_our_film_names_every_job_made_from_it(reads, no_video, monkeypatch):
+    """Rule: when our film's picture matched in several jobs and no mark named anyone, the answer
+    ("too damaged", "our film, no mark") names every one of those jobs. Harm: a clip of a film made
+    into several jobs taken for a copy of the one job named."""
+    fates = [("same", r, False) for r in reads]
+    by_name = {f"job{i}": f for i, f in enumerate(fates)}
+    monkeypatch.setattr(S, "_films", fake_films(by_name))
+    monkeypatch.setattr(S, "detect", fake_detect(by_name))
+    with tempfile.TemporaryDirectory() as tmp:
+        o = searched(Path(tmp), fates)
+        w = words(o, engine.entry_from_manifest(o.manifest, None))
+    assert o.answer in (Answer.DAMAGED, Answer.NOT_OURS), o.answer
+    assert all(name in w.line for name in by_name), w.line
+
+
 GONE = Problem(ProblemKind.MISSING_ORIGINAL, "The original video is not at x.mp4.")
 NOKEY = Problem(ProblemKind.MISSING_KEY, "Its key file was not found at k.json.")
 OWN = Problem(ProblemKind.INPUT, "This job's key file is damaged.")
