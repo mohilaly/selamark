@@ -185,7 +185,11 @@ def main_run(a: argparse.Namespace) -> int:
     if not doc["ok"]:
         print("doctor failed: not driving", file=sys.stderr)
         return 2
-    want = list(JOURNEYS) if not a.only else [j for j in JOURNEYS if j in set(a.only.split(","))]
+    asked = set(a.only.split(",")) if a.only else set(JOURNEYS)
+    if asked - set(JOURNEYS):
+        print(f"no such journey: {', '.join(sorted(asked - set(JOURNEYS)))}", file=sys.stderr)
+        return 2
+    want = [j for j in JOURNEYS if j in asked]
     t0 = time.monotonic()
     results = Run(ev, scratch, doc["ffmpeg"]).go(want)
     summary = dict(
@@ -526,6 +530,14 @@ class Run:
         j.check("the job is in the library", [e.manifest for e in self.w.library.entries] == [o.manifest])
         j.shown.update(job=self.job, page=self.labels(m)[:40])
 
+    def the_leak(self) -> Path:
+        """The second copy re-encoded smaller, made once, by the first journey that needs it (so
+        --only evidence, report or watch has it without the trace journey)."""
+        leak = self.media / "leak.mp4"
+        if not leak.exists():
+            self.reencode(self.copies[1], leak, "-ss", "1", "-vf", "scale=480:-2")
+        return leak
+
     def j_trace(self, j: Journey) -> None:
         """An exact copy, a re-encoded clip, an unmarked file."""
         shown = j.shown
@@ -536,7 +548,7 @@ class Run:
             self.outcome_said(),
         )
         j.check("the card says who", "Name Three" in card["head"], card["head"])
-        self.leak = self.reencode(self.copies[1], self.media / "leak.mp4", "-ss", "1", "-vf", "scale=480:-2")
+        self.leak = self.the_leak()
         shown["reencoded"] = card = self.drop_trace(j, self.leak)
         j.check(
             "a re-encoded clip names the right person",
@@ -557,7 +569,7 @@ class Run:
     def j_evidence(self, j: Journey) -> None:
         """Show Evidence: the suspect and the original side by side; Reveal Hidden Mark."""
         t = self.w.trace
-        self.drop_trace(j, self.leak)
+        self.drop_trace(j, self.the_leak())
         j.need(
             "the leak names Name Two", self.outcome_said() == ("match", ("Name Two",)), self.outcome_said()
         )
@@ -592,7 +604,7 @@ class Run:
         """Export PDF Report: a file written, not empty, that says the answer."""
         t = self.w.trace
         if self.outcome_said() != ("match", ("Name Two",)):
-            self.drop_trace(j, self.leak)
+            self.drop_trace(j, self.the_leak())
         folder = self.ev / "reports"
         before = set(folder.glob("*.pdf"))
         self.click(t, "Export PDF Report")
@@ -810,7 +822,7 @@ class Run:
         j.shown["watching"] = t.watch_label.text()
         landed = folder / "landed.mp4"
         tmp = self.media / "landing.part"
-        shutil.copyfile(self.leak, tmp)
+        shutil.copyfile(self.the_leak(), tmp)
         tmp.rename(landed)  # lands whole, as a finished download does
 
         def runs() -> list:
