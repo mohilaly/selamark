@@ -1048,3 +1048,12 @@ new = '''
             text = s.footer.format(name=f"⁨{name}⁩")
 '''
 tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]
+
+[[mutant]]
+id = "E90"
+rule = "any file imported as a sheet gives names without an error"
+bug = "a sheet whose lines end in a carriage return alone (Excel for Mac's CSV) stops Import File"
+file = "selamark_app/model.py"
+old = "    text = text.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")\n"
+new = "\n"
+tests = ["tests/app/test_probe_properties.py"]

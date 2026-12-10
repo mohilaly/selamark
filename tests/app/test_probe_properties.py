@@ -10,7 +10,6 @@ import csv
 import io
 import re
 
-import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
@@ -102,11 +101,6 @@ def test_any_text_pasted_gives_names_without_an_error(text):
     assert all(n and n == clean_name(n) for n in names)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: a sheet whose lines end in a carriage return alone (Excel for Mac's CSV "
-    "(Macintosh)) raises csv.Error, which Import File does not catch (mark_page.import_names catches OSError)",
-)
 @settings(max_examples=300, deadline=None)
 @given(st.text(max_size=200))
 @example("Name\rName One\rName Two\r")
