@@ -207,3 +207,39 @@ file = "selamark_app/mark_page.py"
 old = "QueueRun(list(self.queue), len(self.queue))"
 new = "QueueRun(self.queue, len(self.queue))"
 tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I70"
+rule = "an opened reference's plain copy is gone once its block has ended"
+bug = "the plain copy is left in the temporary folder after the trace"
+file = "sela_mark/reference.py"
+old = "        yield path\n    finally:\n        _remove(folder)"
+new = "        yield path\n    finally:\n        pass"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I71"
+rule = "a sweep never removes a reference a live run holds"
+bug = "a sweep removes every run's reference but this process's"
+file = "sela_mark/reference.py"
+old = "        if pid is not None and (pid == os.getpid() or _alive(pid)):"
+new = "        if pid is not None and pid == os.getpid():"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I72"
+rule = "a sweep never removes a reference being opened this moment"
+bug = "a folder with no owner yet is removed at once"
+file = "sela_mark/reference.py"
+old = "                if time.time() - folder.stat().st_mtime < 60:"
+new = "                if False:"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I73"
+rule = "a sweep removes every folder a run that is gone left"
+bug = "a folder whose owner is unreadable is kept forever"
+file = "sela_mark/reference.py"
+old = "        if pid is not None and (pid == os.getpid() or _alive(pid)):"
+new = "        if pid is None or pid == os.getpid() or _alive(pid):"
+tests = ["tests/test_reference_properties.py"]
