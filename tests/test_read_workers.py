@@ -317,3 +317,19 @@ def test_each_worker_does_its_sums_on_one_thread(monkeypatch):
         "a read in this process changes nothing"
     )
     r.close()
+
+
+def test_a_clip_of_a_few_seconds_is_read_on_the_workers(monkeypatch):
+    """A read of a few seconds' frames (60: a 5 s clip at 24 fps with the fine pattern) ran in the
+    engine's own process, one frame after another: on a 20-core machine a 10 s clip took 26 s to trace,
+    11 s on the workers, with the same numbers (test_reading_on_workers_gives_every_number_a_one_by_one_read_gives).
+    Only a read too short to pay for starting the workers stays here."""
+    monkeypatch.setenv("SELAMARK_READ_WORKERS", "4")
+    monkeypatch.delenv("SELAMARK_POOL_MIN_FRAMES", raising=False)
+    r = dt._SegmentReader(
+        60, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32)
+    )
+    try:
+        assert r.pool is not None
+    finally:
+        r.close()
