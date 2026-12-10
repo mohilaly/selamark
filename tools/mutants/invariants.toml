@@ -180,3 +180,30 @@ file = "selamark_app/runner.py"
 old = "            self._proc.kill()\n            self._proc.join(5)\n            return events + self._begin_cleanup(now, CancelledEv)"
 new = "            return events"
 tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I60"
+rule = "a job leaves the render queue only once its copies are made"
+bug = "a job that failed or was cancelled leaves the queue too"
+file = "selamark_app/mark_page.py"
+old = "        if isinstance(ev, Finished) or self._made_anyway:\n            run.made.append(run.current)"
+new = "        if True:\n            run.made.append(run.current)"
+tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I61"
+rule = "the render queue never makes a job twice"
+bug = "a job stopped hard with every copy and its key in place stays in the queue (fixed in 0.10)"
+file = "selamark_app/mark_page.py"
+old = "        if isinstance(ev, Finished) or self._made_anyway:"
+new = "        if isinstance(ev, Finished):"
+tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I62"
+rule = "a job leaves the render queue only once its copies are made"
+bug = "Render Queue takes each job out of the queue as it starts it"
+file = "selamark_app/mark_page.py"
+old = "QueueRun(list(self.queue), len(self.queue))"
+new = "QueueRun(self.queue, len(self.queue))"
+tests = ["tests/app/test_queue_properties.py"]
