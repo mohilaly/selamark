@@ -695,3 +695,92 @@ new = '''
             lock.unlink(missing_ok=True)
 '''
 tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+# ---- what a trace says (tests/test_verdict_properties.py) ----
+
+[[mutant]]
+id = "E62"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "a read too short to name anyone says no match"
+file = "sela_mark/detect.py"
+old = '''
+    if not could_name:
+        return "not enough evidence"
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there"]
+
+[[mutant]]
+id = "E63"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "no match is said whether or not the mark is there"
+file = "sela_mark/detect.py"
+old = '''
+    if presence >= PRESENT:
+'''
+new = '''
+    if True:
+'''
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there"]
+
+[[mutant]]
+id = "E64"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "a file that nearly names someone is called mark not found"
+file = "sela_mark/detect.py"
+old = '''
+    if best_log10 <= FOUND_LOG10 - math.log10(max(1, n_rec)):
+        return "not enough evidence"
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there", "tests/test_verdict_properties.py::test_a_stronger_score_never_makes_a_mark_look_absent"]
+
+[[mutant]]
+id = "E65"
+rule = "every bit read is shown with its sign"
+bug = "a bit read faintly is rounded to 0, shown as not read"
+file = "sela_mark/detect.py"
+old = '''
+    return np.where((s == 0) & (y != 0), np.copysign(0.001, y), s)
+'''
+new = '''
+    return s
+'''
+tests = ["tests/test_verdict_properties.py::test_every_bit_read_is_shown_with_its_sign"]
+
+[[mutant]]
+id = "E66"
+rule = "an exact copy is named only when its hash is one recipient's alone"
+bug = "a file identical to several issued copies is named as the first"
+file = "sela_mark/detect.py"
+old = '''
+    if len(same) == 1:
+'''
+new = '''
+    if same:
+'''
+tests = ["tests/test_verdict_properties.py::test_an_exact_copy_is_named_only_when_its_hash_is_one_recipients_alone"]
+
+[[mutant]]
+id = "E67"
+rule = "a trace keeps to an error chance of at most one in a hundred"
+bug = "any error chance is taken"
+file = "sela_mark/detect.py"
+old = '''
+    if not (0 < epsilon <= 1e-2):
+        raise ValueError("epsilon must be in (0, 0.01]")
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_a_trace_keeps_to_an_error_chance_of_at_most_one_in_a_hundred"]
+
+[[mutant]]
+id = "E68"
+rule = "a trace keeps to an error chance of at most one in a hundred"
+bug = "the chance may be split over no tests at all"
+file = "sela_mark/detect.py"
+old = '''
+    if tests < 1:
+        raise ValueError("tests must be at least 1")
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_a_trace_keeps_to_an_error_chance_of_at_most_one_in_a_hundred"]
