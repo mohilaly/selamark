@@ -278,7 +278,7 @@ def test_every_frame_lined_up_before_the_originals_end_is_read_whatever_comes_be
 
 @settings(max_examples=60, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
 @given(recuts(), SHARE)
-@example((np.array([37, 38, 39, 55, 39, 38]), 96), (40 - SF) / (96 - SF))  # 39 again after 55: not read
+@example((np.array([37, 38, 39, 55, 39, 38]), 96), (40 - SF) / (96 - SF))  # 39 again after 55: once not read
 def test_the_originals_last_frame_is_read_too(folder, monkeypatch, cut, share):
     """As above, for the original's last frame as well. Harm: one frame of evidence is lost."""
     mapping, n_frames = cut
