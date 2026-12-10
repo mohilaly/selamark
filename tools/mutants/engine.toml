@@ -471,3 +471,148 @@ new = '''
     if False:
 '''
 tests = ["tests/test_reader_properties.py::test_a_sound_decode_that_fails_part_way_never_passes_for_the_whole_track"]
+
+# ---- what embed refuses, and the names it gives (tests/test_embed_guard_properties.py) ----
+
+[[mutant]]
+id = "E44"
+rule = "the key file never goes into the folder of copies"
+bug = "only a keys folder equal to the copies folder is refused, not one inside it"
+file = "sela_mark/embed.py"
+old = '''
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+'''
+new = '''
+    if keys_dir == out_dir:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_the_key_file_never_goes_into_the_folder_of_copies"]
+
+[[mutant]]
+id = "E45"
+rule = "the key file never goes into the folder of copies"
+bug = "the copies folder is made before the keys folder is checked"
+file = "sela_mark/embed.py"
+old = '''
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+        raise KeysInsideCopies()
+'''
+new = '''
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+        raise KeysInsideCopies()
+'''
+tests = ["tests/test_embed_guard_properties.py::test_the_key_file_never_goes_into_the_folder_of_copies"]
+
+[[mutant]]
+id = "E46"
+rule = "every recipient gets a file name of their own"
+bug = "a copy is named by the job and the name only (v0.1): two names collide"
+file = "sela_mark/embed.py"
+old = '''
+f"{job}_r{i + 1:03d}_{slug(n)}.mp4"'''
+new = '''
+f"{job}_{slug(n)}.mp4"'''
+tests = ["tests/test_embed_guard_properties.py::test_every_recipient_gets_a_file_name_of_their_own"]
+
+[[mutant]]
+id = "E47"
+rule = "a copy's name keeps the letters and digits of any script"
+bug = "only ASCII letters and digits are kept: an Arabic name becomes a hash"
+file = "sela_mark/embed.py"
+old = '''
+s = re.sub(r"[^\w]+|_", "", unicodedata.normalize("NFC", name))'''
+new = '''
+s = re.sub(r"[^A-Za-z0-9]+", "", name)'''
+tests = ["tests/test_embed_guard_properties.py::test_a_copys_name_keeps_the_letters_and_digits_of_any_script"]
+
+[[mutant]]
+id = "E48"
+rule = "a job name is taken only if every file it names stays in its folder"
+bug = "any job name is taken, also one that leads out of its folder"
+file = "sela_mark/embed.py"
+old = '''
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job):
+        raise BadJobName()
+'''
+new = ""
+tests = ["tests/test_embed_guard_properties.py::test_a_job_name_is_taken_only_if_every_file_it_names_stays_in_its_folder"]
+
+[[mutant]]
+id = "E49"
+rule = "a job embed cannot make is refused before any folder or file"
+bug = "embed with no names runs"
+file = "sela_mark/embed.py"
+old = '''
+    if not names:
+        raise ValueError("no recipients'''
+new = '''
+    if False:
+        raise ValueError("no recipients'''
+tests = ["tests/test_embed_guard_properties.py::test_a_job_embed_cannot_make_is_refused_before_any_folder_or_file"]
+
+[[mutant]]
+id = "E50"
+rule = "a job embed cannot make is refused before any folder or file"
+bug = "the copies folder is made before the encoder is checked"
+file = "sela_mark/embed.py"
+old = '''
+    if s.encoder not in ENCODERS:
+'''
+new = '''
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if s.encoder not in ENCODERS:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_a_job_embed_cannot_make_is_refused_before_any_folder_or_file"]
+
+[[mutant]]
+id = "E51"
+rule = "a run never writes over copies or a key file already made"
+bug = "a new run goes on over earlier copies and key file"
+file = "sela_mark/embed.py"
+old = '''
+    if clash:
+        raise WouldOverwrite(clash)'''
+new = '''
+    if False:
+        raise WouldOverwrite(clash)'''
+tests = ["tests/test_embed_guard_properties.py::test_a_run_never_writes_over_copies_or_a_key_file_already_made"]
+
+[[mutant]]
+id = "E52"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a Pre-filter this ffmpeg lacks is found only when the copies fail"
+file = "sela_mark/embed.py"
+old = "    check_filters(chain)  # before any work"
+new = "    pass  # before any work"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E53"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a card setting out of range is not checked before the render"
+file = "sela_mark/embed.py"
+old = "    check_card(s)  # and a card setting out of range, by its own"
+new = "    pass  # and a card setting out of range, by its own"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E54"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a hidden-mark setting no key file could hold is not checked before the render"
+file = "sela_mark/embed.py"
+old = "    if bad := mark_settings_bad(asdict(s)):"
+new = "    if bad := []:"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E55"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a card time too large for a float raises OverflowError"
+file = "sela_mark/embed.py"
+old = '''
+    except OverflowError:  # a whole number too large to be a float
+'''
+new = '''
+    except ZeroDivisionError:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
