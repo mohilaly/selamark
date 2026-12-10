@@ -1,0 +1,369 @@
+# Update, release signing, queue file and link rules: each mutant puts a fixed bug back; its property
+# tests must fail. Run: tools/mutants.py U01 ... (ids U.., one per bug put back).
+
+# ---------- QUEUEFILE: the queue file is data from disk ----------
+
+[[mutant]]
+id = "U01"
+rule = "reading a queue file never raises, whatever JSON it holds"
+bug = "a huge number in the queue file stops the app opening (B075)"
+file = "selamark_app/model.py"
+old = "    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):\n        return None\n\n\n# Output pixels"
+new = "    except (KeyError, TypeError, ValueError, AttributeError):\n        return None\n\n\n# Output pixels"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U02"
+rule = "a job read from the queue file is one the Mark page could have queued"
+bug = "the quality is taken as any number, unchecked (B075)"
+file = "selamark_app/model.py"
+old = "            crf=number(d[\"crf\"], *CRF_RANGE, whole=True),"
+new = "            crf=int(d[\"crf\"]),"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U03"
+rule = "a job read from the queue file holds exactly the names the file lists"
+bug = "names given as one text are read letter by letter (B076)"
+file = "selamark_app/model.py"
+old = "        if not isinstance(d[\"names\"], list):\n            return None\n"
+new = ""
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U04"
+rule = "a job read from the queue file is one the Mark page could have queued"
+bug = "a name that differs from another only in case passes (B076)"
+file = "selamark_app/model.py"
+old = "n == clean_name(n) and name_problem(n, list(names[:i])) is None"
+new = "n == clean_name(n) and n not in names[:i]"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U05"
+rule = "a job read from the queue file holds exactly what the file says"
+bug = "true and false are taken as the numbers 1 and 0"
+file = "selamark_app/model.py"
+old = "            isinstance(v, bool)\n            or not isinstance(v, (int, float))"
+new = "            False\n            or not isinstance(v, (int, float))"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+# ---------- UPDNOTE, UPDSTATE: the hand-over note and the start that reads it ----------
+
+[[mutant]]
+id = "U06"
+rule = "the note names only an attempt folder of the update's own kind"
+bug = "the note's attempt is taken as any text, so a start reads and shows files elsewhere (B095)"
+file = "selamark_app/update.py"
+old = "\"attempt\": attempt if isinstance(attempt, str) and ATTEMPT.fullmatch(attempt) else None,"
+new = "\"attempt\": attempt if isinstance(attempt, str) else None,"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U07"
+rule = "a note over MAX_NOTE bytes is never trusted"
+bug = "the note's size is not checked (B095)"
+file = "selamark_app/update.py"
+old = "        if len(raw) > MAX_NOTE:\n            return {}\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U08"
+rule = "the note's helper is a process id in (0, 2**32)"
+bug = "any whole number is taken as the helper's process id (B095)"
+file = "selamark_app/update.py"
+old = "\"helper\": helper if type(helper) is int and 0 < helper < 1 << 32 else None,"
+new = "\"helper\": helper if isinstance(helper, int) else None,"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U09"
+rule = "an installer still at work is left alone: an older version says nothing and keeps the note"
+bug = "a start at the old version during Setup's work drops the note (B097)"
+file = "selamark_app/update.py"
+old = "    if current != to and working:\n        return None  # the installer"
+new = "    if False:\n        return None  # the installer"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U10"
+rule = "an installer still at work is left alone: no start clears its files"
+bug = "the new version clears the attempt folder while Setup still runs (B101)"
+file = "selamark_app/update.py"
+old = "        if working:\n            with contextlib.suppress(OSError):\n                _write_note(folder, {**note, \"said\": True})\n        else:\n            _cleared(folder)"
+new = "        _cleared(folder)"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U11"
+rule = "an install counts as running only for WORKING_FOR after the hand-over"
+bug = "a recycled process id blocks updates for ever (B104)"
+file = "selamark_app/update.py"
+old = "        and -60 <= time.time() - note[\"at\"] < WORKING_FOR\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U12"
+rule = "a helper that has had its last word is not waited for"
+bug = "the helper's result file is not looked at"
+file = "selamark_app/update.py"
+old = "        and not (attempt is not None and (attempt / MAC_RESULT).exists())\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
+
+# ---------- LOCALURL: nothing reaches this computer or the local network ----------
+
+[[mutant]]
+id = "U13"
+rule = "a link's redirect goes only out on the internet, also through IPv4 inside IPv6"
+bug = "an IPv6 address is judged alone, whatever IPv4 address it carries (B021, B331)"
+file = "selamark_app/fetch.py"
+old = "        if inner is not None and not (inner.is_global and not inner.is_multicast):\n            return False\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U14"
+rule = "a link's redirect goes only out on the internet, also through IPv4 inside IPv6"
+bug = "an IPv4 address behind NAT64's 64:ff9b::/96 is not looked at"
+file = "selamark_app/fetch.py"
+old = "if inner is None and n >> 32 in (0, 0x64FF9B << 64):"
+new = "if inner is None and n >> 32 == 0:"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U15"
+rule = "a link's redirect goes only out on the internet"
+bug = "a link's redirect is followed to any address"
+file = "selamark_app/fetch.py"
+old = "        if self.refuse_local and not address_ok(parts.hostname):\n            raise FetchError(LOCAL_WORDS)\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U16"
+rule = "the update check reaches the local stand-in only from a request that started on it"
+bug = "GitHub's API can redirect the check to this computer (B057, B295)"
+file = "selamark_app/update.py"
+old = "if not allowed_api_url(target) or (_local(target) and not _local(req.full_url)):"
+new = "if not allowed_api_url(target):"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U17"
+rule = "a download from the stand-in is redirected only within the stand-in"
+bug = "a download is sent on to any port on this computer"
+file = "selamark_app/update.py"
+old = "        return _local(target) and port == urllib.parse.urlsplit(source).port\n"
+new = "        return _local(target)\n"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U18"
+rule = "Get It opens only a release's page"
+bug = "any address under /releases/ is opened, a download among them (B211)"
+file = "selamark_app/update.py"
+old = "_PAGE = re.compile(re.escape(RELEASES_PAGE) + r\"/(?:latest|tag/[A-Za-z0-9][A-Za-z0-9._+-]*)\")"
+new = "_PAGE = re.compile(re.escape(RELEASES_PAGE) + r\"/.*\")"
+tests = ["tests/app/test_localurl_properties.py"]
+
+[[mutant]]
+id = "U19"
+rule = "a download is redirected only to GitHub's file hosts"
+bug = "a download is redirected to any host over HTTPS"
+file = "selamark_app/update.py"
+old = "        and parts.hostname in DOWNLOAD_HOSTS\n"
+new = ""
+tests = ["tests/app/test_localurl_properties.py"]
+
+# ---------- SIGN: tools/sign_release.py ----------
+
+[[mutant]]
+id = "U20"
+rule = "a release is signed only at the exact 40-hex commit the signer names"
+bug = "--commit takes 7 or more hex digits and the tag's commit is matched by prefix (B109)"
+file = "tools/sign_release.py"
+old = "    if len(named) != 40 or any(c not in \"0123456789abcdef\" for c in named):\n        return fail(\n            \"--commit must name the reviewed commit by all 40 hex digits of its SHA \"\n            \"(a short one could be matched by another commit)\"\n        )\n    commit = tag_commit(tag)\n    if commit != named:"
+new = "    if len(named) < 7 or any(c not in \"0123456789abcdef\" for c in named):\n        return fail(\n            \"--commit must name the reviewed commit by all 40 hex digits of its SHA \"\n            \"(a short one could be matched by another commit)\"\n        )\n    commit = tag_commit(tag)\n    if not commit.startswith(named):"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U21"
+rule = "a release is signed only at the exact 40-hex commit the signer names"
+bug = "another commit sharing the first 7 hex digits passes"
+file = "tools/sign_release.py"
+old = "    if commit != named:"
+new = "    if commit[:7] != named[:7]:"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U22"
+rule = "a release is signed only for a commit in main"
+bug = "a commit off main is signed"
+file = "tools/sign_release.py"
+old = "[\"status\"] in (\"ahead\", \"identical\")"
+new = "[\"status\"] != \"identical\" or True"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U23"
+rule = "only a completed, successful release run of the tag at the commit counts"
+bug = "a failed run's files are signed"
+file = "tools/sign_release.py"
+old = "        and r.get(\"conclusion\") == \"success\"\n"
+new = ""
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U24"
+rule = "only a release run of this repository counts"
+bug = "a run of a fork is signed"
+file = "tools/sign_release.py"
+old = "        and (r.get(\"head_repository\") or {}).get(\"full_name\") == REPO\n"
+new = ""
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U25"
+rule = "every job of the run ran on GitHub's own runners"
+bug = "a self-hosted runner's job is signed (B110)"
+file = "tools/sign_release.py"
+old = "and (j.get(\"runner_group_id\") != 0 or j.get(\"runner_group_name\") != \"GitHub Actions\")"
+new = "and j.get(\"runner_group_id\") is None"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U26"
+rule = "the draft's list is the one the run made"
+bug = "the draft's own list is trusted: an installer and its list swapped together pass (B108)"
+file = "tools/sign_release.py"
+old = "    if (on_release.get(update.SUMS) or {}).get(\"digest\") != sums_digest:"
+new = "    if False:"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U27"
+rule = "every file the run built is the one its list gives"
+bug = "the run's artifact is not checked against its list (B108)"
+file = "tools/sign_release.py"
+old = "        problems = check_built(built, sums) + check_release("
+new = "        problems = [] + check_release("
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U28"
+rule = "the draft holds exactly the listed files"
+bug = "a file on the draft that is not in the list passes"
+file = "tools/sign_release.py"
+old = "        if name not in listed and name not in (update.SUMS, update.SUMS_SIG):"
+new = "        if False:"
+tests = ["tests/test_sign_properties.py"]
+
+# ---------- UPDDL: the update path installs only what the release key signed ----------
+
+[[mutant]]
+id = "U29"
+rule = "a download writes only a new file, never one already there"
+bug = "the installer is written over a file already in its place (B089)"
+file = "selamark_app/update.py"
+old = "return dest, open(dest, \"xb\")"
+new = "return dest, open(dest, \"wb\")"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U30"
+rule = "Setup starts only from the bytes whose SHA-256 was checked"
+bug = "the installer is not read again at the hand-over (B091)"
+file = "selamark_app/update.py"
+old = "        if h.hexdigest() != digest:\n            raise UpdateError(Problem.DAMAGED, f\"{path.name} changed after it was checked\")\n"
+new = ""
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U31"
+rule = "the update installs only what the release key signed: any byte of the installer changed is refused"
+bug = "the downloaded installer is kept whatever its SHA-256"
+file = "selamark_app/update.py"
+old = "        if h.hexdigest() != want:\n"
+new = "        if False:\n"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U32"
+rule = "the update installs only what the release key signed: any byte of the list or its signature changed is refused"
+bug = "the list is taken without its signature checked (B212)"
+file = "selamark_app/update.py"
+old = "    if not any(signature.verify(bytes.fromhex(k), sums, raw) for k in keys):"
+new = "    if not keys:"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U33"
+rule = "the installer is not even asked for unless the list's signature holds"
+bug = "the installer is downloaded before the list's signature is checked"
+file = "selamark_app/update.py"
+old = "    sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n    want = sums.get(name)\n    if want is None:\n        raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n"
+new = "    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n        sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n        want = sums.get(name)\n        if want is None:\n            raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n"
+tests = ["tests/app/test_upddl_properties.py"]
+
+# ---------- LOGS: engine logs ----------
+
+[[mutant]]
+id = "U34"
+rule = "at most KEEP_LOGS engine logs are kept"
+bug = "one log more than the cap is kept at each run"
+file = "selamark_app/runner.py"
+old = "    for p in old[KEEP_LOGS - 1 :]:"
+new = "    for p in old[KEEP_LOGS:]:"
+tests = ["tests/app/test_logs_properties.py"]
+
+[[mutant]]
+id = "U35"
+rule = "the newest engine logs are the ones kept"
+bug = "the newest logs are pruned, the oldest kept"
+file = "selamark_app/runner.py"
+old = "key=lambda p: p.stat().st_mtime, reverse=True)"
+new = "key=lambda p: p.stat().st_mtime)"
+tests = ["tests/app/test_logs_properties.py"]
+
+[[mutant]]
+id = "U36"
+rule = "pruning engine logs leaves every other file alone"
+bug = "every .log in the folder is pruned, the window's own among them"
+file = "selamark_app/runner.py"
+old = "folder.glob(\"engine-*.log\")"
+new = "folder.glob(\"*.log\")"
+tests = ["tests/app/test_logs_properties.py"]
+
+# ---------- PACKAGING ----------
+
+[[mutant]]
+id = "U37"
+rule = "the installer deletes only what it made"
+bug = "an upgrade removes the whole Start-menu folder (B069)"
+file = "packaging/installer.iss"
+old = "Type: dirifempty; Name: \"{group}\""
+new = "Type: filesandordirs; Name: \"{group}\""
+tests = ["tests/test_packaging_properties.py"]
+
+[[mutant]]
+id = "U38"
+rule = "every workflow step parses in the shell that runs it"
+bug = "PowerShell reads \"$setup:\" as a scoped variable (B209)"
+file = ".github/workflows/release.yml"
+old = "throw \"no ${setup}: the build made no installer\""
+new = "throw \"no $setup: the build made no installer\""
+tests = ["tests/test_packaging_properties.py"]
+
+# ---------- UPDSTATE: sheets over the download ----------
+
+[[mutant]]
+id = "U39"
+rule = "closing a sheet never touches a covered sheet that is gone"
+bug = "a sheet re-enables a covered sheet deleted meanwhile (B107)"
+file = "selamark_app/widgets.py"
+old = "            if isValid(w):  # a sheet it covered may have closed meanwhile (a download that ended)\n                w.setEnabled(True)\n"
+new = "            w.setEnabled(True)\n"
+tests = ["tests/app/test_sheet_properties.py"]
