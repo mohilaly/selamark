@@ -1,0 +1,1050 @@
+# Engine bugs fixed earlier, put back one at a time: each mutant's property tests must fail.
+# Run: uv run python tools/mutants.py E01 E02 ... ; old: the text replaced (exactly once in file).
+
+# ---- picture chains (tests/test_chain_properties.py) ----
+
+[[mutant]]
+id = "E01"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "a filter that writes files (metadata) is on the allowed list"
+file = "sela_mark/video.py"
+old = '"bwdif", "fps", "crop", "setpts", "scale", "format",'
+new = '"bwdif", "fps", "crop", "setpts", "scale", "format", "metadata",'
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E02"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "the file= option is allowed on an allowed filter"
+file = "sela_mark/video.py"
+old = '{"file", "filename",'
+new = '{"filename",'
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E03"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "quotes and semicolons are allowed in a chain"
+file = "sela_mark/video.py"
+old = '''_CHAIN_SIGNS = re.compile(r"[A-Za-z0-9_ .,:=+\-*/()@#^]*")'''
+new = '''_CHAIN_SIGNS = re.compile(r"[A-Za-z0-9_ .,:=+\-*/()@#^';]*")'''
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E04"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "a file option written in capitals (FILE=) passes"
+file = "sela_mark/video.py"
+old = "if key.strip().lower() in FILE_OPTIONS:"
+new = "if key.strip() in FILE_OPTIONS:"
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E05"
+rule = "a chain is refused exactly when it holds something SELAMARK does not run"
+bug = "an option whose value holds another = passes"
+file = "sela_mark/video.py"
+old = 'if not _OPTION_NAME.fullmatch(key) or "=" in value:'
+new = "if not _OPTION_NAME.fullmatch(key):"
+tests = ["tests/test_chain_properties.py::test_a_chain_is_refused_exactly_when_it_holds_something_selamark_does_not_run"]
+
+[[mutant]]
+id = "E06"
+rule = "a key file loads only when each of its chains may run"
+bug = "a key file's chains are not checked as it loads (0.14.0)"
+file = "sela_mark/embed.py"
+old = '''            if why := chain_problem(chain):
+                raise DamagedKeyFile(f"its picture filters can't be used: {why}.")'''
+new = "            pass"
+tests = ["tests/test_chain_properties.py::test_a_key_file_loads_only_when_each_of_its_chains_may_run"]
+
+[[mutant]]
+id = "E07"
+rule = "a key file loads only when each of its chains may run"
+bug = "the saved reference's chain is not checked as the key file loads"
+file = "sela_mark/embed.py"
+old = '            chains.append(self.reference["chain"])'
+new = "            pass"
+tests = ["tests/test_chain_properties.py::test_a_key_file_loads_only_when_each_of_its_chains_may_run"]
+
+[[mutant]]
+id = "E08"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the frame reader runs any chain it is given"
+file = "sela_mark/video.py"
+old = "    check_chain(chain)  # never a chain SELAMARK does not run, whoever made it"
+new = "    pass"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E09"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the frame grabber runs any Pre-filter it is given"
+file = "sela_mark/video.py"
+old = "    check_chain(chain)\n    vf = "
+new = "    vf = "
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E10"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "the reference writer runs any chain it is given"
+file = "sela_mark/reference.py"
+old = "    check_chain(chain)\n    out_path = Path(out_path)"
+new = "    out_path = Path(out_path)"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E11"
+rule = "no reader or writer starts ffmpeg on a chain SELAMARK does not run"
+bug = "embed checks its chain only when the first frame is read, after its encoders started"
+file = "sela_mark/embed.py"
+old = "    check_chain(chain)  # and one SELAMARK does not run"
+new = "    pass  # and one SELAMARK does not run"
+tests = ["tests/test_chain_properties.py::test_no_reader_or_writer_starts_ffmpeg_on_a_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E12"
+rule = "the Pre-filter field names every chain SELAMARK does not run"
+bug = "a Pre-filter is not checked when the bundled ffmpeg's filters can't be read"
+file = "selamark_app/model.py"
+old = "    if not text.strip():\n        return None\n    missing = ["
+new = "    if not text.strip() or have is None:\n        return None\n    missing = ["
+tests = ["tests/test_chain_properties.py::test_the_pre_filter_field_names_every_chain_selamark_does_not_run"]
+
+[[mutant]]
+id = "E13"
+rule = "the filters of any chain are read by name, in order"
+bug = "a chain is split at every comma, also inside quotes and labels"
+file = "sela_mark/video.py"
+old = '        elif not quoted and not label and c in ",;":'
+new = '        elif c in ",;":'
+tests = ["tests/test_chain_properties.py::test_the_filters_of_any_chain_are_read_by_name_in_order"]
+
+[[mutant]]
+id = "E14"
+rule = "every chain SELAMARK writes may run"
+bug = "setpts, which a saved reference is read with, is not on the allowed list"
+file = "sela_mark/video.py"
+old = '"bwdif", "fps", "crop", "setpts", "scale",'
+new = '"bwdif", "fps", "crop", "scale",'
+tests = ["tests/test_chain_properties.py::test_every_chain_selamark_writes_may_run"]
+
+# ---- loading a key file (tests/test_keyfile_properties.py) ----
+
+[[mutant]]
+id = "E15"
+rule = "any file is a job or a damaged key file"
+bug = "a key file that is not JSON or not text raises a bare built-in error"
+file = "sela_mark/embed.py"
+old = "        except (ValueError, TypeError, KeyError) as e:  # not JSON, not text, or not a job's fields"
+new = "        except DamagedKeyFile as e:"
+tests = ["tests/test_keyfile_properties.py::test_any_file_is_a_job_or_a_damaged_key_file"]
+
+[[mutant]]
+id = "E16"
+rule = "a key file loads only if every step can use it"
+bug = "a frame rate that is no fraction above 0 loads"
+file = "sela_mark/embed.py"
+old = """            if not isinstance(self.fps, str) or not Fraction(self.fps) > 0:
+                bad.append("fps")"""
+new = "            pass"
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_with_any_one_field_changed_loads_only_if_every_step_can_use_it"]
+
+[[mutant]]
+id = "E17"
+rule = "a path a key file names loads only without a control character"
+bug = "a control character in the original's path loads (NUL stopped the thumbnails)"
+file = "sela_mark/embed.py"
+old = "or not self.source or _CONTROL.search(self.source):"
+new = "or not self.source:"
+tests = ["tests/test_keyfile_properties.py::test_a_path_a_key_file_names_loads_only_without_a_control_character"]
+
+[[mutant]]
+id = "E18"
+rule = "a path a key file names loads only without a control character"
+bug = "a control character in a copy's file name loads"
+file = "sela_mark/embed.py"
+old = "            and not _CONTROL.search(r.file)\n"
+new = ""
+tests = ["tests/test_keyfile_properties.py::test_a_path_a_key_file_names_loads_only_without_a_control_character"]
+
+[[mutant]]
+id = "E19"
+rule = "a key file loads only if every step can use it"
+bug = "the original's path is not checked (source null stopped a search)"
+file = "sela_mark/embed.py"
+old = "        if not isinstance(self.source, str) or not self.source or _CONTROL.search(self.source):\n            bad.append(\"source\")\n"
+new = ""
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_with_any_one_field_changed_loads_only_if_every_step_can_use_it"]
+
+[[mutant]]
+id = "E20"
+rule = "only a named other scheme is called another scheme"
+bug = "an empty scheme is called another scheme"
+file = "sela_mark/embed.py"
+old = 'if not isinstance(d.get("scheme", SCHEME), str) or not d.get("scheme", SCHEME):'
+new = 'if not isinstance(d.get("scheme", SCHEME), str):'
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E21"
+rule = "only a named other scheme is called another scheme"
+bug = "a scheme that is no name (null, a list) is called another scheme"
+file = "sela_mark/embed.py"
+old = 'if not isinstance(d.get("scheme", SCHEME), str) or not d.get("scheme", SCHEME):'
+new = 'if d.get("scheme", SCHEME) == "":'
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E22"
+rule = "only a named other scheme is called another scheme"
+bug = "a key file of another scheme is read as this one"
+file = "sela_mark/embed.py"
+old = """            if d.get("scheme", SCHEME) != SCHEME:
+                raise OtherScheme(d["scheme"], SCHEME)
+"""
+new = """            d.pop("scheme", None)
+"""
+tests = ["tests/test_keyfile_properties.py::test_only_a_named_other_scheme_is_called_another_scheme"]
+
+[[mutant]]
+id = "E23"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "no hidden-mark setting is checked"
+file = "sela_mark/embed.py"
+old = '    bad = [k for k in ("tiles_x", "tiles_y") if present(k) and not whole(s[k], 1, 64)]'
+new = "    return []"
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E24"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "true and false pass as whole numbers"
+file = "sela_mark/embed.py"
+old = "        return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi"
+new = "        return isinstance(v, int) and lo <= v <= hi"
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E25"
+rule = "hidden-mark settings load exactly when a trace can use them"
+bug = "a Tardos cutoff of 1/2 or more passes"
+file = "sela_mark/embed.py"
+old = 'and 0 < s["tardos_cutoff"] < 0.5):'
+new = 'and 0 < s["tardos_cutoff"]):'
+tests = ["tests/test_keyfile_properties.py::test_hidden_mark_settings_load_exactly_when_a_trace_can_use_them"]
+
+[[mutant]]
+id = "E26"
+rule = "a key file that names nobody is refused before anything is read"
+bug = "a trace reads on with a key file that names nobody"
+file = "sela_mark/detect.py"
+old = "    if not m.recipients:  # a key file reserved by a render that never finished (embed.publish)\n"
+new = "    if False:\n"
+tests = ["tests/test_keyfile_properties.py::test_a_key_file_that_names_nobody_is_refused_before_anything_is_read"]
+
+# ---- the film's clock and shape (tests/test_clock_properties.py) ----
+
+[[mutant]]
+id = "E27"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "the chain does not fix the frame rate (embed and detect count frames on different clocks)"
+file = "sela_mark/video.py"
+old = '''
+    f.append(f"fps={info.fps.numerator}/{info.fps.denominator}")
+'''
+new = '''
+    pass
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E28"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "interlaced films are not deinterlaced"
+file = "sela_mark/video.py"
+old = '''
+        f.append("bwdif=mode=send_frame")
+'''
+new = '''
+        pass
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E29"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "an odd-sized film is not cropped to even size"
+file = "sela_mark/video.py"
+old = '''
+    if info.width % 2 or info.height % 2:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E30"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "the Pre-filter runs after the crop"
+file = "sela_mark/video.py"
+old = '''
+    if pre_filter:
+        f.append(pre_filter)
+    if info.width % 2 or info.height % 2:
+        f.append(f"crop={info.width // 2 * 2}:{info.height // 2 * 2}:0:0")
+'''
+new = '''
+    if info.width % 2 or info.height % 2:
+        f.append(f"crop={info.width // 2 * 2}:{info.height // 2 * 2}:0:0")
+    if pre_filter:
+        f.append(pre_filter)
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E31"
+rule = "a trace reads the original through the chain its copies were made with"
+bug = "a trace makes its chain again from today's probe"
+file = "sela_mark/detect.py"
+old = "return original, m.chain or source_chain("
+new = "return original, source_chain("
+tests = ["tests/test_clock_properties.py::test_a_trace_reads_the_original_through_the_chain_its_copies_were_made_with"]
+
+[[mutant]]
+id = "E32"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "PCM and other sound an MP4 can't hold is copied into the MP4"
+file = "sela_mark/video.py"
+old = '''
+cmd += ["-c:a", "copy"] if info.audio_codec in MP4_AUDIO else ["-c:a", "aac", "-b:a", "256k"]'''
+new = '''
+cmd += ["-c:a", "copy"]'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E33"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "the colour tags are lost through the raw pipe"
+file = "sela_mark/video.py"
+old = '''
+        if k in info.color:
+            cmd += [flag, info.color[k]]
+'''
+new = '''
+        pass
+'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E34"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "non-square pixels lose their display shape"
+file = "sela_mark/video.py"
+old = "    if info.sar != 1:  # keep the display shape"
+new = "    if False:  # keep the display shape"
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E35"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "sound that starts after the picture gets its offset twice"
+file = "sela_mark/video.py"
+old = '''
+        cmd += ["-i", str(audio_from)]
+    if fc:
+'''
+new = '''
+        if info.av_delay < 0:
+            cmd += ["-itsoffset", f"{-info.av_delay:.6f}"]
+        cmd += ["-i", str(audio_from)]
+    if fc:
+'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E36"
+rule = "a film is probed as it is displayed"
+bug = "a rotation of -90 is not seen as a quarter turn"
+file = "sela_mark/video.py"
+old = '''
+    return rot % 360
+'''
+new = '''
+    return rot
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E37"
+rule = "a film is probed as it is displayed"
+bug = "a turned film keeps its pixel shape unturned"
+file = "sela_mark/video.py"
+old = '''
+        w, h, sar = h, w, 1 / sar
+'''
+new = '''
+        w, h = h, w
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E38"
+rule = "a film is probed as it is displayed"
+bug = "a film of unknown field order is taken for interlaced"
+file = "sela_mark/video.py"
+old = '''
+v.get("field_order", "progressive") not in ("progressive", "unknown", None),'''
+new = '''
+v.get("field_order", "progressive") != "progressive",'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E39"
+rule = "a film is probed as it is displayed"
+bug = "a length the container does not give reads as 0"
+file = "sela_mark/video.py"
+old = '''
+        _seconds(d.get("format", {}).get("duration"))
+        or _seconds(v.get("duration"))
+        or _seconds(tags.get("duration"))
+'''
+new = '''
+        _seconds(d.get("format", {}).get("duration"))
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E40"
+rule = "a length as ffprobe writes it is read, anything else is no error"
+bug = "a Matroska H:MM:SS length tag reads as 0"
+file = "sela_mark/video.py"
+old = '''
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0.0
+'''
+new = '''
+    return 0.0
+'''
+tests = ["tests/test_clock_properties.py::test_a_length_as_ffprobe_writes_it_is_read_and_anything_else_is_no_error"]
+
+[[mutant]]
+id = "E41"
+rule = "a length as ffprobe writes it is read, anything else is no error"
+bug = "a length that is no number raises"
+file = "sela_mark/video.py"
+old = '''
+    except (TypeError, ValueError):
+        pass
+    m = re.fullmatch'''
+new = '''
+    except TypeError:
+        pass
+    m = re.fullmatch'''
+tests = ["tests/test_clock_properties.py::test_a_length_as_ffprobe_writes_it_is_read_and_anything_else_is_no_error"]
+
+# ---- decoders that stop part way (tests/test_reader_properties.py) ----
+
+[[mutant]]
+id = "E42"
+rule = "a picture decode that fails part way never passes for the whole film"
+bug = "ffmpeg's exit code is not looked at"
+file = "sela_mark/video.py"
+old = '''
+    if finished and check and rc != 0:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_reader_properties.py::test_a_picture_decode_that_fails_part_way_never_passes_for_the_whole_film"]
+
+[[mutant]]
+id = "E43"
+rule = "a sound decode that fails part way never passes for the whole track"
+bug = "the sound decoder's exit code is not looked at"
+file = "sela_mark/video.py"
+old = '''
+    if finished and rc != 0:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_reader_properties.py::test_a_sound_decode_that_fails_part_way_never_passes_for_the_whole_track"]
+
+# ---- what embed refuses, and the names it gives (tests/test_embed_guard_properties.py) ----
+
+[[mutant]]
+id = "E44"
+rule = "the key file never goes into the folder of copies"
+bug = "only a keys folder equal to the copies folder is refused, not one inside it"
+file = "sela_mark/embed.py"
+old = '''
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+'''
+new = '''
+    if keys_dir == out_dir:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_the_key_file_never_goes_into_the_folder_of_copies"]
+
+[[mutant]]
+id = "E45"
+rule = "the key file never goes into the folder of copies"
+bug = "the copies folder is made before the keys folder is checked"
+file = "sela_mark/embed.py"
+old = '''
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+        raise KeysInsideCopies()
+'''
+new = '''
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if keys_dir == out_dir or keys_dir.is_relative_to(out_dir):
+        raise KeysInsideCopies()
+'''
+tests = ["tests/test_embed_guard_properties.py::test_the_key_file_never_goes_into_the_folder_of_copies"]
+
+[[mutant]]
+id = "E46"
+rule = "every recipient gets a file name of their own"
+bug = "a copy is named by the job and the name only (v0.1): two names collide"
+file = "sela_mark/embed.py"
+old = '''
+f"{job}_r{i + 1:03d}_{slug(n)}.mp4"'''
+new = '''
+f"{job}_{slug(n)}.mp4"'''
+tests = ["tests/test_embed_guard_properties.py::test_every_recipient_gets_a_file_name_of_their_own"]
+
+[[mutant]]
+id = "E47"
+rule = "a copy's name keeps the letters and digits of any script"
+bug = "only ASCII letters and digits are kept: an Arabic name becomes a hash"
+file = "sela_mark/embed.py"
+old = '''
+s = re.sub(r"[^\w]+|_", "", unicodedata.normalize("NFC", name))'''
+new = '''
+s = re.sub(r"[^A-Za-z0-9]+", "", name)'''
+tests = ["tests/test_embed_guard_properties.py::test_a_copys_name_keeps_the_letters_and_digits_of_any_script"]
+
+[[mutant]]
+id = "E48"
+rule = "a job name is taken only if every file it names stays in its folder"
+bug = "any job name is taken, also one that leads out of its folder"
+file = "sela_mark/embed.py"
+old = '''
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job):
+        raise BadJobName()
+'''
+new = ""
+tests = ["tests/test_embed_guard_properties.py::test_a_job_name_is_taken_only_if_every_file_it_names_stays_in_its_folder"]
+
+[[mutant]]
+id = "E49"
+rule = "a job embed cannot make is refused before any folder or file"
+bug = "embed with no names runs"
+file = "sela_mark/embed.py"
+old = '''
+    if not names:
+        raise ValueError("no recipients'''
+new = '''
+    if False:
+        raise ValueError("no recipients'''
+tests = ["tests/test_embed_guard_properties.py::test_a_job_embed_cannot_make_is_refused_before_any_folder_or_file"]
+
+[[mutant]]
+id = "E50"
+rule = "a job embed cannot make is refused before any folder or file"
+bug = "the copies folder is made before the encoder is checked"
+file = "sela_mark/embed.py"
+old = '''
+    if s.encoder not in ENCODERS:
+'''
+new = '''
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if s.encoder not in ENCODERS:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_a_job_embed_cannot_make_is_refused_before_any_folder_or_file"]
+
+[[mutant]]
+id = "E51"
+rule = "a run never writes over copies or a key file already made"
+bug = "a new run goes on over earlier copies and key file"
+file = "sela_mark/embed.py"
+old = '''
+    if clash:
+        raise WouldOverwrite(clash)'''
+new = '''
+    if False:
+        raise WouldOverwrite(clash)'''
+tests = ["tests/test_embed_guard_properties.py::test_a_run_never_writes_over_copies_or_a_key_file_already_made"]
+
+[[mutant]]
+id = "E52"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a Pre-filter this ffmpeg lacks is found only when the copies fail"
+file = "sela_mark/embed.py"
+old = "    check_filters(chain)  # before any work"
+new = "    pass  # before any work"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E53"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a card setting out of range is not checked before the render"
+file = "sela_mark/embed.py"
+old = "    check_card(s)  # and a card setting out of range, by its own"
+new = "    pass  # and a card setting out of range, by its own"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E54"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a hidden-mark setting no key file could hold is not checked before the render"
+file = "sela_mark/embed.py"
+old = "    if bad := mark_settings_bad(asdict(s)):"
+new = "    if bad := []:"
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+[[mutant]]
+id = "E55"
+rule = "settings that could not make or trace a copy stop the run before any frame"
+bug = "a card time too large for a float raises OverflowError"
+file = "sela_mark/embed.py"
+old = '''
+    except OverflowError:  # a whole number too large to be a float
+'''
+new = '''
+    except ZeroDivisionError:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+# ---- publishing and the job lock (tests/test_publish_properties.py) ----
+
+[[mutant]]
+id = "E56"
+rule = "publishing never replaces a file"
+bug = "on a drive without hard links the staged file is renamed over whatever is there"
+file = "sela_mark/embed.py"
+old = '''
+        if not _move_no_replace(src, dst):
+            _reserve(src, dst, claim)
+        return
+'''
+new = '''
+        os.replace(src, dst)
+        return
+'''
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E57"
+rule = "publishing never replaces a file"
+bug = "on a drive with neither, the name is taken even if someone has it"
+file = "sela_mark/embed.py"
+old = "fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY)  # FileExistsError if taken"
+new = "fd = os.open(dst, os.O_CREAT | os.O_WRONLY)"
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E58"
+rule = "publishing never replaces a file"
+bug = "an exclusive save of a key file replaces one already there"
+file = "sela_mark/embed.py"
+old = '''
+            if exclusive:
+                publish(tmp, path, claim)
+'''
+new = '''
+            if False:
+                publish(tmp, path, claim)
+'''
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E59"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "a lock is taken even if another run holds it"
+file = "sela_mark/embed.py"
+old = "fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)"
+new = "fd = os.open(lock, os.O_CREAT | os.O_WRONLY)"
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+[[mutant]]
+id = "E60"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "the job is locked in its keys folder only"
+file = "sela_mark/embed.py"
+old = '''
+        for lock in (keys_dir / f"{job}.lock", out_dir / f".{job}.lock"):
+'''
+new = '''
+        for lock in (keys_dir / f"{job}.lock",):
+'''
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+[[mutant]]
+id = "E61"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "a run that is refused removes the other run's locks too"
+file = "sela_mark/embed.py"
+old = '''
+        for lock in held:
+            lock.unlink(missing_ok=True)
+'''
+new = '''
+        for lock in (keys_dir / f"{job}.lock", out_dir / f".{job}.lock"):
+            lock.unlink(missing_ok=True)
+'''
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+# ---- what a trace says (tests/test_verdict_properties.py) ----
+
+[[mutant]]
+id = "E62"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "a read too short to name anyone says no match"
+file = "sela_mark/detect.py"
+old = '''
+    if not could_name:
+        return "not enough evidence"
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there"]
+
+[[mutant]]
+id = "E63"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "no match is said whether or not the mark is there"
+file = "sela_mark/detect.py"
+old = '''
+    if presence >= PRESENT:
+'''
+new = '''
+    if True:
+'''
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there"]
+
+[[mutant]]
+id = "E64"
+rule = "nobody is cleared unless the mark is shown there"
+bug = "a file that nearly names someone is called mark not found"
+file = "sela_mark/detect.py"
+old = '''
+    if best_log10 <= FOUND_LOG10 - math.log10(max(1, n_rec)):
+        return "not enough evidence"
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_nobody_is_cleared_unless_the_mark_is_shown_there", "tests/test_verdict_properties.py::test_a_stronger_score_never_makes_a_mark_look_absent"]
+
+[[mutant]]
+id = "E65"
+rule = "every bit read is shown with its sign"
+bug = "a bit read faintly is rounded to 0, shown as not read"
+file = "sela_mark/detect.py"
+old = '''
+    return np.where((s == 0) & (y != 0), np.copysign(0.001, y), s)
+'''
+new = '''
+    return s
+'''
+tests = ["tests/test_verdict_properties.py::test_every_bit_read_is_shown_with_its_sign"]
+
+[[mutant]]
+id = "E66"
+rule = "an exact copy is named only when its hash is one recipient's alone"
+bug = "a file identical to several issued copies is named as the first"
+file = "sela_mark/detect.py"
+old = '''
+    if len(same) == 1:
+'''
+new = '''
+    if same:
+'''
+tests = ["tests/test_verdict_properties.py::test_an_exact_copy_is_named_only_when_its_hash_is_one_recipients_alone"]
+
+[[mutant]]
+id = "E67"
+rule = "a trace keeps to an error chance of at most one in a hundred"
+bug = "any error chance is taken"
+file = "sela_mark/detect.py"
+old = '''
+    if not (0 < epsilon <= 1e-2):
+        raise ValueError("epsilon must be in (0, 0.01]")
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_a_trace_keeps_to_an_error_chance_of_at_most_one_in_a_hundred"]
+
+[[mutant]]
+id = "E68"
+rule = "a trace keeps to an error chance of at most one in a hundred"
+bug = "the chance may be split over no tests at all"
+file = "sela_mark/detect.py"
+old = '''
+    if tests < 1:
+        raise ValueError("tests must be at least 1")
+'''
+new = ""
+tests = ["tests/test_verdict_properties.py::test_a_trace_keeps_to_an_error_chance_of_at_most_one_in_a_hundred"]
+
+# ---- the visible card (tests/test_card_properties.py) ----
+
+[[mutant]]
+id = "E69"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "a card set past the top or bottom is not moved in"
+file = "sela_mark/card.py"
+old = '''
+        down = max(0.0, EDGE_PX - top) - max(0.0, bottom - (h - EDGE_PX))
+'''
+new = '''
+        down = 0.0
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E70"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "a name still too wide at the smallest size is drawn anyway"
+file = "sela_mark/card.py"
+old = '''
+            raise TextDoesNotFit(text.translate({0x2068: None, 0x2069: None}), size)
+'''
+new = '''
+            return outline
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E71"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "two names near the middle are not shrunk to keep apart"
+file = "sela_mark/card.py"
+old = '''
+            side = min(side, round(2 * abs(0.5 - x) - 0.02, 6) * w)
+'''
+new = '''
+            pass
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E72"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "the keep-out rectangles are not padded around the ink"
+file = "sela_mark/card.py"
+old = '''
+    pad = 0.01
+'''
+new = '''
+    pad = -0.01
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E73"
+rule = "a card and its mirror image make the same decisions"
+bug = "the distance to the middle is not rounded: 45% is one name, 55% two"
+file = "sela_mark/card.py"
+old = "twice = s.card_both and round(abs(x - 0.5), 6) >= CARD_MEET"
+new = "twice = s.card_both and abs(x - 0.5) >= CARD_MEET"
+tests = ["tests/test_card_properties.py::test_a_card_and_its_mirror_image_make_the_same_decisions"]
+
+[[mutant]]
+id = "E74"
+rule = "two names brought to the middle are one"
+bug = "two names near the middle are kept apart and refused"
+file = "sela_mark/card.py"
+old = "            x = 0.5  # two names brought together"
+new = "            pass  # two names brought together"
+tests = ["tests/test_card_properties.py::test_two_names_brought_to_the_middle_are_one"]
+
+[[mutant]]
+id = "E75"
+rule = "a card setting is taken only as a finite number in its range"
+bug = "NaN passes every range check"
+file = "sela_mark/embed.py"
+old = '''
+        fine = all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers)
+'''
+new = '''
+        fine = all(isinstance(v, (int, float)) for v in numbers)
+'''
+tests = ["tests/test_card_properties.py::test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range"]
+
+[[mutant]]
+id = "E76"
+rule = "a card setting is taken only as a finite number in its range"
+bug = "a card time too large for a float raises OverflowError"
+file = "sela_mark/embed.py"
+old = '''
+    except OverflowError:  # a whole number too large to be a float
+'''
+new = '''
+    except ZeroDivisionError:
+'''
+tests = ["tests/test_card_properties.py::test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range"]
+
+# ---- how a trace reads the mark (tests/test_read_properties.py) ----
+
+[[mutant]]
+id = "E77"
+rule = "a trace reads each segment evenly and a short clip whole"
+bug = "a short clip is read at 6 frames a segment"
+file = "sela_mark/detect.py"
+old = '''
+    per = max(frames_per_segment, math.ceil(READ_AT_LEAST / len(by_seg)))
+'''
+new = '''
+    per = frames_per_segment
+'''
+tests = ["tests/test_read_properties.py::test_a_trace_reads_each_segment_evenly_and_a_short_clip_whole"]
+
+[[mutant]]
+id = "E78"
+rule = "what lies under a name card changes nothing the mark is read from"
+bug = "the name cards stay in the residual"
+file = "sela_mark/detect.py"
+old = '''
+    full = (v_g > 0.98) & (keep > 0.5)  # the name cards differ per copy: leave them out
+'''
+new = '''
+    full = v_g > 0.98
+'''
+tests = ["tests/test_read_properties.py::test_what_lies_under_a_name_card_changes_nothing_the_mark_is_read_from"]
+
+[[mutant]]
+id = "E79"
+rule = "every frame lined up before the original's end is read, whatever comes before it"
+bug = "one piece past the original's end stops the read"
+file = "sela_mark/detect.py"
+old = '''
+            if o is None:  # past the original's end from here: a later piece of a re-cut may not be
+                continue
+'''
+new = '''
+            if o is None:  # past the original's end from here: a later piece of a re-cut may not be
+                break
+'''
+tests = ["tests/test_read_properties.py::test_every_frame_lined_up_before_the_originals_end_is_read_whatever_comes_before_it"]
+
+[[mutant]]
+id = "E80"
+rule = "a registration is never reused across a cut"
+bug = "the last registration is reused after a cut"
+file = "sela_mark/detect.py"
+old = "if j - lj <= 2 * float(fps) and abs((mo - lmo) - (j - lj) * speed) <= 2:"
+new = "if j - lj <= 2 * float(fps):"
+tests = ["tests/test_read_properties.py::test_a_registration_is_never_reused_across_a_cut"]
+
+# ---- times, sizes and names read and written (tests/app/test_probe_properties.py) ----
+
+[[mutant]]
+id = "E81"
+rule = "a length reads as hours, minutes and seconds"
+bug = "a length reads as minutes and seconds (123:03)"
+file = "selamark_app/model.py"
+old = '''
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+'''
+new = '''
+    return f"{s // 60}:{s % 60:02d}"
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_length_reads_as_hours_minutes_and_seconds"]
+
+[[mutant]]
+id = "E82"
+rule = "a size reads in the largest unit it fills"
+bug = "every size reads in MB"
+file = "selamark_app/model.py"
+old = '''
+    for unit, size in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6)):
+'''
+new = '''
+    for unit, size in (("MB", 1e6),):
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_size_reads_in_the_largest_unit_it_fills"]
+
+[[mutant]]
+id = "E83"
+rule = "the timeline has ticks for a film of any length"
+bug = "past 40 hours no step keeps 40 ticks"
+file = "selamark_app/viewer.py"
+old = '''
+    return 3600 * math.ceil(secs / 40 / 3600)
+'''
+new = '''
+    return TICK_STEPS[-1]
+'''
+tests = ["tests/app/test_probe_properties.py::test_the_timeline_has_ticks_for_a_film_of_any_length"]
+
+[[mutant]]
+id = "E84"
+rule = "the timeline has ticks for a film of any length"
+bug = "a film of an hour or more is labelled MM:SS (70:00)"
+file = "selamark_app/viewer.py"
+old = '''
+    if secs >= 3600:
+        return f"{i // 3600}'''
+new = '''
+    if False:
+        return f"{i // 3600}'''
+tests = ["tests/app/test_probe_properties.py::test_the_timeline_has_ticks_for_a_film_of_any_length"]
+
+[[mutant]]
+id = "E85"
+rule = "a one-column sheet gives its names in order"
+bug = "a sheet with one column can't be read (no delimiter to sniff)"
+file = "selamark_app/model.py"
+old = '''
+        except csv.Error:  # one column (a "Name" sheet): no delimiter to find, one name per row
+'''
+new = '''
+        except ZeroDivisionError:
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_one_column_sheet_gives_its_names_in_order"]
+
+[[mutant]]
+id = "E86"
+rule = "a one-column sheet gives its names in order"
+bug = "a sheet's header is taken for a name"
+file = "selamark_app/model.py"
+old = '''
+    if names and names[0].casefold() in HEADER_WORDS:
+        names = names[1:]
+'''
+new = ""
+tests = ["tests/app/test_probe_properties.py::test_a_one_column_sheet_gives_its_names_in_order"]
+
+[[mutant]]
+id = "E87"
+rule = "an encoder that stopped for want of room is named a full drive"
+bug = "a full drive is never named: the encoder's broken pipe stands"
+file = "sela_mark/embed.py"
+old = '''
+    if free is not None and (free < LOW_SPACE or any(w in said.lower() for w in NO_SPACE)):
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_an_encoder_that_stopped_for_want_of_room_is_named_a_full_drive"]
+
+[[mutant]]
+id = "E88"
+rule = "an encoder that stopped for want of room is named a full drive"
+bug = "an encoder saying NO SPACE LEFT in capitals is not heard"
+file = "sela_mark/embed.py"
+old = "any(w in said.lower() for w in NO_SPACE)"
+new = "any(w in said for w in NO_SPACE)"
+tests = ["tests/test_embed_guard_properties.py::test_an_encoder_that_stopped_for_want_of_room_is_named_a_full_drive"]
+
+[[mutant]]
+id = "E89"
+rule = "a footer with any braces draws with only its name filled in"
+bug = "the footer is filled in with str.format: {x} or {2026} raises"
+file = "sela_mark/card.py"
+old = '''
+            text = s.footer.replace("{name}", f"⁨{name}⁩")
+'''
+new = '''
+            text = s.footer.format(name=f"⁨{name}⁩")
+'''
+tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]
