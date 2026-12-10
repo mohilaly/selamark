@@ -484,3 +484,23 @@ file = "selamark_app/search.py"
 old = "    if isinstance(\n        e, OSError\n    ):"
 new = "    if isinstance(\n        e, KeyError\n    ):"
 tests = ["tests/app/test_attrib_properties.py::test_a_key_file_that_cannot_be_opened_is_never_told_it_cannot_be_written"]
+
+# ---- TESTED: TESTED only for settings the current bench passed in every case
+
+[[mutant]]
+id = "S53"
+rule = "TESTED means every bench case passed"
+bug = "a setting with a failed bench case reads TESTED"
+file = "selamark_app/model.py"
+old = "    return mark_bench(alpha, seg_seconds, tiles) == \"\"\n"
+new = "    return mark_bench(alpha, seg_seconds, tiles) is not None\n"
+tests = ["tests/app/test_tested_properties.py"]
+
+[[mutant]]
+id = "S54"
+rule = "TESTED means every case of the current bench passed"
+bug = "the classic pattern, which names nobody from a 2 s clip, reads TESTED"
+file = "selamark_app/model.py"
+old = "    | {(a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS}\n"
+new = "    | {(a, 1.0, 2): \"\" for a, _, _ in MARK_STRENGTHS}\n"
+tests = ["tests/app/test_tested_properties.py"]
