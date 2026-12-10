@@ -77,6 +77,8 @@ def test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs(
     holders = {who for _, copies in jobs for who, k in copies.items() if k == suspect}
     h = hashlib.sha256(POOL[suspect]).hexdigest()
     for o in outs:
+        assert o.suspect_sha256 == h, "every answer carries the file's own SHA-256"
+        assert sorted(t.manifest for t in o.tried) == sorted(manifests), "every job listed, once"
         accused = set(o.trace.accused) if o.trace else set()
         if len(holders) > 1:
             assert o.answer is Answer.IDENTICAL and o.trace is None and not accused, (o.answer, accused)

@@ -11,6 +11,7 @@ search never produces it does not hold everything: see test_unchecked_rows_the_s
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 from pathlib import Path
@@ -127,8 +128,10 @@ def test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone(fates,
     that failed) or did not read keeps every clearing answer away: the answer is "needs the original"
     or "search incomplete", and the card says nobody is cleared. "Too damaged" is only ever our film,
     "our film, no mark" only a job whose picture matched and whose mark was read and not found, and
-    "not our film" only when every job was another film. Harm: a leaker cleared by a job never looked
-    at, or an unrelated file called our damaged copy."""
+    "not our film" only when every job was another film. And the card holds what the answer holds:
+    every job listed once, the file's own SHA-256, and an answer about our film names every job of
+    it. Harm: a leaker cleared by a job never looked at, or an unrelated file called our damaged copy;
+    a report that leaves out a job, the file's fingerprint or the other jobs of the film."""
     by_name = {f"job{i}": f for i, f in enumerate(fates)}
     monkeypatch.setattr(S, "_films", fake_films(by_name))
     monkeypatch.setattr(S, "detect", fake_detect(by_name))
@@ -137,7 +140,10 @@ def test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone(fates,
         entry = engine.entry_from_manifest(o.manifest, None) if o.manifest else None
         w = words(o, entry)
     rows = o.tried
-    assert len(rows) == len(fates), "every job is listed"
+    assert sorted(t.job for t in rows) == sorted(by_name), "every job is listed, once"
+    assert o.suspect_sha256 == hashlib.sha256(SUSPECT).hexdigest(), "the file's own SHA-256, read now"
+    if o.answer in (Answer.DAMAGED, Answer.NOT_OURS) and not o.source_file:
+        assert all(t.job in w.line for t in rows if t.film is Film.SAME), ("every job of our film", w.line)
     gap = [t for t in rows if unchecked(t) or not_read(t)]
     if o.answer not in NAMED and not o.source_file and gap:
         assert o.answer in (Answer.NEEDS_ORIGINAL, Answer.INCOMPLETE), (o.answer, rows)

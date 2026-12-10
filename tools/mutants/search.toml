@@ -533,3 +533,32 @@ file = "sela_mark/reference.py"
 old = "\"[.][0-9a-f]{8}[.]tmp\""
 new = "\"[.][0-9a-f]{8}[.]tmp[.]\""
 tests = ["tests/test_refopen_properties.py"]
+
+# ---- WORDS (pure parts): the card holds what the answer holds
+
+[[mutant]]
+id = "S58"
+rule = "every answer carries the suspect's own SHA-256"
+bug = "an exact copy's answer leaves out the file's fingerprint (T10a)"
+file = "selamark_app/search.py"
+old = "        return replace(exact, tried=exact.tried + tuple(unread), suspect_sha256=h)\n"
+new = "        return replace(exact, tried=exact.tried + tuple(unread))\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S59"
+rule = "an answer about our film names every job made from it"
+bug = "the answer names only the job it comes from"
+file = "selamark_app/answer.py"
+old = "    if len(same) > 1:\n"
+new = "    if False:\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S60"
+rule = "every job asked about is listed once"
+bug = "a job whose key file is missing is left out of the list (T3b)"
+file = "selamark_app/search.py"
+old = "    rows = sources + tuple(tried[id(j)] for j in order) + tuple(unread)\n"
+new = "    rows = sources + tuple(tried[id(j)] for j in order)\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
