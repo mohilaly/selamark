@@ -307,3 +307,68 @@ file = "selamark_app/search.py"
 old = "    except Exception:\n        earlier, unread = (), True"
 new = "    except FileNotFoundError:\n        earlier, unread = (), True"
 tests = ["tests/app/test_isolate_properties.py::test_a_checks_log_that_cannot_be_read_or_written_never_changes_a_verdict"]
+
+# ---- OTHERFILM: "not our film" only when nothing lines up; "same film" only when a picture matched
+
+[[mutant]]
+id = "S34"
+rule = "a job whose motion lines up is never another film"
+bug = "a picture check that fails rules out a film whose motion lines up (T5a)"
+file = "selamark_app/search.py"
+old = "out[id(j)] = replace(base, film=Film.SAME if same else Film.UNKNOWN)"
+new = "out[id(j)] = replace(base, film=Film.SAME if same else Film.OTHER)"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S35"
+rule = "one steady run of our film inside another file is never another film"
+bug = "8 s of our film inside a 200 s file is 'not our film' (R5b)"
+file = "selamark_app/search.py"
+old = "        if film.enough(lineup, seen) or film.partial(lineup):\n"
+new = "        if film.enough(lineup, seen):\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S36"
+rule = "a stretch that fits the film at more than one moment is never another film"
+bug = "an excerpt of a source that holds it twice is 'not our film' (F10)"
+file = "selamark_app/search.py"
+old = "        if lineup.ambiguous:  # it fits this film at more than one moment: never another film\n"
+new = "        if False:\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S37"
+rule = "same film only when a picture check ran and matched"
+bug = "a missing original with a kept track says 'the picture matches' (R5d)"
+file = "selamark_app/search.py"
+old = "pictures[look_key] = path is not None and film.same_picture("
+new = "pictures[look_key] = path is None or film.same_picture("
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S38"
+rule = "same film only when a picture check ran and matched"
+bug = "a picture check that failed is taken for a match"
+file = "selamark_app/search.py"
+old = "                except FAILURES:\n                    pictures[look_key] = False\n"
+new = "                except FAILURES:\n                    pictures[look_key] = True\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S39"
+rule = "another film only when what was seen tells films apart"
+bug = "a still, a short clip or a repeating film is 'not our film' (R2, a film that repeats itself)"
+file = "selamark_app/search.py"
+old = "film=Film.OTHER if telling[seen.fps] else Film.UNKNOWN"
+new = "film=Film.OTHER"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S40"
+rule = "a stretch of our film of SHORTEST_S or more is never another film"
+bug = "a 10 s floor for a steady run: a 7 s stretch is 'not our film' (F5)"
+file = "sela_mark/film.py"
+old = "PARTIAL_S = 5.9  #"
+new = "PARTIAL_S = 10.0  #"
+tests = ["tests/app/test_otherfilm_properties.py"]
