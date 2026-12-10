@@ -372,3 +372,41 @@ file = "sela_mark/film.py"
 old = "PARTIAL_S = 5.9  #"
 new = "PARTIAL_S = 10.0  #"
 tests = ["tests/app/test_otherfilm_properties.py"]
+
+# ---- HASH: decisions rest on the files' bytes now
+
+[[mutant]]
+id = "S41"
+rule = "the suspect is hashed from its bytes every search"
+bug = "the suspect's hash is taken from the cache by path, size and time (T1)"
+file = "selamark_app/search.py"
+old = "    h = sha256(suspect, steps.meter.counter(\"exact\", size))  # its bytes now: never a kept hash"
+new = "    h = memo.sha256(suspect, steps.meter.counter(\"exact\", size))"
+tests = ["tests/app/test_hash_properties.py::test_the_person_named_from_a_files_hash_is_the_one_whose_bytes_are_there_now"]
+
+[[mutant]]
+id = "S42"
+rule = "a kept hash is trusted only while the file's sample matches"
+bug = "another file of the same size and time at the original's place is taken for the job's film (R4)"
+file = "selamark_app/search.py"
+old = "            if sample != sample_sha256(path):\n                return None\n"
+new = "            if False:\n                return None\n"
+tests = ["tests/app/test_hash_properties.py::test_a_kept_hash_is_trusted_only_while_the_files_sample_is_the_one_kept_with_it", "tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+[[mutant]]
+id = "S43"
+rule = "no mark is read against an original whose whole hash differs"
+bug = "an original changed between its sampled stretches is read against (F3)"
+file = "selamark_app/search.py"
+old = "            actual = memo.whole_sha256(\n"
+new = "            actual = memo.sha256(\n"
+tests = ["tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+[[mutant]]
+id = "S44"
+rule = "a track is kept only under the hash of the file it was made from"
+bug = "a differing original's track is kept under the job's hash (T6)"
+file = "selamark_app/search.py"
+old = "                k = (actual, k[1])\n"
+new = "                k = k\n"
+tests = ["tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
