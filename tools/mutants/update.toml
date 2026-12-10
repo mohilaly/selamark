@@ -177,3 +177,86 @@ file = "selamark_app/update.py"
 old = "        and parts.hostname in DOWNLOAD_HOSTS\n"
 new = ""
 tests = ["tests/app/test_localurl_properties.py"]
+
+# ---------- SIGN: tools/sign_release.py ----------
+
+[[mutant]]
+id = "U20"
+rule = "a release is signed only at the exact 40-hex commit the signer names"
+bug = "--commit takes 7 or more hex digits and the tag's commit is matched by prefix (B109)"
+file = "tools/sign_release.py"
+old = "    if len(named) != 40 or any(c not in \"0123456789abcdef\" for c in named):\n        return fail(\n            \"--commit must name the reviewed commit by all 40 hex digits of its SHA \"\n            \"(a short one could be matched by another commit)\"\n        )\n    commit = tag_commit(tag)\n    if commit != named:"
+new = "    if len(named) < 7 or any(c not in \"0123456789abcdef\" for c in named):\n        return fail(\n            \"--commit must name the reviewed commit by all 40 hex digits of its SHA \"\n            \"(a short one could be matched by another commit)\"\n        )\n    commit = tag_commit(tag)\n    if not commit.startswith(named):"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U21"
+rule = "a release is signed only at the exact 40-hex commit the signer names"
+bug = "another commit sharing the first 7 hex digits passes"
+file = "tools/sign_release.py"
+old = "    if commit != named:"
+new = "    if commit[:7] != named[:7]:"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U22"
+rule = "a release is signed only for a commit in main"
+bug = "a commit off main is signed"
+file = "tools/sign_release.py"
+old = "[\"status\"] in (\"ahead\", \"identical\")"
+new = "[\"status\"] != \"identical\" or True"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U23"
+rule = "only a completed, successful release run of the tag at the commit counts"
+bug = "a failed run's files are signed"
+file = "tools/sign_release.py"
+old = "        and r.get(\"conclusion\") == \"success\"\n"
+new = ""
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U24"
+rule = "only a release run of this repository counts"
+bug = "a run of a fork is signed"
+file = "tools/sign_release.py"
+old = "        and (r.get(\"head_repository\") or {}).get(\"full_name\") == REPO\n"
+new = ""
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U25"
+rule = "every job of the run ran on GitHub's own runners"
+bug = "a self-hosted runner's job is signed (B110)"
+file = "tools/sign_release.py"
+old = "and (j.get(\"runner_group_id\") != 0 or j.get(\"runner_group_name\") != \"GitHub Actions\")"
+new = "and j.get(\"runner_group_id\") is None"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U26"
+rule = "the draft's list is the one the run made"
+bug = "the draft's own list is trusted: an installer and its list swapped together pass (B108)"
+file = "tools/sign_release.py"
+old = "    if (on_release.get(update.SUMS) or {}).get(\"digest\") != sums_digest:"
+new = "    if False:"
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U27"
+rule = "every file the run built is the one its list gives"
+bug = "the run's artifact is not checked against its list (B108)"
+file = "tools/sign_release.py"
+old = "        problems = check_built(built, sums) + check_release("
+new = "        problems = [] + check_release("
+tests = ["tests/test_sign_properties.py"]
+
+[[mutant]]
+id = "U28"
+rule = "the draft holds exactly the listed files"
+bug = "a file on the draft that is not in the list passes"
+file = "tools/sign_release.py"
+old = "        if name not in listed and name not in (update.SUMS, update.SUMS_SIG):"
+new = "        if False:"
+tests = ["tests/test_sign_properties.py"]
