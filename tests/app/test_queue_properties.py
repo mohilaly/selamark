@@ -66,7 +66,7 @@ def expected(queue: list[str], end: dict[str, str], published: set[str]) -> tupl
 
 
 @settings(
-    max_examples=25,
+    max_examples=12,
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )

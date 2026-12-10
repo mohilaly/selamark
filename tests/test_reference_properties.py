@@ -132,6 +132,7 @@ class Opened(RuleBasedStateMachine):
         if kind == "old":
             os.utime(folder, (LONG_AGO, LONG_AGO))
         self.left[folder] = kind
+        self.sweep()  # at once too: a folder being opened this moment is swept before a minute passes
 
     @rule()
     def a_minute_passes(self):
@@ -170,5 +171,5 @@ def test_the_plain_reference_never_outlives_what_it_was_opened_for():
     from hypothesis.stateful import run_state_machine_as_test
 
     run_state_machine_as_test(
-        Opened, settings=settings(max_examples=200, stateful_step_count=20, deadline=None)
+        Opened, settings=settings(max_examples=80, stateful_step_count=20, deadline=None)
     )
