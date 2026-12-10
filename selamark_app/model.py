@@ -1024,6 +1024,8 @@ HEADER_WORDS = {"name", "names", "recipient", "recipients", "full name", "الا
 def parse_names(text: str, csv_like: bool = False) -> list[str]:
     """Names from pasted text or a file: one per line; from a sheet, the first column."""
     text = text.lstrip("﻿")
+    # a line may end in \r alone (Excel for Mac's "CSV (Macintosh)"), which csv.reader refuses
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     if csv_like:
         try:
             dialect = csv.Sniffer().sniff(text[:2048], delimiters=",;\t") if text.strip() else csv.excel
