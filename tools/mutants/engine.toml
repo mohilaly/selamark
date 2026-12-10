@@ -243,3 +243,231 @@ file = "sela_mark/detect.py"
 old = "    if not m.recipients:  # a key file reserved by a render that never finished (embed.publish)\n"
 new = "    if False:\n"
 tests = ["tests/test_keyfile_properties.py::test_a_key_file_that_names_nobody_is_refused_before_anything_is_read"]
+
+# ---- the film's clock and shape (tests/test_clock_properties.py) ----
+
+[[mutant]]
+id = "E27"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "the chain does not fix the frame rate (embed and detect count frames on different clocks)"
+file = "sela_mark/video.py"
+old = '''
+    f.append(f"fps={info.fps.numerator}/{info.fps.denominator}")
+'''
+new = '''
+    pass
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E28"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "interlaced films are not deinterlaced"
+file = "sela_mark/video.py"
+old = '''
+        f.append("bwdif=mode=send_frame")
+'''
+new = '''
+        pass
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E29"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "an odd-sized film is not cropped to even size"
+file = "sela_mark/video.py"
+old = '''
+    if info.width % 2 or info.height % 2:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E30"
+rule = "a film is read at one steady rate, whole frames and even size"
+bug = "the Pre-filter runs after the crop"
+file = "sela_mark/video.py"
+old = '''
+    if pre_filter:
+        f.append(pre_filter)
+    if info.width % 2 or info.height % 2:
+        f.append(f"crop={info.width // 2 * 2}:{info.height // 2 * 2}:0:0")
+'''
+new = '''
+    if info.width % 2 or info.height % 2:
+        f.append(f"crop={info.width // 2 * 2}:{info.height // 2 * 2}:0:0")
+    if pre_filter:
+        f.append(pre_filter)
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_read_at_one_steady_rate_whole_frames_and_even_size"]
+
+[[mutant]]
+id = "E31"
+rule = "a trace reads the original through the chain its copies were made with"
+bug = "a trace makes its chain again from today's probe"
+file = "sela_mark/detect.py"
+old = "return original, m.chain or source_chain("
+new = "return original, source_chain("
+tests = ["tests/test_clock_properties.py::test_a_trace_reads_the_original_through_the_chain_its_copies_were_made_with"]
+
+[[mutant]]
+id = "E32"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "PCM and other sound an MP4 can't hold is copied into the MP4"
+file = "sela_mark/video.py"
+old = '''
+cmd += ["-c:a", "copy"] if info.audio_codec in MP4_AUDIO else ["-c:a", "aac", "-b:a", "256k"]'''
+new = '''
+cmd += ["-c:a", "copy"]'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E33"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "the colour tags are lost through the raw pipe"
+file = "sela_mark/video.py"
+old = '''
+        if k in info.color:
+            cmd += [flag, info.color[k]]
+'''
+new = '''
+        pass
+'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E34"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "non-square pixels lose their display shape"
+file = "sela_mark/video.py"
+old = "    if info.sar != 1:  # keep the display shape"
+new = "    if False:  # keep the display shape"
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E35"
+rule = "each copy keeps the film's sound, colour, shape and sync"
+bug = "sound that starts after the picture gets its offset twice"
+file = "sela_mark/video.py"
+old = '''
+        cmd += ["-i", str(audio_from)]
+    if fc:
+'''
+new = '''
+        if info.av_delay < 0:
+            cmd += ["-itsoffset", f"{-info.av_delay:.6f}"]
+        cmd += ["-i", str(audio_from)]
+    if fc:
+'''
+tests = ["tests/test_clock_properties.py::test_each_copy_keeps_the_films_sound_colour_shape_and_sync"]
+
+[[mutant]]
+id = "E36"
+rule = "a film is probed as it is displayed"
+bug = "a rotation of -90 is not seen as a quarter turn"
+file = "sela_mark/video.py"
+old = '''
+    return rot % 360
+'''
+new = '''
+    return rot
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E37"
+rule = "a film is probed as it is displayed"
+bug = "a turned film keeps its pixel shape unturned"
+file = "sela_mark/video.py"
+old = '''
+        w, h, sar = h, w, 1 / sar
+'''
+new = '''
+        w, h = h, w
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E38"
+rule = "a film is probed as it is displayed"
+bug = "a film of unknown field order is taken for interlaced"
+file = "sela_mark/video.py"
+old = '''
+v.get("field_order", "progressive") not in ("progressive", "unknown", None),'''
+new = '''
+v.get("field_order", "progressive") != "progressive",'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E39"
+rule = "a film is probed as it is displayed"
+bug = "a length the container does not give reads as 0"
+file = "sela_mark/video.py"
+old = '''
+        _seconds(d.get("format", {}).get("duration"))
+        or _seconds(v.get("duration"))
+        or _seconds(tags.get("duration"))
+'''
+new = '''
+        _seconds(d.get("format", {}).get("duration"))
+'''
+tests = ["tests/test_clock_properties.py::test_a_film_is_probed_as_it_is_displayed"]
+
+[[mutant]]
+id = "E40"
+rule = "a length as ffprobe writes it is read, anything else is no error"
+bug = "a Matroska H:MM:SS length tag reads as 0"
+file = "sela_mark/video.py"
+old = '''
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0.0
+'''
+new = '''
+    return 0.0
+'''
+tests = ["tests/test_clock_properties.py::test_a_length_as_ffprobe_writes_it_is_read_and_anything_else_is_no_error"]
+
+[[mutant]]
+id = "E41"
+rule = "a length as ffprobe writes it is read, anything else is no error"
+bug = "a length that is no number raises"
+file = "sela_mark/video.py"
+old = '''
+    except (TypeError, ValueError):
+        pass
+    m = re.fullmatch'''
+new = '''
+    except TypeError:
+        pass
+    m = re.fullmatch'''
+tests = ["tests/test_clock_properties.py::test_a_length_as_ffprobe_writes_it_is_read_and_anything_else_is_no_error"]
+
+# ---- decoders that stop part way (tests/test_reader_properties.py) ----
+
+[[mutant]]
+id = "E42"
+rule = "a picture decode that fails part way never passes for the whole film"
+bug = "ffmpeg's exit code is not looked at"
+file = "sela_mark/video.py"
+old = '''
+    if finished and check and rc != 0:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_reader_properties.py::test_a_picture_decode_that_fails_part_way_never_passes_for_the_whole_film"]
+
+[[mutant]]
+id = "E43"
+rule = "a sound decode that fails part way never passes for the whole track"
+bug = "the sound decoder's exit code is not looked at"
+file = "sela_mark/video.py"
+old = '''
+    if finished and rc != 0:
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_reader_properties.py::test_a_sound_decode_that_fails_part_way_never_passes_for_the_whole_track"]
