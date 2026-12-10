@@ -58,5 +58,8 @@ Add a feature file here before you count any of these as verified:
 - Add from Manifest.
 - Remove from Library.
 - Restart persistence.
+- The packaged app (the driver runs from source).
+- Windows (every run so far was on macOS).
+- The system notice for a watched file (offscreen has no tray).
 
 The packaged app's `--selftest` covers several of these (`selamark_app/selftest.py`), but it calls page methods directly rather than clicking.
