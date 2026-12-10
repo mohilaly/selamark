@@ -326,6 +326,8 @@ def test_a_clip_of_a_few_seconds_is_read_on_the_workers(monkeypatch):
     Only a read too short to pay for starting the workers stays here."""
     monkeypatch.setenv("SELAMARK_READ_WORKERS", "4")
     monkeypatch.delenv("SELAMARK_POOL_MIN_FRAMES", raising=False)
+    for name in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+        monkeypatch.delenv(name, raising=False)  # starting workers sets them: put back after the test
     r = dt._SegmentReader(
         60, bytes(32), 16, 16, np.ones((16, 16), np.float32), np.ones((1, 16, 16), np.float32)
     )

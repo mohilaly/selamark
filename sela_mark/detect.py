@@ -550,7 +550,7 @@ def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray
 # registration reused after a failed one and the examples kept are exactly those of a one-by-one
 # read.
 
-# Fewer frames than this are read here (a few moments for Show Evidence, a still's check). From two
+# A trace that wants fewer frames than this (a clip of under two seconds) reads them here. From two
 # seconds of a 24 fps film up, workers pay for starting: on a 20-core machine a 2 s clip traced in the
 # same time either way, a 5 s clip in 8.5 s instead of 13.2 s, a 10 s clip in 11 s instead of 26 s.
 POOL_MIN_FRAMES = 48
