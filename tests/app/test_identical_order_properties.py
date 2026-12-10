@@ -29,8 +29,10 @@ no_video = test_decide.no_video  # the fixture: every file a 10 s clip, nothing 
 POOL = [bytes([65 + i]) * 64 for i in range(4)]  # every file is one of these
 PEOPLE = ["Name One", "Name Two", "Name Three", "Name Four"]
 a_job = st.tuples(
-    st.integers(0, 3),  # its source
-    st.dictionaries(st.sampled_from(PEOPLE), st.integers(0, 3), min_size=1, max_size=3),  # copies
+    st.integers(0, 1),  # its source: two films, so jobs often share one
+    # its copies: never film 0's bytes (a file only ever a source), film 1's may be (a copy that became
+    # another job's source)
+    st.dictionaries(st.sampled_from(PEOPLE), st.integers(1, 3), min_size=1, max_size=3),
 )
 
 
@@ -49,7 +51,7 @@ def make(d: Path, jobs) -> list[Path]:
 @settings(max_examples=90, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(
     jobs=st.lists(a_job, min_size=1, max_size=4),
-    suspect=st.integers(0, 3),
+    suspect=st.sampled_from([0, 1, 1, 2, 3]),  # 1 most: a copy that is also a source
     order=st.randoms(use_true_random=False),
     first=st.integers(-1, 3),
 )
@@ -102,6 +104,37 @@ def test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs(
         b.source_file,
     ), "the order of the jobs never changes the answer or the person named"
     assert sorted(a.same_bytes) == sorted(b.same_bytes)
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    films=st.lists(st.integers(0, 1), min_size=2, max_size=4),
+    hit=st.integers(0, 3),
+    order=st.randoms(use_true_random=False),
+)
+def test_beside_an_exact_copy_every_other_job_of_its_film_says_same_film(
+    films, hit, order, no_video, monkeypatch
+):
+    """Rule: when the file is one job's issued copy, every other job made from the same film says
+    "same film, not this copy", and every job of another film "different file", in any order of the
+    jobs. Harm: the other jobs of the film look unrelated to the copy."""
+    hit %= len(films)
+    monkeypatch.setattr(S, "_films", other_film)
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        manifests = []
+        for i, f in enumerate(films):
+            source = write(d / "films" / f"film{f}.mp4", POOL[f])
+            manifests.append(job(d / f"j{i}", f"job{i}", source, {f"Person {i}": f"copy {i}".encode() * 8}))
+        found = write(d / "found.mp4", f"copy {hit}".encode() * 8)
+        listing = order.sample(manifests, len(manifests))
+        o = S.search(SearchRequest(found, tuple(S.Job(m) for m in listing), d / "cache"))
+    assert o.answer is Answer.EXACT and o.manifest == manifests[hit], o.answer
+    for i, m in enumerate(manifests):
+        t = next(t for t in o.tried if t.manifest == m)
+        if i != hit:
+            want = ByHash.SAME_SOURCE if films[i] == films[hit] else None
+            assert t.by_hash is want, (i, films, hit, t.by_hash)
 
 
 class ReadsTheMark(Exception):

@@ -111,7 +111,7 @@ bug = "the other jobs of an exact copy's film say 'different file' (T2c)"
 file = "selamark_app/search.py"
 old = "    return ByHash.SAME_SOURCE if film is not None and j.m.source_sha256 == film else None\n"
 new = "    return None\n"
-tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+tests = ["tests/app/test_identical_order_properties.py::test_beside_an_exact_copy_every_other_job_of_its_film_says_same_film"]
 
 [[mutant]]
 id = "S13"
