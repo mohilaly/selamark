@@ -133,6 +133,7 @@ class Reader:
 
     def __init__(self, registers):
         self.registers, self.tried, self.reused, self.depth = registers, [], [], 3
+        self.pairs: list[tuple[int, int]] = []  # (suspect frame, original frame) of every frame sent
 
     def __call__(self, frames, key, gw, gh, keep, tiles):
         return self
@@ -143,6 +144,7 @@ class Reader:
             j, mo = int(s[0]), int(o[0])
             if find:
                 self.tried.append(j)
+                self.pairs.append((j, mo))
                 h = ("own", j, mo) if self.registers(j) else None
             else:
                 self.reused.append((j, mo, h))
@@ -274,19 +276,29 @@ def test_every_frame_lined_up_before_the_originals_end_is_read_whatever_comes_be
     assert all(mapping[j] < n_orig for j in reader.tried)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: when a frame lined up past the original's last frame was asked for, a later frame "
-    "lined up with exactly the last frame is not read (detect.orig_frame keeps None as the current frame)",
-)
 @settings(max_examples=60, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
 @given(recuts(), SHARE)
-@example((np.array([37, 38, 39, 55, 39, 38]), 96), (40 - SF) / (96 - SF))  # 39 again after 55: not read
+@example((np.array([37, 38, 39, 55, 39, 38]), 96), (40 - SF) / (96 - SF))  # 39 again after 55: once not read
 def test_the_originals_last_frame_is_read_too(folder, monkeypatch, cut, share):
     """As above, for the original's last frame as well. Harm: one frame of evidence is lost."""
     mapping, n_frames = cut
     n_orig = readable(n_frames, share)
     reader = trace(folder, monkeypatch, mapping, n_frames, n_orig, lambda j: True)
+    assert {j for j, mo in wanted(mapping, n_frames).items() if mo < n_orig} <= set(reader.tried)
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
+@given(recuts(max_frames=2400), SHARE)
+@example((np.array([10, 850, 847]), 1000), (100 - SF) / (1000 - SF))  # 847 after a restart that read nothing
+@example((np.array([10, 802, 799]), 1000), (800 - SF) / (1000 - SF))  # 799, the last frame, the same way
+def test_every_frame_is_read_beside_the_original_frame_it_lines_up_with(folder, monkeypatch, cut, share):
+    """For any re-cut, also ones that jump more than 30 s (the original's reader starts again), each
+    frame sent to be read goes with the original frame it lines up with, and every frame lined up within
+    the original is read. Harm: a frame's mark is read against another picture, or a frame is lost."""
+    mapping, n_frames = cut
+    n_orig = readable(n_frames, share)
+    reader = trace(folder, monkeypatch, mapping, n_frames, n_orig, lambda j: True)
+    assert all(mo == mapping[j] for j, mo in reader.pairs), reader.pairs
     assert {j for j, mo in wanted(mapping, n_frames).items() if mo < n_orig} <= set(reader.tried)
 
 
