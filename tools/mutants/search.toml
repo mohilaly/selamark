@@ -504,3 +504,32 @@ file = "selamark_app/model.py"
 old = "    | {(a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS}\n"
 new = "    | {(a, 1.0, 2): \"\" for a, _, _ in MARK_STRENGTHS}\n"
 tests = ["tests/app/test_tested_properties.py"]
+
+# ---- REFOPEN (the part reached without the window): a killed Make Reference's file is removed, nothing else
+
+[[mutant]]
+id = "S55"
+rule = "the sweep removes only a half-written reference of this job"
+bug = "any .tmp after the job's reference name is removed"
+file = "sela_mark/reference.py"
+old = "\"[.][0-9a-f]{8}[.]tmp\""
+new = "\"[.].*[.]tmp\""
+tests = ["tests/test_refopen_properties.py"]
+
+[[mutant]]
+id = "S56"
+rule = "the sweep removes only a half-written reference of this job"
+bug = "a name that merely starts like the half-written file is removed"
+file = "sela_mark/reference.py"
+old = "            if left.fullmatch(q.name):"
+new = "            if left.match(q.name):"
+tests = ["tests/test_refopen_properties.py"]
+
+[[mutant]]
+id = "S57"
+rule = "a half-written reference is removed by the next Make Reference"
+bug = "the sweep matches no file: the half-written file stays for good"
+file = "sela_mark/reference.py"
+old = "\"[.][0-9a-f]{8}[.]tmp\""
+new = "\"[.][0-9a-f]{8}[.]tmp[.]\""
+tests = ["tests/test_refopen_properties.py"]
