@@ -246,6 +246,7 @@ def recuts(draw, max_frames: int = 400) -> tuple[np.ndarray, int]:
     mapping = []
     for length, start in pieces:
         mapping += [-1] * length if start < 0 else [min(start + k, n_frames - 1) for k in range(length)]
+    assume(max(mapping) >= 0)  # nothing lined up is a still, placed by its pattern (not stood in for here)
     return np.array(mapping, dtype=np.int64), n_frames
 
 
