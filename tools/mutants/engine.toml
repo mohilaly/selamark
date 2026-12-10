@@ -616,3 +616,82 @@ new = '''
     except ZeroDivisionError:
 '''
 tests = ["tests/test_embed_guard_properties.py::test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_frame"]
+
+# ---- publishing and the job lock (tests/test_publish_properties.py) ----
+
+[[mutant]]
+id = "E56"
+rule = "publishing never replaces a file"
+bug = "on a drive without hard links the staged file is renamed over whatever is there"
+file = "sela_mark/embed.py"
+old = '''
+        if not _move_no_replace(src, dst):
+            _reserve(src, dst, claim)
+        return
+'''
+new = '''
+        os.replace(src, dst)
+        return
+'''
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E57"
+rule = "publishing never replaces a file"
+bug = "on a drive with neither, the name is taken even if someone has it"
+file = "sela_mark/embed.py"
+old = "fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY)  # FileExistsError if taken"
+new = "fd = os.open(dst, os.O_CREAT | os.O_WRONLY)"
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E58"
+rule = "publishing never replaces a file"
+bug = "an exclusive save of a key file replaces one already there"
+file = "sela_mark/embed.py"
+old = '''
+            if exclusive:
+                publish(tmp, path, claim)
+'''
+new = '''
+            if False:
+                publish(tmp, path, claim)
+'''
+tests = ["tests/test_publish_properties.py::TestPublishingNeverReplacesAFile"]
+
+[[mutant]]
+id = "E59"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "a lock is taken even if another run holds it"
+file = "sela_mark/embed.py"
+old = "fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)"
+new = "fd = os.open(lock, os.O_CREAT | os.O_WRONLY)"
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+[[mutant]]
+id = "E60"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "the job is locked in its keys folder only"
+file = "sela_mark/embed.py"
+old = '''
+        for lock in (keys_dir / f"{job}.lock", out_dir / f".{job}.lock"):
+'''
+new = '''
+        for lock in (keys_dir / f"{job}.lock",):
+'''
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
+
+[[mutant]]
+id = "E61"
+rule = "a job runs once at a time, whichever folder it shares"
+bug = "a run that is refused removes the other run's locks too"
+file = "sela_mark/embed.py"
+old = '''
+        for lock in held:
+            lock.unlink(missing_ok=True)
+'''
+new = '''
+        for lock in (keys_dir / f"{job}.lock", out_dir / f".{job}.lock"):
+            lock.unlink(missing_ok=True)
+'''
+tests = ["tests/test_publish_properties.py::test_a_job_runs_once_at_a_time_whichever_folder_it_shares"]
