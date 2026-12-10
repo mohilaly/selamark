@@ -221,3 +221,38 @@ card edged differently) are caught.
 **Stated:** 0.14 made a tile's soft edge narrower for layouts of more than 2 x 2 tiles. No earlier
 release made such a layout (its app and command line made 2 x 2 only), and for 2 x 2 the width is
 unchanged, so no key file a release wrote reads differently.
+
+## 5. Updates
+
+### 5.1 An update installs only what the release key signed (Tested)
+
+**The rule.** The release key signs a release only when everything in it is what GitHub's own runners
+built from the tag's own commit (all 40 hex digits), in the newest successful release run of that tag,
+with exactly the listed files. The app installs an update only from bytes whose SHA-256 the signed list
+names: any byte changed, inserted or deleted in the installer, the list or the signature is refused,
+nothing is kept, and the installer is never fetched before the list is checked. A download writes only
+a new file, never over one already there, and Setup starts only from the bytes that were checked.
+
+**Checked by** `tests/test_sign_properties.py` (signing, against generated GitHub API answers) and
+`tests/app/test_upddl_properties.py` (the download). Mutants U20 to U33 in `tools/mutants/update.toml`
+are caught, among them the bugs fixed before: a commit named by a prefix (U20), a self-hosted runner's
+build (U25), the artifact not checked (U27), a download written over a file already there (U29).
+
+### 5.2 No update or link reaches this computer or the local network (Tested)
+
+**The rule.** The update check stays on GitHub's API, a download on GitHub's file hosts, and a link the
+Trace page fetches is followed only out on the internet, also when an IPv4 address hides inside an IPv6
+one (mapped, compatible, 6to4, NAT64). Get It opens only a release's page.
+
+**Checked by** `tests/app/test_localurl_properties.py` against a model of the address layouts. Mutants
+U13 to U19 are caught.
+
+### 5.3 What the app reads back after an update, or from its queue file, never stops it (Tested)
+
+**The rule.** The note an update leaves for the next start, and the queue file, are read from any bytes
+without raising; only checked fields are taken, a note larger than it can be is never trusted, and a
+queue file changed by hand gives only jobs the Mark page could have queued. An installer still at work
+is left alone; one that has ended is not waited for.
+
+**Checked by** `tests/app/test_updnote_properties.py` and `tests/app/test_queuefile_properties.py`.
+Mutants U01 to U12 are caught.
