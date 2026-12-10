@@ -784,3 +784,101 @@ old = '''
 '''
 new = ""
 tests = ["tests/test_verdict_properties.py::test_a_trace_keeps_to_an_error_chance_of_at_most_one_in_a_hundred"]
+
+# ---- the visible card (tests/test_card_properties.py) ----
+
+[[mutant]]
+id = "E69"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "a card set past the top or bottom is not moved in"
+file = "sela_mark/card.py"
+old = '''
+        down = max(0.0, EDGE_PX - top) - max(0.0, bottom - (h - EDGE_PX))
+'''
+new = '''
+        down = 0.0
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E70"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "a name still too wide at the smallest size is drawn anyway"
+file = "sela_mark/card.py"
+old = '''
+            raise TextDoesNotFit(text.translate({0x2068: None, 0x2069: None}), size)
+'''
+new = '''
+            return outline
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E71"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "two names near the middle are not shrunk to keep apart"
+file = "sela_mark/card.py"
+old = '''
+            side = min(side, round(2 * abs(0.5 - x) - 0.02, 6) * w)
+'''
+new = '''
+            pass
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E72"
+rule = "a card stays on the picture and its keep-out covers it"
+bug = "the keep-out rectangles are not padded around the ink"
+file = "sela_mark/card.py"
+old = '''
+    pad = 0.01
+'''
+new = '''
+    pad = -0.01
+'''
+tests = ["tests/test_card_properties.py::test_a_card_stays_on_the_picture_and_its_keep_out_covers_it"]
+
+[[mutant]]
+id = "E73"
+rule = "a card and its mirror image make the same decisions"
+bug = "the distance to the middle is not rounded: 45% is one name, 55% two"
+file = "sela_mark/card.py"
+old = "twice = s.card_both and round(abs(x - 0.5), 6) >= CARD_MEET"
+new = "twice = s.card_both and abs(x - 0.5) >= CARD_MEET"
+tests = ["tests/test_card_properties.py::test_a_card_and_its_mirror_image_make_the_same_decisions"]
+
+[[mutant]]
+id = "E74"
+rule = "two names brought to the middle are one"
+bug = "two names near the middle are kept apart and refused"
+file = "sela_mark/card.py"
+old = "            x = 0.5  # two names brought together"
+new = "            pass  # two names brought together"
+tests = ["tests/test_card_properties.py::test_two_names_brought_to_the_middle_are_one"]
+
+[[mutant]]
+id = "E75"
+rule = "a card setting is taken only as a finite number in its range"
+bug = "NaN passes every range check"
+file = "sela_mark/embed.py"
+old = '''
+        fine = all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers)
+'''
+new = '''
+        fine = all(isinstance(v, (int, float)) for v in numbers)
+'''
+tests = ["tests/test_card_properties.py::test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range"]
+
+[[mutant]]
+id = "E76"
+rule = "a card setting is taken only as a finite number in its range"
+bug = "a card time too large for a float raises OverflowError"
+file = "sela_mark/embed.py"
+old = '''
+    except OverflowError:  # a whole number too large to be a float
+'''
+new = '''
+    except ZeroDivisionError:
+'''
+tests = ["tests/test_card_properties.py::test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range"]
