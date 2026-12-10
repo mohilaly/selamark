@@ -562,3 +562,12 @@ file = "selamark_app/search.py"
 old = "    rows = sources + tuple(tried[id(j)] for j in order) + tuple(unread)\n"
 new = "    rows = sources + tuple(tried[id(j)] for j in order)\n"
 tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S61"
+rule = "a film track is kept only under the hash of the file it was made from"
+bug = "the film step trusts a kept hash whose sample still matches, and keeps a changed original's track under the job's hash"
+file = "selamark_app/search.py"
+old = "                actual = memo.whole_sha256(j.original, lambda n: steps.meter.at(\"film\"))"
+new = "                actual = memo.sha256(j.original, lambda n: steps.meter.at(\"film\"))"
+tests = ["tests/app/test_hash_properties.py"]
