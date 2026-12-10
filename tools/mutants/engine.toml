@@ -1048,3 +1048,12 @@ new = '''
             text = s.footer.format(name=f"⁨{name}⁩")
 '''
 tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]
+
+[[mutant]]
+id = "E91"
+rule = "a registration is reused only within 2 s of the frame it was made on"
+bug = "a reused registration is written down as the last one, so each reuse restarts the 2 s"
+file = "sela_mark/detect.py"
+old = "            if own:\n                last = (H, j, mo)"
+new = "            if True:\n                last = (H, j, mo)"
+tests = ["tests/test_read_properties.py::test_a_registration_is_reused_only_within_two_seconds_of_its_own_frame"]

@@ -325,11 +325,6 @@ def test_a_registration_is_never_reused_across_a_cut(folder, monkeypatch, s):
         assert mo - mo0 == j - j0, (j, j0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: a reused registration is written down as the last one, so each reuse restarts "
-    "the 2 s window and one fit is carried along a whole uncut stretch where registration keeps failing",
-)
 @settings(max_examples=30, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
 @given(shots())
 def test_a_registration_is_reused_only_within_two_seconds_of_its_own_frame(folder, monkeypatch, s):
