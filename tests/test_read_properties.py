@@ -274,11 +274,6 @@ def test_every_frame_lined_up_before_the_originals_end_is_read_whatever_comes_be
     assert all(mapping[j] < n_orig for j in reader.tried)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: when a frame lined up past the original's last frame was asked for, a later frame "
-    "lined up with exactly the last frame is not read (detect.orig_frame keeps None as the current frame)",
-)
 @settings(max_examples=60, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
 @given(recuts(), SHARE)
 @example((np.array([37, 38, 39, 55, 39, 38]), 96), (40 - SF) / (96 - SF))  # 39 again after 55: not read

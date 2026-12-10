@@ -1341,10 +1341,10 @@ def detect(
             orig_iter = read_luma(original, chain, osize, start=start / float(fps) if start else None)
             o_idx = start - 1
         while o_idx < target:
-            o_frame = next(orig_iter, None)
-            if o_frame is None:
+            f = next(orig_iter, None)
+            if f is None:  # past the original's end: its last frame stays the one at hand
                 return None
-            o_idx += 1
+            o_frame, o_idx = f, o_idx + 1
         return o_frame
 
     last = None  # (H, suspect frame, original frame) of the last registration

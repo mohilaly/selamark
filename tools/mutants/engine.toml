@@ -1048,3 +1048,12 @@ new = '''
             text = s.footer.format(name=f"⁨{name}⁩")
 '''
 tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]
+
+[[mutant]]
+id = "E92"
+rule = "every frame lined up before the original's end is read, its last frame too"
+bug = "a frame asked for past the original's end leaves nothing at hand, so its last frame is not read after it"
+file = "sela_mark/detect.py"
+old = "            f = next(orig_iter, None)\n            if f is None:  # past the original's end: its last frame stays the one at hand\n                return None\n            o_frame, o_idx = f, o_idx + 1"
+new = "            o_frame = next(orig_iter, None)\n            if o_frame is None:\n                return None\n            o_idx += 1"
+tests = ["tests/test_read_properties.py::test_the_originals_last_frame_is_read_too"]
