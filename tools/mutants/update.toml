@@ -307,3 +307,63 @@ file = "selamark_app/update.py"
 old = "    sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n    want = sums.get(name)\n    if want is None:\n        raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n"
 new = "    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n        sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n        want = sums.get(name)\n        if want is None:\n            raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n"
 tests = ["tests/app/test_upddl_properties.py"]
+
+# ---------- LOGS: engine logs ----------
+
+[[mutant]]
+id = "U34"
+rule = "at most KEEP_LOGS engine logs are kept"
+bug = "one log more than the cap is kept at each run"
+file = "selamark_app/runner.py"
+old = "    for p in old[KEEP_LOGS - 1 :]:"
+new = "    for p in old[KEEP_LOGS:]:"
+tests = ["tests/app/test_logs_properties.py"]
+
+[[mutant]]
+id = "U35"
+rule = "the newest engine logs are the ones kept"
+bug = "the newest logs are pruned, the oldest kept"
+file = "selamark_app/runner.py"
+old = "key=lambda p: p.stat().st_mtime, reverse=True)"
+new = "key=lambda p: p.stat().st_mtime)"
+tests = ["tests/app/test_logs_properties.py"]
+
+[[mutant]]
+id = "U36"
+rule = "pruning engine logs leaves every other file alone"
+bug = "every .log in the folder is pruned, the window's own among them"
+file = "selamark_app/runner.py"
+old = "folder.glob(\"engine-*.log\")"
+new = "folder.glob(\"*.log\")"
+tests = ["tests/app/test_logs_properties.py"]
+
+# ---------- PACKAGING ----------
+
+[[mutant]]
+id = "U37"
+rule = "the installer deletes only what it made"
+bug = "an upgrade removes the whole Start-menu folder (B069)"
+file = "packaging/installer.iss"
+old = "Type: dirifempty; Name: \"{group}\""
+new = "Type: filesandordirs; Name: \"{group}\""
+tests = ["tests/test_packaging_properties.py"]
+
+[[mutant]]
+id = "U38"
+rule = "every workflow step parses in the shell that runs it"
+bug = "PowerShell reads \"$setup:\" as a scoped variable (B209)"
+file = ".github/workflows/release.yml"
+old = "throw \"no ${setup}: the build made no installer\""
+new = "throw \"no $setup: the build made no installer\""
+tests = ["tests/test_packaging_properties.py"]
+
+# ---------- UPDSTATE: sheets over the download ----------
+
+[[mutant]]
+id = "U39"
+rule = "closing a sheet never touches a covered sheet that is gone"
+bug = "a sheet re-enables a covered sheet deleted meanwhile (B107)"
+file = "selamark_app/widgets.py"
+old = "            if isValid(w):  # a sheet it covered may have closed meanwhile (a download that ended)\n                w.setEnabled(True)\n"
+new = "            w.setEnabled(True)\n"
+tests = ["tests/app/test_sheet_properties.py"]
