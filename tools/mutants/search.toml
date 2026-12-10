@@ -1,0 +1,564 @@
+# The search, its answer and the clean-up (fixed bugs put back): each mutant's tests must fail.
+# Run: tools/mutants.py S01 ...  old: the text replaced (exactly once in file).
+
+# ---- UNCHECKED: a job not checked or not read never lets the answer clear anyone
+
+[[mutant]]
+id = "S01"
+rule = "a job the search could not check clears nobody"
+bug = "a missing key file or a failed read no longer makes the search incomplete (T3a)"
+file = "selamark_app/search.py"
+old = "    if any(unchecked(t) for t in tried):\n        return Answer.INCOMPLETE, None\n"
+new = ""
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S02"
+rule = "too damaged only for our film, its picture confirmed"
+bug = "too little read beside another film is our damaged copy (R1)"
+file = "selamark_app/search.py"
+old = "damaged = next((t for t in tried if t.film is Film.SAME and t.verdict is Verdict.NOT_ENOUGH), None)"
+new = "damaged = next((t for t in tried if t.verdict is Verdict.NOT_ENOUGH), None)"
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S03"
+rule = "a job the search could not check clears nobody"
+bug = "a read of too little hides a job that was never checked (R1)"
+file = "selamark_app/search.py"
+old = "    blocked = next((t for t in tried if t.film in (Film.SAME, Film.UNKNOWN) and original_gap(t)), None)\n"
+new = "    damaged = next((t for t in tried if t.film is Film.SAME and t.verdict is Verdict.NOT_ENOUGH), None)\n    if damaged:\n        return Answer.DAMAGED, damaged\n    blocked = next((t for t in tried if t.film in (Film.SAME, Film.UNKNOWN) and original_gap(t)), None)\n"
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S04"
+rule = "a job whose film lined up and was never read is never 'not our film'"
+bug = "such a job falls through to 'not our film' (F8)"
+file = "selamark_app/search.py"
+old = "    if any(not_read(t) for t in tried):  # its film lined up, its mark was never read: not checked\n        return Answer.INCOMPLETE, None\n"
+new = ""
+tests = ["tests/app/test_unchecked_properties.py::test_decide_never_clears_a_job_it_could_not_check_whatever_rows_it_is_given"]
+
+[[mutant]]
+id = "S05"
+rule = "being one job's source never stops the other jobs being read"
+bug = "a file that is a job's source is not searched in the other jobs (F2)"
+file = "selamark_app/search.py"
+old = "    loaded = [j for j in loaded if j.m.source_sha256 != h]\n"
+new = "    loaded = [j for j in loaded if j.m.source_sha256 != h and not sources]\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S06"
+rule = "the source file clears nobody while a job could not be checked"
+bug = "the source file 'carries no one's mark' beside a missing key file (R5a)"
+file = "selamark_app/answer.py"
+old = "                if gaps\n                else \"Byte-for-byte the source file. The hidden mark of \""
+new = "                if False\n                else \"Byte-for-byte the source file. The hidden mark of \""
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S07"
+rule = "an incomplete answer leads with what the jobs it checked found"
+bug = "the jobs it checked are left out of an incomplete answer (F7)"
+file = "selamark_app/answer.py"
+old = "    ok = [t for t in rows if not (unchecked(t) or not_read(t))]\n"
+new = "    ok = []\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+# ---- IDENTICAL and ORDER: nobody named from a shared hash; the job order never decides
+
+[[mutant]]
+id = "S08"
+rule = "nobody is named from a hash two people share"
+bug = "identical bytes issued to two people name whichever comes first (T2b)"
+file = "selamark_app/search.py"
+old = "    if len(people) > 1:\n"
+new = "    if False:\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S09"
+rule = "the order of the jobs never changes the answer or the person named"
+bug = "the exact-copy step stops at the first job with a hit (T2a)"
+file = "selamark_app/search.py"
+old = "    hits = [(j, r) for j in loaded for r in j.m.recipients if r.sha256 == h]\n"
+new = "    hits = next(([(j, r) for r in j.m.recipients if r.sha256 == h] for j in loaded if any(r.sha256 == h for r in j.m.recipients)), [])\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S10"
+rule = "the order of the jobs never changes the answer or the person named"
+bug = "the first job's source answers before every job's copies are compared (T2a)"
+file = "selamark_app/search.py"
+old = "    exact = _exact(loaded, h, req, suspect)  # every job's issued copies, whichever job comes first\n"
+new = "    exact = None if loaded[0].m.source_sha256 == h else _exact(loaded, h, req, suspect)\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S11"
+rule = "every job whose source the file is says 'source file'"
+bug = "only the first such job is named its source (T2c)"
+file = "selamark_app/search.py"
+old = "Tried(j.job.manifest, j.m.job, by_hash=ByHash.SOURCE) for j in loaded if j.m.source_sha256 == h\n"
+new = "Tried(j.job.manifest, j.m.job, by_hash=ByHash.SOURCE) for j in loaded[:1] if j.m.source_sha256 == h\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S12"
+rule = "beside an exact copy, every other job of its film says 'same film'"
+bug = "the other jobs of an exact copy's film say 'different file' (T2c)"
+file = "selamark_app/search.py"
+old = "    return ByHash.SAME_SOURCE if film is not None and j.m.source_sha256 == film else None\n"
+new = "    return None\n"
+tests = ["tests/app/test_identical_order_properties.py::test_beside_an_exact_copy_every_other_job_of_its_film_says_same_film"]
+
+[[mutant]]
+id = "S13"
+rule = "the engine says 'exact copy' only for a hash one person holds"
+bug = "a file identical to several issued copies is named as the first (duplicate-hash safety)"
+file = "sela_mark/detect.py"
+old = "    if len(same) == 1:\n        meter.finish()\n"
+new = "    if same:\n        meter.finish()\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_engine_says_exact_copy_only_for_a_hash_one_person_holds"]
+
+# ---- OWNED: clean-up removes or offers only what the run proves its own
+
+[[mutant]]
+id = "S14"
+rule = "a file is a run's own only by its id"
+bug = "a file that merely contains the run id is taken for the run's (F1a)"
+file = "selamark_app/runner.py"
+old = "path.read_bytes().strip() == run.encode(\"ascii\")"
+new = "run.encode(\"ascii\") in path.read_bytes()"
+tests = ["tests/app/test_owned_properties.py"]
+
+[[mutant]]
+id = "S15"
+rule = "a file is a run's own only by its id"
+bug = "any text is taken for a run id"
+file = "selamark_app/runner.py"
+old = "    if not isinstance(run, str) or not RUN_ID.fullmatch(run):\n        return False\n"
+new = "    if not isinstance(run, str):\n        return False\n"
+tests = ["tests/app/test_owned_properties.py::test_a_file_is_a_runs_own_only_by_its_id"]
+
+[[mutant]]
+id = "S16"
+rule = "clean-up hands over exactly the run's own files"
+bug = "every file at the run's names is offered (R7)"
+file = "selamark_app/runner.py"
+old = "        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if owned(p, run):\n"
+new = "        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if p.exists():\n"
+tests = ["tests/app/test_owned_properties.py::test_a_runs_clean_up_hands_over_exactly_its_own_files_each_proved_as_it_is_handed"]
+
+[[mutant]]
+id = "S17"
+rule = "each file is proved the run's as it is handed over"
+bug = "the files are proved once, when the listing begins (F1b)"
+file = "selamark_app/runner.py"
+old = "    for name, staged in names:\n        for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")):\n            if owned(p, run):\n                yield p\n"
+new = "    for p in [p for name, staged in names for p in (name, name.with_name(f\"{name.name}.{run}.{staged}\")) if owned(p, run)]:\n        yield p\n"
+tests = ["tests/app/test_owned_properties.py::test_a_runs_clean_up_hands_over_exactly_its_own_files_each_proved_as_it_is_handed"]
+
+[[mutant]]
+id = "S18"
+rule = "a key file is reported kept only when it loads as this job's"
+bug = "a reserved, unfilled key name is reported as a kept key"
+file = "selamark_app/runner.py"
+old = "Kept(key if _usable_key(key, job.job) else None"
+new = "Kept(key if key.is_file() else None"
+tests = ["tests/app/test_owned_properties.py::test_after_a_stop_only_a_published_copy_or_this_jobs_key_file_is_reported_kept"]
+
+[[mutant]]
+id = "S19"
+rule = "a copy is reported kept only when it is not the run's own reservation"
+bug = "a copy's name reserved and never filled is reported as a kept copy"
+file = "selamark_app/runner.py"
+old = "        if p.is_file() and p.stat().st_size > 0 and not owned(p, job.run_id):\n"
+new = "        if p.is_file() and p.stat().st_size > 0:\n"
+tests = ["tests/app/test_owned_properties.py::test_after_a_stop_only_a_published_copy_or_this_jobs_key_file_is_reported_kept"]
+
+[[mutant]]
+id = "S20"
+rule = "at launch only a dead render's files are offered"
+bug = "every recorded render is taken for dead, a running one too (E5b)"
+file = "selamark_app/runner.py"
+old = "        recs.append((path, rec, _running(rec)))\n"
+new = "        recs.append((path, rec, False))\n"
+tests = ["tests/app/test_owned_properties.py::test_at_launch_only_dead_renders_files_are_offered_each_by_its_own_run"]
+
+[[mutant]]
+id = "S21"
+rule = "at launch only a dead render's files are offered"
+bug = "a dead render sharing a job and folder with a running one has its files offered"
+file = "selamark_app/runner.py"
+old = "            if {(rec[\"job\"], rec[\"copies_dir\"]), (rec[\"job\"], rec[\"keys_dir\"])} & busy:\n                continue\n"
+new = ""
+tests = ["tests/app/test_owned_properties.py::test_at_launch_only_dead_renders_files_are_offered_each_by_its_own_run"]
+
+# ---- ODDS: never stronger than the bound, never "1 in 1", one figure everywhere
+
+[[mutant]]
+id = "S22"
+rule = "the odds shown are never stronger than the bound"
+bug = "a power of ten rounded to the nearest: 10^-15.6 shown as 1 in 10^16 (R6a)"
+file = "selamark_app/model.py"
+old = "str(math.floor(-log10_bound))"
+new = "str(round(-log10_bound))"
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S23"
+rule = "the odds never read '1 in 1'"
+bug = "bounds between -0.30103 and -0.3 shown as 1 in 1 (F11a)"
+file = "selamark_app/model.py"
+old = "    if log10_bound >= -math.log10(2):"
+new = "    if log10_bound >= -0.3:"
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S24"
+rule = "the odds shown are never stronger than the bound"
+bug = "1 in 7.6 million shown as 1 in 8 million (R6a)"
+file = "selamark_app/model.py"
+old = "            return f\"1 in {math.floor(odds / size):,} {word}\""
+new = "            return f\"1 in {round(odds / size):,} {word}\""
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S25"
+rule = "the card's odds are the weakest named person's"
+bug = "two people named on the strongest one's odds (T8)"
+file = "selamark_app/answer.py"
+old = "    weakest = max(r.log10_bound for r in named)"
+new = "    weakest = min(r.log10_bound for r in named)"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S26"
+rule = "card, chart and report show one figure per person"
+bug = "the PDF table shows the uncounted bound (R6b)"
+file = "selamark_app/report.py"
+old = "<td class='n'>{odds_text(counted(t, s.log10_bound))}</td>"
+new = "<td class='n'>{odds_text(s.log10_bound)}</td>"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S27"
+rule = "card, chart and report show one figure per person"
+bug = "the chart shows each person's uncounted bound beside the card's counted one (T8)"
+file = "selamark_app/evidence.py"
+old = "            odds_text(counted(o, r.log10_bound)),\n"
+new = "            odds_text(r.log10_bound),\n"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S28"
+rule = "the bench table never states a bound tighter than measured"
+bug = "10^-25.6 written 10^-26 in the README's table"
+file = "bench/strength_table.py"
+old = "    return f\"10^{math.ceil(log10_bound)}\""
+new = "    return f\"10^{round(log10_bound)}\""
+tests = ["tests/app/test_odds_properties.py::test_the_bench_table_never_states_a_bound_tighter_than_measured"]
+
+# ---- ISOLATE: one job's trouble stays that job's
+
+[[mutant]]
+id = "S29"
+rule = "a fault in one job's mark read is that job's alone"
+bug = "a fault nobody foresaw (TypeError from one key file) stops the whole search"
+file = "selamark_app/search.py"
+old = "        except Exception as e:  # a fault nobody foresaw: still this job's only, kept whole in the log"
+new = "        except ZeroDivisionError as e:  # a fault nobody foresaw: still this job's only, kept whole in the log"
+tests = ["tests/app/test_isolate_properties.py::test_a_fault_in_one_jobs_mark_read_is_that_jobs_alone"]
+
+[[mutant]]
+id = "S30"
+rule = "a failure in one job's film step is that job's alone"
+bug = "one job's unreadable original stops the search (T4)"
+file = "selamark_app/search.py"
+old = "        except FAILURES as e:  # this job's film only: the others are still compared"
+new = "        except EngineError as e:  # this job's film only: the others are still compared"
+tests = ["tests/app/test_isolate_properties.py::test_a_failure_in_one_jobs_film_step_is_that_jobs_alone"]
+
+[[mutant]]
+id = "S31"
+rule = "a cache that cannot be written never changes the answer"
+bug = "a full drive or a file where the cache folder should be stops the search"
+file = "selamark_app/search.py"
+old = "            _write(path, data)\n        except OSError as e:"
+new = "            _write(path, data)\n        except ZeroDivisionError as e:"
+tests = ["tests/app/test_isolate_properties.py::test_a_cache_that_cannot_be_written_never_changes_the_answer"]
+
+[[mutant]]
+id = "S32"
+rule = "a checks log that cannot be written never changes a verdict"
+bug = "a read-only keys folder stops the search (R3b)"
+file = "selamark_app/search.py"
+old = "    except OSError as e:\n        return engine.trace_outcome(res, {}, 0, earlier, unread), ("
+new = "    except FileNotFoundError as e:\n        return engine.trace_outcome(res, {}, 0, earlier, unread), ("
+tests = ["tests/app/test_isolate_properties.py::test_a_checks_log_that_cannot_be_read_or_written_never_changes_a_verdict"]
+
+[[mutant]]
+id = "S33"
+rule = "a checks log that cannot be read never changes a verdict"
+bug = "a byte that is not UTF-8 in the log throws away an exact verdict (F4b)"
+file = "selamark_app/search.py"
+old = "    except Exception:\n        earlier, unread = (), True"
+new = "    except FileNotFoundError:\n        earlier, unread = (), True"
+tests = ["tests/app/test_isolate_properties.py::test_a_checks_log_that_cannot_be_read_or_written_never_changes_a_verdict"]
+
+# ---- OTHERFILM: "not our film" only when nothing lines up; "same film" only when a picture matched
+
+[[mutant]]
+id = "S34"
+rule = "a job whose motion lines up is never another film"
+bug = "a picture check that fails rules out a film whose motion lines up (T5a)"
+file = "selamark_app/search.py"
+old = "out[id(j)] = replace(base, film=Film.SAME if same else Film.UNKNOWN)"
+new = "out[id(j)] = replace(base, film=Film.SAME if same else Film.OTHER)"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S35"
+rule = "one steady run of our film inside another file is never another film"
+bug = "8 s of our film inside a 200 s file is 'not our film' (R5b)"
+file = "selamark_app/search.py"
+old = "        if film.enough(lineup, seen) or film.partial(lineup):\n"
+new = "        if film.enough(lineup, seen):\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S36"
+rule = "a stretch that fits the film at more than one moment is never another film"
+bug = "an excerpt of a source that holds it twice is 'not our film' (F10)"
+file = "selamark_app/search.py"
+old = "        if lineup.ambiguous:  # it fits this film at more than one moment: never another film\n"
+new = "        if False:\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S37"
+rule = "same film only when a picture check ran and matched"
+bug = "a missing original with a kept track says 'the picture matches' (R5d)"
+file = "selamark_app/search.py"
+old = "pictures[look_key] = path is not None and film.same_picture("
+new = "pictures[look_key] = path is None or film.same_picture("
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S38"
+rule = "same film only when a picture check ran and matched"
+bug = "a picture check that failed is taken for a match"
+file = "selamark_app/search.py"
+old = "                except FAILURES:\n                    pictures[look_key] = False\n"
+new = "                except FAILURES:\n                    pictures[look_key] = True\n"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S39"
+rule = "another film only when what was seen tells films apart"
+bug = "a still, a short clip or a repeating film is 'not our film' (R2, a film that repeats itself)"
+file = "selamark_app/search.py"
+old = "film=Film.OTHER if telling[seen.fps] else Film.UNKNOWN"
+new = "film=Film.OTHER"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+[[mutant]]
+id = "S40"
+rule = "a stretch of our film of SHORTEST_S or more is never another film"
+bug = "a 10 s floor for a steady run: a 7 s stretch is 'not our film' (F5)"
+file = "sela_mark/film.py"
+old = "PARTIAL_S = 5.9  #"
+new = "PARTIAL_S = 10.0  #"
+tests = ["tests/app/test_otherfilm_properties.py"]
+
+# ---- HASH: decisions rest on the files' bytes now
+
+[[mutant]]
+id = "S41"
+rule = "the suspect is hashed from its bytes every search"
+bug = "the suspect's hash is taken from the cache by path, size and time (T1)"
+file = "selamark_app/search.py"
+old = "    h = sha256(suspect, steps.meter.counter(\"exact\", size))  # its bytes now: never a kept hash"
+new = "    h = memo.sha256(suspect, steps.meter.counter(\"exact\", size))"
+tests = ["tests/app/test_hash_properties.py::test_the_person_named_from_a_files_hash_is_the_one_whose_bytes_are_there_now"]
+
+[[mutant]]
+id = "S42"
+rule = "a kept hash is trusted only while the file's sample matches"
+bug = "another file of the same size and time at the original's place is taken for the job's film (R4)"
+file = "selamark_app/search.py"
+old = "            if sample != sample_sha256(path):\n                return None\n"
+new = "            if False:\n                return None\n"
+tests = ["tests/app/test_hash_properties.py::test_a_kept_hash_is_trusted_only_while_the_files_sample_is_the_one_kept_with_it", "tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+[[mutant]]
+id = "S43"
+rule = "no mark is read against an original whose whole hash differs"
+bug = "an original changed between its sampled stretches is read against (F3)"
+file = "selamark_app/search.py"
+old = "            actual = memo.whole_sha256(\n"
+new = "            actual = memo.sha256(\n"
+tests = ["tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+[[mutant]]
+id = "S44"
+rule = "a track is kept only under the hash of the file it was made from"
+bug = "a differing original's track is kept under the job's hash (T6)"
+file = "selamark_app/search.py"
+old = "                k = (actual, k[1])\n"
+new = "                k = k\n"
+tests = ["tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+# ---- ATTRIB: "relink the original" only when the original is the gap
+
+[[mutant]]
+id = "S45"
+rule = "a failure is the original's only by the file it carries"
+bug = "a failure whose message holds the original's path is put down to the original"
+file = "selamark_app/search.py"
+old = "    return about is not None and Path(about) == j.original\n"
+new = "    return (about is not None and Path(about) == j.original) or str(j.original) in str(e)\n"
+tests = ["tests/app/test_attrib_properties.py::test_a_failure_is_the_originals_only_by_the_file_it_carries"]
+
+[[mutant]]
+id = "S46"
+rule = "a named engine failure not about the original keeps its own sentence"
+bug = "a filter this ffmpeg lacks is answered 'relink the original'"
+file = "selamark_app/search.py"
+old = "        or (isinstance(e, EngineError) and not _about_original(j, e))\n"
+new = ""
+tests = ["tests/app/test_attrib_properties.py::test_a_failure_is_the_originals_only_by_the_file_it_carries"]
+
+[[mutant]]
+id = "S47"
+rule = "a missing filter is named whatever the cache holds"
+bug = "a film track kept from an earlier trace lets a filter-lacking job be read and counted"
+file = "selamark_app/search.py"
+old = "                problems[id(j)], k = engine.explain(e), (k[0], None)  # nor is a track kept earlier used\n"
+new = "                problems[id(j)] = engine.explain(e)\n"
+tests = ["tests/app/test_attrib_properties.py::test_a_filter_this_ffmpeg_lacks_is_named_whatever_the_cache_holds"]
+
+[[mutant]]
+id = "S48"
+rule = "only a gap an original fills asks for one"
+bug = "every job with no track is 'original missing', a filter it lacks too"
+file = "selamark_app/search.py"
+old = "base, film=Film.NO_ORIGINAL if p.kind in ORIGINAL_GAPS else Film.UNKNOWN, problem=p"
+new = "base, film=Film.NO_ORIGINAL, problem=p"
+tests = ["tests/app/test_attrib_properties.py::test_a_filter_this_ffmpeg_lacks_is_named_whatever_the_cache_holds"]
+
+[[mutant]]
+id = "S49"
+rule = "each job not checked is told its own way back"
+bug = "a damaged key file, its film never looked at, is told to plug in its drive"
+file = "selamark_app/answer.py"
+old = "        and t.problem is not None\n        and t.problem.kind not in"
+new = "        and t.problem is not None\n        and t.film is not None\n        and t.problem.kind not in"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S50"
+rule = "each job not checked is told its own way back or counted"
+bug = "a third job's own sentence is dropped"
+file = "selamark_app/answer.py"
+old = "                + ([f\"And {len(own) - 2} more.\"] if len(own) > 2 else [])\n"
+new = "                + []\n"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S51"
+rule = "the drive advice appears exactly when some job needs its drive"
+bug = "once one job has its own sentence, the job on an unplugged drive is told nothing"
+file = "selamark_app/answer.py"
+old = "                    if len(own) < len(gaps)\n"
+new = "                    if not own\n"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S52"
+rule = "a key file that cannot be opened is never told it cannot be written"
+bug = "a key file this user may not read is answered 'choose a folder you can write to'"
+file = "selamark_app/search.py"
+old = "    if isinstance(\n        e, OSError\n    ):"
+new = "    if isinstance(\n        e, KeyError\n    ):"
+tests = ["tests/app/test_attrib_properties.py::test_a_key_file_that_cannot_be_opened_is_never_told_it_cannot_be_written"]
+
+# ---- TESTED: TESTED only for settings the current bench passed in every case
+
+[[mutant]]
+id = "S53"
+rule = "TESTED means every bench case passed"
+bug = "a setting with a failed bench case reads TESTED"
+file = "selamark_app/model.py"
+old = "    return mark_bench(alpha, seg_seconds, tiles) == \"\"\n"
+new = "    return mark_bench(alpha, seg_seconds, tiles) is not None\n"
+tests = ["tests/app/test_tested_properties.py"]
+
+[[mutant]]
+id = "S54"
+rule = "TESTED means every case of the current bench passed"
+bug = "the classic pattern, which names nobody from a 2 s clip, reads TESTED"
+file = "selamark_app/model.py"
+old = "    | {(a, 1.0, 2): CLASSIC_SHORT for a, _, _ in MARK_STRENGTHS}\n"
+new = "    | {(a, 1.0, 2): \"\" for a, _, _ in MARK_STRENGTHS}\n"
+tests = ["tests/app/test_tested_properties.py"]
+
+# ---- REFOPEN (the part reached without the window): a killed Make Reference's file is removed, nothing else
+
+[[mutant]]
+id = "S55"
+rule = "the sweep removes only a half-written reference of this job"
+bug = "any .tmp after the job's reference name is removed"
+file = "sela_mark/reference.py"
+old = "\"[.][0-9a-f]{8}[.]tmp\""
+new = "\"[.].*[.]tmp\""
+tests = ["tests/test_refopen_properties.py"]
+
+[[mutant]]
+id = "S56"
+rule = "the sweep removes only a half-written reference of this job"
+bug = "a name that merely starts like the half-written file is removed"
+file = "sela_mark/reference.py"
+old = "            if left.fullmatch(q.name):"
+new = "            if left.match(q.name):"
+tests = ["tests/test_refopen_properties.py"]
+
+[[mutant]]
+id = "S57"
+rule = "a half-written reference is removed by the next Make Reference"
+bug = "the sweep matches no file: the half-written file stays for good"
+file = "sela_mark/reference.py"
+old = "\"[.][0-9a-f]{8}[.]tmp\""
+new = "\"[.][0-9a-f]{8}[.]tmp[.]\""
+tests = ["tests/test_refopen_properties.py"]
+
+# ---- WORDS (pure parts): the card holds what the answer holds
+
+[[mutant]]
+id = "S58"
+rule = "every answer carries the suspect's own SHA-256"
+bug = "an exact copy's answer leaves out the file's fingerprint (T10a)"
+file = "selamark_app/search.py"
+old = "        return replace(exact, tried=exact.tried + tuple(unread), suspect_sha256=h)\n"
+new = "        return replace(exact, tried=exact.tried + tuple(unread))\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S59"
+rule = "an answer about our film names every job made from it"
+bug = "the answer names only the job it comes from"
+file = "selamark_app/answer.py"
+old = "    if len(same) > 1:\n"
+new = "    if False:\n"
+tests = ["tests/app/test_unchecked_properties.py::test_an_answer_about_our_film_names_every_job_made_from_it"]
+
+[[mutant]]
+id = "S60"
+rule = "every job asked about is listed once"
+bug = "a job whose key file is missing is left out of the list (T3b)"
+file = "selamark_app/search.py"
+old = "    rows = sources + tuple(tried[id(j)] for j in order) + tuple(unread)\n"
+new = "    rows = sources + tuple(tried[id(j)] for j in order)\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
