@@ -97,7 +97,19 @@ def test_every_powershell_step_parses():
     assert out.stdout.strip() == "", out.stdout
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def _bash_parses() -> bool:
+    """Whether the bash found can check a script at all. On a Windows runner the first bash may be
+    WSL's launcher in System32, which, with no Linux installed, refuses every script with no message."""
+    if shutil.which("bash") is None:
+        return False
+    try:
+        out = subprocess.run(["bash", "-n"], input="true\n", capture_output=True, text=True, timeout=60)
+    except OSError:
+        return False
+    return out.returncode == 0
+
+
+@pytest.mark.skipif(not _bash_parses(), reason="needs a bash that can check a script (bash -n)")
 def test_every_bash_step_parses():
     """Rule: every step the workflows run in bash parses (bash -n). Harm: a release or CI run stops
     at a step that never ran before."""
