@@ -195,3 +195,68 @@ file = "selamark_app/runner.py"
 old = "            if {(rec[\"job\"], rec[\"copies_dir\"]), (rec[\"job\"], rec[\"keys_dir\"])} & busy:\n                continue\n"
 new = ""
 tests = ["tests/app/test_owned_properties.py::test_at_launch_only_dead_renders_files_are_offered_each_by_its_own_run"]
+
+# ---- ODDS: never stronger than the bound, never "1 in 1", one figure everywhere
+
+[[mutant]]
+id = "S22"
+rule = "the odds shown are never stronger than the bound"
+bug = "a power of ten rounded to the nearest: 10^-15.6 shown as 1 in 10^16 (R6a)"
+file = "selamark_app/model.py"
+old = "str(math.floor(-log10_bound))"
+new = "str(round(-log10_bound))"
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S23"
+rule = "the odds never read '1 in 1'"
+bug = "bounds between -0.30103 and -0.3 shown as 1 in 1 (F11a)"
+file = "selamark_app/model.py"
+old = "    if log10_bound >= -math.log10(2):"
+new = "    if log10_bound >= -0.3:"
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S24"
+rule = "the odds shown are never stronger than the bound"
+bug = "1 in 7.6 million shown as 1 in 8 million (R6a)"
+file = "selamark_app/model.py"
+old = "            return f\"1 in {math.floor(odds / size):,} {word}\""
+new = "            return f\"1 in {round(odds / size):,} {word}\""
+tests = ["tests/app/test_odds_properties.py::test_the_odds_shown_are_never_stronger_than_the_bound_and_never_one_in_one"]
+
+[[mutant]]
+id = "S25"
+rule = "the card's odds are the weakest named person's"
+bug = "two people named on the strongest one's odds (T8)"
+file = "selamark_app/answer.py"
+old = "    weakest = max(r.log10_bound for r in named)"
+new = "    weakest = min(r.log10_bound for r in named)"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S26"
+rule = "card, chart and report show one figure per person"
+bug = "the PDF table shows the uncounted bound (R6b)"
+file = "selamark_app/report.py"
+old = "<td class='n'>{odds_text(counted(t, s.log10_bound))}</td>"
+new = "<td class='n'>{odds_text(s.log10_bound)}</td>"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S27"
+rule = "card, chart and report show one figure per person"
+bug = "the chart shows each person's uncounted bound beside the card's counted one (T8)"
+file = "selamark_app/evidence.py"
+old = "            odds_text(counted(o, r.log10_bound)),\n"
+new = "            odds_text(r.log10_bound),\n"
+tests = ["tests/app/test_odds_properties.py::test_each_person_named_has_one_figure_in_the_card_the_chart_and_the_report"]
+
+[[mutant]]
+id = "S28"
+rule = "the bench table never states a bound tighter than measured"
+bug = "10^-25.6 written 10^-26 in the README's table"
+file = "bench/strength_table.py"
+old = "    return f\"10^{math.ceil(log10_bound)}\""
+new = "    return f\"10^{round(log10_bound)}\""
+tests = ["tests/app/test_odds_properties.py::test_the_bench_table_never_states_a_bound_tighter_than_measured"]
