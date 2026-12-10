@@ -1,0 +1,108 @@
+{
+ "version": 2,
+ "job": "old_v0_14_1",
+ "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "source": "clip.mp4",
+ "source_sha256": "a284ece4809c7eaae2404f3854c4da8446bdf63ca194c1463cbc5f36f9d3d549",
+ "width": 640,
+ "height": 360,
+ "fps": "24/1",
+ "n_frames": 288,
+ "seg_frames": 12,
+ "n_bits": 1536,
+ "exclude": [
+  [
+   0.016238769531249996,
+   0.4580512152777777,
+   0.33576123046875,
+   0.5638289930555554
+  ],
+  [
+   0.6642387695312499,
+   0.4580512152777777,
+   0.9837612304687501,
+   0.5638289930555554
+  ],
+  [
+   0.021507421874999974,
+   0.4613960069444444,
+   0.33049257812499994,
+   0.5618960069444443
+  ],
+  [
+   0.669507421875,
+   0.4613960069444444,
+   0.978492578125,
+   0.5618960069444443
+  ]
+ ],
+ "settings": {
+  "seg_seconds": 0.5,
+  "alpha": 1.2,
+  "ramp_frames": 3,
+  "tardos_cutoff": 0.05,
+  "tiles_x": 8,
+  "tiles_y": 8,
+  "pre_filter": null,
+  "header": null,
+  "footer": null,
+  "encoder": "x264",
+  "crf": 17,
+  "parallel": 8,
+  "font_bold": null,
+  "font_regular": null,
+  "card_x": 0.176,
+  "card_y": 0.5125,
+  "card_both": true,
+  "card_size": 100,
+  "card_opacity": 41,
+  "card_show_s": 0.0,
+  "card_every_s": 0.0,
+  "card_fade_s": 0.5,
+  "save_reference": true,
+  "audio": {
+   "version": 1,
+   "track": 0,
+   "rate": 48000,
+   "channels": 1,
+   "layout": "mono",
+   "samples": 576000,
+   "bits": 96,
+   "bits_per_second": 8,
+   "band": [
+    500.0,
+    4000.0
+   ],
+   "level_db": -25.0,
+   "frame": 2048,
+   "cutoff": 0.05,
+   "codec": "aac",
+   "bitrate": "256k"
+  }
+ },
+ "recipients": [
+  {
+   "id": "r001",
+   "name": "Name One",
+   "file": "old_v0_14_1_r001_NameOne.mp4",
+   "sha256": "7e6d6ee0073b1652be3e3550548030d48d392d9569c6a5523c334cf096d8f28d"
+  },
+  {
+   "id": "r002",
+   "name": "Name Two",
+   "file": "old_v0_14_1_r002_NameTwo.mp4",
+   "sha256": "dd084cce8078555e53e7628a2ff3d92e54b6651ce70da2793c84781878fbdcea"
+  }
+ ],
+ "scheme": "selamark-v2",
+ "chain": "fps=24/1",
+ "reference": {
+  "file": "old_v0_14_1.reference",
+  "sha256": "128d87152154c189bb7b86cb4c36a9b76ae3de203f01ce5b3384c5d46739402d",
+  "size": 3399146,
+  "plain_sha256": "dc447cc6578c151156d7ef0426c99895d372e500a0818750c6b7e3c6fc049aa3",
+  "chain": "setpts=PTS-STARTPTS,fps=24/1",
+  "width": 640,
+  "height": 360
+ }
+}

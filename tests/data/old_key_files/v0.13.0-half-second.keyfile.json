@@ -1,0 +1,79 @@
+{
+ "version": 2,
+ "job": "old_v0_13_0",
+ "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "source": "clip.mp4",
+ "source_sha256": "a284ece4809c7eaae2404f3854c4da8446bdf63ca194c1463cbc5f36f9d3d549",
+ "width": 640,
+ "height": 360,
+ "fps": "24/1",
+ "n_frames": 288,
+ "seg_frames": 12,
+ "n_bits": 96,
+ "exclude": [
+  [
+   0.016238769531249996,
+   0.4580512152777777,
+   0.33576123046875,
+   0.5638289930555554
+  ],
+  [
+   0.6642387695312499,
+   0.4580512152777777,
+   0.9837612304687501,
+   0.5638289930555554
+  ],
+  [
+   0.021507421874999974,
+   0.4613960069444444,
+   0.33049257812499994,
+   0.5618960069444443
+  ],
+  [
+   0.669507421875,
+   0.4613960069444444,
+   0.978492578125,
+   0.5618960069444443
+  ]
+ ],
+ "settings": {
+  "seg_seconds": 0.5,
+  "alpha": 1.2,
+  "ramp_frames": 3,
+  "tardos_cutoff": 0.05,
+  "tiles_x": 2,
+  "tiles_y": 2,
+  "pre_filter": null,
+  "header": null,
+  "footer": null,
+  "encoder": "x264",
+  "crf": 17,
+  "parallel": 8,
+  "font_bold": null,
+  "font_regular": null,
+  "card_x": 0.176,
+  "card_y": 0.5125,
+  "card_both": true,
+  "card_size": 100,
+  "card_opacity": 41,
+  "card_show_s": 0.0,
+  "card_every_s": 0.0,
+  "card_fade_s": 0.5
+ },
+ "recipients": [
+  {
+   "id": "r001",
+   "name": "Name One",
+   "file": "old_v0_13_0_r001_NameOne.mp4",
+   "sha256": "28393e4e18bfcaddeb4edf7dd7e213bb380ebcb93cbf6a7454aa83eceea1ef8f"
+  },
+  {
+   "id": "r002",
+   "name": "Name Two",
+   "file": "old_v0_13_0_r002_NameTwo.mp4",
+   "sha256": "e225caae4ef583a9c6650636966426bc4721cffe0e80f9f0d60c4be8a0f10a03"
+  }
+ ],
+ "scheme": "selamark-v2",
+ "chain": "fps=24/1"
+}

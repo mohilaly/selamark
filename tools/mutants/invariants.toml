@@ -1,0 +1,272 @@
+# Invariants (docs/INVARIANTS.md): each mutant breaks one; its tests must fail. Run: tools/mutants.py
+# id: B.. a bug fixed earlier, I.. an invariant. old: the text replaced (exactly once in file).
+
+[[mutant]]
+id = "I01"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "the bound claims 30 % more than the Chernoff optimum"
+file = "sela_mark/keys.py"
+old = "return min(res.fun, 0.0) / math.log(10)"
+new = "return min(1.3 * res.fun, 0.0) / math.log(10)"
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I02"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "a bit's weights of a 0 and a 1 swapped in the bound"
+file = "sela_mark/keys.py"
+old = "    lo = -y * np.sqrt(p / (1 - p))\n"
+new = "    lo = -y * np.sqrt((1 - p) / p)\n"
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I03"
+rule = "a codeword's bit is 1 with exactly its bias"
+bug = "codeword bits drawn with the wrong comparison"
+file = "sela_mark/keys.py"
+old = 'return uniform(key, len(p), "code", recipient_id) < p'
+new = 'return uniform(key, len(p), "code", recipient_id) < p * p'
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I10"
+rule = "a scan hands one version of a file over at most once per run"
+bug = "a file whose trace is under way is handed over again by the next scan"
+file = "selamark_app/watch.py"
+old = "if self._same(p, st) or self.handed.get(p) == st or self.set_aside.get(p) == st:"
+new = "if self._same(p, st) or self.set_aside.get(p) == st:"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I11"
+rule = "a scan hands one version of a file over at most once per run"
+bug = "a cancelled trace's file is handed over again by itself"
+file = "selamark_app/watch.py"
+old = "            self.set_aside[Path(path)] = st\n"
+new = "            pass\n"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I12"
+rule = "a version whose trace ended is never handed over again, also after a restart"
+bug = "the ended trace is not written down"
+file = "selamark_app/watch.py"
+old = "        self.known[str(path)] = (*st, True)\n        self.store.save_watched(self.folder, self.known)"
+new = "        self.known[str(path)] = (*st, True)"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I13"
+rule = "Trace What's There never hands over a version under way or ended"
+bug = "What's There hands over every file in the folder"
+file = "selamark_app/watch.py"
+old = "            if not (self._same(p, st) and self.known[str(p)][2]) and self.handed.get(p) != st\n"
+new = "            if True\n"
+tests = ["tests/app/test_watch_properties.py"]
+
+[[mutant]]
+id = "I20"
+rule = "progress never goes back and stays within 0 to 1"
+bug = "a stage's report replaces the progress instead of raising it"
+file = "sela_mark/progress.py"
+old = "        self._done = max(self._done, start + share * min(max(frac, 0.0), 1.0))"
+new = "        self._done = start + share * min(max(frac, 0.0), 1.0)"
+tests = ["tests/test_progress_properties.py"]
+
+[[mutant]]
+id = "I30"
+rule = "only a match stops the search"
+bug = "a mark that names nobody ends the search (fixed in 0.13)"
+file = "selamark_app/search.py"
+old = '        if res.verdict == "match":  # a mark that names nobody is kept, and the next job read'
+new = '        if res.verdict in ("match", "no match"):'
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I31"
+rule = "the error chance is split over every job planned, fixed before the first read"
+bug = "each read is told only the jobs read so far"
+file = "selamark_app/search.py"
+old = "            req.epsilon,\n            k,\n            req.force,"
+new = "            req.epsilon,\n            i + 1,\n            req.force,"
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I32"
+rule = "the file's name only chooses which job is read first"
+bug = "a job the file name names is the only one read"
+file = "selamark_app/search.py"
+old = "    plan = [j for j in plan if tried[id(j)].problem is None]\n"
+new = "    plan = [j for j in plan if tried[id(j)].problem is None]\n    plan = [j for j in plan if named_in(suspect.name, j.m.job)] or plan\n"
+tests = ["tests/app/test_search_properties.py"]
+
+[[mutant]]
+id = "I33"
+rule = "the order of the jobs never changes the answer"
+bug = "the answer looks at the first job's finding only"
+file = "selamark_app/search.py"
+old = "        hit = next((t for t in tried if t.verdict is verdict), None)"
+new = "        hit = tried[0] if tried and tried[0].verdict is verdict else None"
+tests = ["tests/app/test_search_properties.py::test_the_answer_never_depends_on_the_order_of_what_was_found"]
+
+[[mutant]]
+id = "I40"
+rule = "a copy is the same bit for bit however many copies one decode feeds"
+bug = "the copies of one batch are all given the first one's signs"
+file = "sela_mark/embed.py"
+old = "                    which = which.reshape(-1)\n"
+new = "                    which = np.zeros_like(which.reshape(-1))\n"
+tests = ["tests/test_copy_determinism.py"]
+
+[[mutant]]
+id = "I41"
+rule = "a copy is the same bit for bit however many copies one decode feeds"
+bug = "the fade at a segment's edge counted from the batch's first frame read"
+file = "sela_mark/embed.py"
+old = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames)"
+new = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames) * (1 + 0.01 * len(batch))"
+tests = ["tests/test_copy_determinism.py"]
+
+[[mutant]]
+id = "I04"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "the score subtracted twice in the Chernoff exponent"
+file = "sela_mark/keys.py"
+old = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - lam * s)"
+new = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - 2 * lam * s)"
+tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I50"
+rule = "an engine is killed only after Cancel and once its grace is over"
+bug = "Cancel kills the engine at once"
+file = "selamark_app/runner.py"
+old = "        if self._cancel_deadline is not None and now >= self._cancel_deadline:"
+new = "        if self._cancel_deadline is not None and now >= self._cancel_deadline - self.grace_s:"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I51"
+rule = "an engine's own last word is the one given"
+bug = "an engine that has ended is reported as crashed before its queue is read"
+file = "selamark_app/runner.py"
+old = "        events = self._drain()\n        if (last := through_last_word(events)) is not None:\n            self._close()\n            return last\n        if not self._proc.is_alive():\n            events += self._drain_after_exit()"
+new = "        events = [] if not self._proc.is_alive() else self._drain()\n        if (last := through_last_word(events)) is not None:\n            self._close()\n            return last\n        if not self._proc.is_alive():\n            events += []"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I52"
+rule = "a run that ends without the engine's word removes or names every file it left"
+bug = "the files a stopped engine left are not removed"
+file = "selamark_app/runner.py"
+old = "        since, last = self._cleanup\n        left = self._remove_leftovers()"
+new = "        since, last = self._cleanup\n        left = ()"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I53"
+rule = "a run gives exactly one last word, as its last event"
+bug = "a run that has ended keeps reporting"
+file = "selamark_app/runner.py"
+old = "    def _close(self) -> None:\n        self._done = True"
+new = "    def _close(self) -> None:\n        self._done = False"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I54"
+rule = "once Cancel was pressed, the run has ended by its grace plus the clean-up time"
+bug = "an engine that ignores Cancel is never killed"
+file = "selamark_app/runner.py"
+old = "            self._proc.kill()\n            self._proc.join(5)\n            return events + self._begin_cleanup(now, CancelledEv)"
+new = "            return events"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I60"
+rule = "a job leaves the render queue only once its copies are made"
+bug = "a job that failed or was cancelled leaves the queue too"
+file = "selamark_app/mark_page.py"
+old = "        if isinstance(ev, Finished) or self._made_anyway:\n            run.made.append(run.current)"
+new = "        if True:\n            run.made.append(run.current)"
+tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I61"
+rule = "the render queue never makes a job twice"
+bug = "a job stopped hard with every copy and its key in place stays in the queue (fixed in 0.10)"
+file = "selamark_app/mark_page.py"
+old = "        if isinstance(ev, Finished) or self._made_anyway:"
+new = "        if isinstance(ev, Finished):"
+tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I62"
+rule = "a job leaves the render queue only once its copies are made"
+bug = "Render Queue takes each job out of the queue as it starts it"
+file = "selamark_app/mark_page.py"
+old = "QueueRun(list(self.queue), len(self.queue))"
+new = "QueueRun(self.queue, len(self.queue))"
+tests = ["tests/app/test_queue_properties.py"]
+
+[[mutant]]
+id = "I70"
+rule = "an opened reference's plain copy is gone once its block has ended"
+bug = "the plain copy is left in the temporary folder after the trace"
+file = "sela_mark/reference.py"
+old = "        yield path\n    finally:\n        _remove(folder)"
+new = "        yield path\n    finally:\n        pass"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I71"
+rule = "a sweep never removes a reference a live run holds"
+bug = "a sweep removes every run's reference but this process's"
+file = "sela_mark/reference.py"
+old = "        if pid is not None and (pid == os.getpid() or _alive(pid)):"
+new = "        if pid is not None and pid == os.getpid():"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I72"
+rule = "a sweep never removes a reference being opened this moment"
+bug = "a folder with no owner yet is removed at once"
+file = "sela_mark/reference.py"
+old = "                if time.time() - folder.stat().st_mtime < 60:"
+new = "                if False:"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I73"
+rule = "a sweep removes every folder a run that is gone left"
+bug = "a folder whose owner is unreadable is kept forever"
+file = "sela_mark/reference.py"
+old = "        if pid is not None and (pid == os.getpid() or _alive(pid)):"
+new = "        if pid is None or pid == os.getpid() or _alive(pid):"
+tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I80"
+rule = "a key file of every release reads as its own release read it"
+bug = "a tile's soft edge made one width for every layout again (as before 0.14), so a fine job reads with other windows"
+file = "sela_mark/pattern.py"
+old = "(u - i / k) / (0.12 / k)"
+new = "(u - i / k) / 0.06"
+tests = ["tests/test_old_key_files.py"]
+
+[[mutant]]
+id = "I81"
+rule = "a key file of every release reads as its own release read it"
+bug = "the label a codeword is drawn under changed"
+file = "sela_mark/keys.py"
+old = "uniform(key, len(p), \"code\", recipient_id) < p"
+new = "uniform(key, len(p), \"codeword\", recipient_id) < p"
+tests = ["tests/test_old_key_files.py"]
+
+[[mutant]]
+id = "I82"
+rule = "a key file of every release reads as its own release read it"
+bug = "the area left out under the card is edged differently"
+file = "sela_mark/pattern.py"
+old = "cv2.GaussianBlur(k, (0, 0), 1.0) * k"
+new = "cv2.GaussianBlur(k, (0, 0), 1.5) * k"
+tests = ["tests/test_old_key_files.py"]
