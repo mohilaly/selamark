@@ -12,7 +12,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from sela_mark import __version__
+import sela_mark
 from sela_mark.detect import Result
 from sela_mark.detect import recipient_code as engine_recipient_code
 from sela_mark.embed import Manifest, Settings, output_names
@@ -57,7 +57,7 @@ from .model import (
     size_text,
 )
 
-ENGINE_VERSION = __version__  # the version the window and the report name
+ENGINE_VERSION = sela_mark.__version__  # the version the window and the report name
 
 
 def clip_facts(path: Path) -> ClipFacts:
