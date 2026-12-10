@@ -553,7 +553,7 @@ def residual(susp: np.ndarray, orig: np.ndarray, H: np.ndarray, keep: np.ndarray
 # A trace that reads fewer frames than this reads them here: 72 is 6 s of a fine-pattern film at 24 fps
 # (6 of a segment's 12 frames are read). Measured, warm cache, workers against here: on a 14-core Mac
 # a 5 s clip (60 frames) took 5.0 s against 4.6 s, a 6 s clip (72) 4.0 s against 5.0 s, a 10 s clip
-# (120) 7.1 s against 10.4 s; on a 20-core Linux machine a 10 s clip took 11 s against 26 s.
+# (120) 7.1 s against 10.4 s; on a 20-thread Linux machine a 10 s clip took 11 s against 26 s.
 POOL_MIN_FRAMES = 72
 
 
