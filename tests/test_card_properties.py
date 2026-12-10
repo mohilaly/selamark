@@ -146,3 +146,17 @@ def test_a_card_setting_is_taken_only_as_a_finite_number_in_its_range(over):
     else:
         with pytest.raises(ValueError, match="card"):
             check_card(s)
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.text(alphabet="{}name x2026 ", max_size=30), NAMES)
+def test_a_footer_with_any_braces_draws_with_only_its_name_filled_in(footer, name):
+    """Any footer draws (or is refused as too long, as any line is) exactly as the same footer typed with
+    the name where {name} is: only {name} is filled in, and any other brace is drawn as typed. Harm: a footer "{x}" or "{2026}"
+    raised KeyError, so no card was drawn and the render failed."""
+    s = Settings(footer=footer, card_both=False, card_x=0.5)
+    typed = Settings(footer=footer.replace("{name}", f"\u2068{name}\u2069"), card_both=False, card_x=0.5)
+    a, b = ink(name, (1280, 720), s), ink(name, (1280, 720), typed)
+    assert (a is None) == (b is None)
+    if a is not None:
+        assert np.array_equal(a[0], b[0])

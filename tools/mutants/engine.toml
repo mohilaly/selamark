@@ -934,3 +934,117 @@ file = "sela_mark/detect.py"
 old = "if j - lj <= 2 * float(fps) and abs((mo - lmo) - (j - lj) * speed) <= 2:"
 new = "if j - lj <= 2 * float(fps):"
 tests = ["tests/test_read_properties.py::test_a_registration_is_never_reused_across_a_cut"]
+
+# ---- times, sizes and names read and written (tests/app/test_probe_properties.py) ----
+
+[[mutant]]
+id = "E81"
+rule = "a length reads as hours, minutes and seconds"
+bug = "a length reads as minutes and seconds (123:03)"
+file = "selamark_app/model.py"
+old = '''
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+'''
+new = '''
+    return f"{s // 60}:{s % 60:02d}"
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_length_reads_as_hours_minutes_and_seconds"]
+
+[[mutant]]
+id = "E82"
+rule = "a size reads in the largest unit it fills"
+bug = "every size reads in MB"
+file = "selamark_app/model.py"
+old = '''
+    for unit, size in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6)):
+'''
+new = '''
+    for unit, size in (("MB", 1e6),):
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_size_reads_in_the_largest_unit_it_fills"]
+
+[[mutant]]
+id = "E83"
+rule = "the timeline has ticks for a film of any length"
+bug = "past 40 hours no step keeps 40 ticks"
+file = "selamark_app/viewer.py"
+old = '''
+    return 3600 * math.ceil(secs / 40 / 3600)
+'''
+new = '''
+    return TICK_STEPS[-1]
+'''
+tests = ["tests/app/test_probe_properties.py::test_the_timeline_has_ticks_for_a_film_of_any_length"]
+
+[[mutant]]
+id = "E84"
+rule = "the timeline has ticks for a film of any length"
+bug = "a film of an hour or more is labelled MM:SS (70:00)"
+file = "selamark_app/viewer.py"
+old = '''
+    if secs >= 3600:
+        return f"{i // 3600}'''
+new = '''
+    if False:
+        return f"{i // 3600}'''
+tests = ["tests/app/test_probe_properties.py::test_the_timeline_has_ticks_for_a_film_of_any_length"]
+
+[[mutant]]
+id = "E85"
+rule = "a one-column sheet gives its names in order"
+bug = "a sheet with one column can't be read (no delimiter to sniff)"
+file = "selamark_app/model.py"
+old = '''
+        except csv.Error:  # one column (a "Name" sheet): no delimiter to find, one name per row
+'''
+new = '''
+        except ZeroDivisionError:
+'''
+tests = ["tests/app/test_probe_properties.py::test_a_one_column_sheet_gives_its_names_in_order"]
+
+[[mutant]]
+id = "E86"
+rule = "a one-column sheet gives its names in order"
+bug = "a sheet's header is taken for a name"
+file = "selamark_app/model.py"
+old = '''
+    if names and names[0].casefold() in HEADER_WORDS:
+        names = names[1:]
+'''
+new = ""
+tests = ["tests/app/test_probe_properties.py::test_a_one_column_sheet_gives_its_names_in_order"]
+
+[[mutant]]
+id = "E87"
+rule = "an encoder that stopped for want of room is named a full drive"
+bug = "a full drive is never named: the encoder's broken pipe stands"
+file = "sela_mark/embed.py"
+old = '''
+    if free is not None and (free < LOW_SPACE or any(w in said.lower() for w in NO_SPACE)):
+'''
+new = '''
+    if False:
+'''
+tests = ["tests/test_embed_guard_properties.py::test_an_encoder_that_stopped_for_want_of_room_is_named_a_full_drive"]
+
+[[mutant]]
+id = "E88"
+rule = "an encoder that stopped for want of room is named a full drive"
+bug = "an encoder saying NO SPACE LEFT in capitals is not heard"
+file = "sela_mark/embed.py"
+old = "any(w in said.lower() for w in NO_SPACE)"
+new = "any(w in said for w in NO_SPACE)"
+tests = ["tests/test_embed_guard_properties.py::test_an_encoder_that_stopped_for_want_of_room_is_named_a_full_drive"]
+
+[[mutant]]
+id = "E89"
+rule = "a footer with any braces draws with only its name filled in"
+bug = "the footer is filled in with str.format: {x} or {2026} raises"
+file = "sela_mark/card.py"
+old = '''
+            text = s.footer.replace("{name}", f"⁨{name}⁩")
+'''
+new = '''
+            text = s.footer.format(name=f"⁨{name}⁩")
+'''
+tests = ["tests/test_card_properties.py::test_a_footer_with_any_braces_draws_with_only_its_name_filled_in"]

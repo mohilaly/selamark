@@ -311,3 +311,37 @@ def test_settings_that_could_not_make_or_trace_a_copy_stop_the_run_before_any_fr
             run()
     assert started == []
     assert everything(root) == {"film.mp4", "out", "keys"}
+
+
+# ---- a full drive is named as one (B152) ----
+
+LOW_SPACE = 256 << 20  # bytes: below this an encoder that stops most likely ran out of room (embed.LOW_SPACE)
+SAYS_FULL = ["No space left on device", "not enough space on the disk", "ENOSPC", "Disk quota exceeded"]
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=FIXTURES_ACROSS_EXAMPLES)
+@given(
+    st.one_of(st.none(), st.integers(0, 2 * LOW_SPACE), st.integers(0, 10**13)),
+    st.one_of(
+        st.text(max_size=40),
+        st.builds(
+            lambda a, w, b, f: a + f(w) + b,
+            st.text(max_size=10),
+            st.sampled_from(SAYS_FULL),
+            st.text(max_size=10),
+            st.sampled_from([str.lower, str.upper, str.title, str]),
+        ),
+    ),
+)
+def test_an_encoder_that_stopped_for_want_of_room_is_named_a_full_drive(monkeypatch, free, said):
+    """When an encoder stops: the copies' drive is named full, with its free bytes, exactly when its free
+    space can be read and is under LOW_SPACE or the encoder said so (in any case); otherwise the
+    encoder's own words stand. Harm: a full drive was reported as a bare "broken pipe", or another
+    failure was blamed on the drive."""
+    monkeypatch.setattr(em, "free_space", lambda folder: free)
+    got = em._disk_full(Path("copies"), said)
+    full = free is not None and (free < LOW_SPACE or any(w.lower() in said.lower() for w in SAYS_FULL))
+    if full:
+        assert got is not None and got.folder == Path("copies") and got.free == free
+    else:
+        assert got is None
