@@ -289,11 +289,6 @@ def test_a_path_a_key_file_names_loads_only_without_a_control_character(folder, 
         usable(m)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live weakness: a key file can name a path holding a lone surrogate (JSON \\ud800); it loads, "
-    "and on macOS and Linux os.stat of it raises UnicodeEncodeError (a ValueError), as a NUL did",
-)
 @settings(max_examples=200, deadline=None)
 @given(
     st.text(alphabet=st.characters(categories=["Cs", "Ll", "Nd"]), min_size=1, max_size=8),

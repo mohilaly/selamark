@@ -171,6 +171,19 @@ class Recipient:
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
+def _usable_path(p: object) -> bool:
+    """A path the file system takes on every system SELAMARK runs on: no control character, and
+    encodable as macOS and Linux encode a name (UTF-8, surrogateescape), so a lone surrogate such as
+    JSON's \\ud800 cannot make os.stat raise UnicodeEncodeError (a ValueError) there."""
+    if not isinstance(p, str) or _CONTROL.search(p):
+        return False
+    try:
+        p.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 @dataclass
 class Manifest:
     version: int
@@ -263,12 +276,12 @@ class Manifest:
             bad.append("key_hex")
         if not isinstance(self.version, int) or isinstance(self.version, bool):
             bad.append("version")
-        if not isinstance(self.source, str) or not self.source or _CONTROL.search(self.source):
+        if not self.source or not _usable_path(self.source):
             bad.append("source")
         if not isinstance(self.recipients, list) or not all(
             isinstance(r, Recipient)
             and all(isinstance(v, str) for v in (r.id, r.name, r.file, r.sha256))
-            and not _CONTROL.search(r.file)
+            and _usable_path(r.file)
             and r.id
             for r in self.recipients
         ):
