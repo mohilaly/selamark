@@ -8,8 +8,10 @@ that proves nothing, and this script exits 1.
 
 Each mutant is a text replacement in one file (exactly one occurrence, else the mutant is reported as
 stale: the code moved on and the mutant must be updated), and the tests to run against it. Mutants
-are listed in tools/mutants/*.toml (one file per area; an id is unique across them). The working tree's file is restored byte for byte even if the run
-is interrupted.
+are listed in tools/mutants/*.toml (one file per area; an id is unique across them). The working
+tree's file is restored byte for byte even if the run is interrupted; a file another program holds
+for a moment (Windows) is tried again for up to 10 s, and one that still cannot be written stops the
+run, naming the file to restore with git.
 """
 
 from __future__ import annotations
@@ -23,6 +25,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LISTS = ROOT / "tools" / "mutants"
+
+
+def restore(path: Path, before: bytes, tries: int = 50, wait_s: float = 0.2) -> None:
+    """Put the file back as it was. On Windows another program (an editor, a virus scanner, a test's
+    child process) may hold it for a moment: it is tried again for tries x wait_s seconds. A file
+    that still cannot be put back stops the run: a bug must never be left in the working tree."""
+    for i in range(tries):
+        try:
+            path.write_bytes(before)
+            if path.read_bytes() == before:
+                return
+        except OSError:
+            pass
+        if i < tries - 1:
+            time.sleep(wait_s)
+    raise SystemExit(f"could not put back {path}: it still holds a mutant. Run: git checkout -- {path}")
 
 
 def run(mutant: dict) -> tuple[str, float]:
@@ -52,7 +70,7 @@ def run(mutant: dict) -> tuple[str, float]:
             text=True,
         ).returncode
     finally:
-        path.write_bytes(before)
+        restore(path, before)
     took = time.monotonic() - t0
     return ("KILLED" if rc == 1 else "SURVIVED" if rc == 0 else f"ERROR (pytest exit {rc})"), took
 

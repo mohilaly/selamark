@@ -18,8 +18,9 @@ the file is at most ε (`epsilon`, 1 in a million unless changed in Advanced).
 
 **The argument.** A job's code has n bits. Bit i of recipient r's codeword is X_i = 1 with
 probability p_i, drawn from the job's key with HMAC-SHA256 (`keys.codeword`), the biases p_i on an
-arcsine law within [0.05, 0.95] (`keys.biases`). A trace reads, for each bit, a soft value
-y_i in [-1, 1] (`detect.detect`: y = tanh(z / κ)). Recipient r's score is
+arcsine law within [c, 1 − c] for the job's cutoff c (`keys.biases`; c is 0.05 unless the key file
+says otherwise). A trace reads, for each bit, a soft value y_i in [-1, 1] (`detect.detect`:
+y = tanh(z / κ)). Recipient r's score is
 
     S_r = Σ_i y_i · w_i(X_i),   w_i(1) = √((1 − p_i)/p_i),   w_i(0) = −√(p_i/(1 − p_i))   (keys.score)
 
@@ -70,14 +71,16 @@ score counted twice) are each caught.
   innocent only. Several people mixing their copies is covered by the same argument: each innocent's
   codeword is still independent of the mix.
 
-### 1.2 "Mark not found" never clears anyone (Tested)
+### 1.2 "Mark not found" never clears anyone (Tested by examples)
 
 **The rule.** No answer says a person did not leak. A trace that names nobody says why (no mark of
 ours found, too damaged, a mark that fits no single copy, not our film, could not check), and each of
 these says "nobody named" and, where the mark could be there, "nobody cleared".
 
-**Checked by** `tests/app/test_search_properties.py::test_the_answer_never_depends_on_the_order_of_what_was_found`
-and the existing `tests/app/test_decide.py` ladder (every pair of findings, both ways round).
+**Checked by** the examples of `tests/app/test_decide.py`: every kind of finding, alone and in pairs
+both ways round, with the words each answer gives. No property test or mutant here yet; one that
+checks no job left unread or unchecked lets the answer clear anyone is added with the search's
+properties.
 
 ### 1.3 Only a match stops the search (Tested)
 
@@ -200,8 +203,8 @@ in for; the store on disk). Mutants I10 to I13 are caught.
 **The rule.** A job's key file, written by any release since 0.8, loads with today's code, and what a
 trace takes from it (the biases, each person's codeword, the patterns and decoys, the tiles, the area
 left out under the card, and the sound's biases, codewords and carrier) is what that release's own code
-took from it: bit for bit where it is exact, within 1e-5 where it is computed in floating point (the
-last bits of sin, exp and an FFT differ between machines by up to 7e-7).
+took from it: bit for bit for the codewords, within 1e-5 for everything computed in floating point
+(the last bits of sin, exp, a blur and an FFT differ between machines, by up to 7e-7 measured).
 
 **Checked by** `tests/test_old_key_files.py`, over the key files in `tests/data/old_key_files/`: one per
 release from 0.8.0 to 0.14.1 and per pattern it offered (classic 2 x 2 from the first, 0.13's 2 x 2

@@ -38,11 +38,7 @@ class Opened(RuleBasedStateMachine):
         self.base = Path(tempfile.mkdtemp())
         self.root = self.base / "temp"
         self.root.mkdir()
-        self._tempdir, tempfile.tempdir = tempfile.tempdir, str(self.root)
-        self._rmtree, self._sleep = ref.shutil.rmtree, ref.time.sleep
         self.held: set[str] = set()  # folders whose file a reader still holds
-        ref.shutil.rmtree = self.rmtree
-        ref.time.sleep = lambda s: None
         self.jobs = {
             "good": make_job(self.base / "good", os.urandom(ref.CHUNK + 5)),
             "damaged": make_job(self.base / "damaged", os.urandom(2 * ref.CHUNK + 5)),
@@ -61,6 +57,11 @@ class Opened(RuleBasedStateMachine):
         self.stuck: set[Path] = set()  # ours, ended, but held when it was removed
         self.left: dict[Path, str] = {}  # what other runs left: folder -> "live", "dead", "young", "old"
         self.n = 0
+        # last, once nothing above can fail: teardown puts these back
+        self._tempdir, tempfile.tempdir = tempfile.tempdir, str(self.root)
+        self._rmtree, self._sleep = ref.shutil.rmtree, ref.time.sleep
+        ref.shutil.rmtree = self.rmtree
+        ref.time.sleep = lambda s: None
 
     def rmtree(self, path, ignore_errors=False):
         if Path(path).name in self.held:

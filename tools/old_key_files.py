@@ -8,7 +8,7 @@ For each tag: its code is taken from Git into a temporary folder; with that code
 that release offered (PATTERNS), with its sound marked and its reference saved where it could; then, still with that code, the job's key file is read into what a trace
 uses (the code's biases and each person's codeword, the patterns, decoys, tiles, the area left out, and
 the sound's biases, codewords and carrier where the release marked sound), each kept as its SHA-256 where it is exact
-(bits, masks) and as 64 of its values, its mean and mean size where it is computed in floating point.
+(codeword bits) and as 64 of its values, its mean and mean size where it is computed in floating point.
 The key file (its source path cut to the file name; named <tag>-<pattern>.keyfile.json, since a
 *.manifest.json is never committed) and those digests are written to tests/data/old_key_files/. Run it once per release, as it is published.
 """
@@ -72,7 +72,7 @@ def read(m, key: bytes) -> dict:
     from sela_mark import pattern as pt
 
     def h(*arrays) -> str:
-        """Values that are exact (bits, masks): their SHA-256."""
+        """Values that are exact (codeword bits): their SHA-256."""
         d = hashlib.sha256()
         for a in arrays:
             d.update(np.ascontiguousarray(a).tobytes())
@@ -101,8 +101,8 @@ def read(m, key: bytes) -> dict:
         codewords={r.id: h(keys.codeword(key, r.id, p)) for r in m.recipients},
         patterns=f(*[pt.segment_pattern(key, s, gw, gh) for s in segs]),
         decoys=f(*[pt.decoy_pattern(key, j, s, gw, gh) for j in range(4) for s in range(3)]),
-        keep=h(pt.keep_mask(gw, gh, m.exclude)),
-        tiles=h(pt.tile_windows(gw, gh, tx, ty)),
+        keep=f(pt.keep_mask(gw, gh, m.exclude)),
+        tiles=f(pt.tile_windows(gw, gh, tx, ty)),
     )
     a = m.settings.get("audio")
     if a:
