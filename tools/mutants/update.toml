@@ -260,3 +260,50 @@ file = "tools/sign_release.py"
 old = "        if name not in listed and name not in (update.SUMS, update.SUMS_SIG):"
 new = "        if False:"
 tests = ["tests/test_sign_properties.py"]
+
+# ---------- UPDDL: the update path installs only what the release key signed ----------
+
+[[mutant]]
+id = "U29"
+rule = "a download writes only a new file, never one already there"
+bug = "the installer is written over a file already in its place (B089)"
+file = "selamark_app/update.py"
+old = "return dest, open(dest, \"xb\")"
+new = "return dest, open(dest, \"wb\")"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U30"
+rule = "Setup starts only from the bytes whose SHA-256 was checked"
+bug = "the installer is not read again at the hand-over (B091)"
+file = "selamark_app/update.py"
+old = "        if h.hexdigest() != digest:\n            raise UpdateError(Problem.DAMAGED, f\"{path.name} changed after it was checked\")\n"
+new = ""
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U31"
+rule = "the update installs only what the release key signed: any byte of the installer changed is refused"
+bug = "the downloaded installer is kept whatever its SHA-256"
+file = "selamark_app/update.py"
+old = "        if h.hexdigest() != want:\n"
+new = "        if False:\n"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U32"
+rule = "the update installs only what the release key signed: any byte of the list or its signature changed is refused"
+bug = "the list is taken without its signature checked (B212)"
+file = "selamark_app/update.py"
+old = "    if not any(signature.verify(bytes.fromhex(k), sums, raw) for k in keys):"
+new = "    if not keys:"
+tests = ["tests/app/test_upddl_properties.py"]
+
+[[mutant]]
+id = "U33"
+rule = "the installer is not even asked for unless the list's signature holds"
+bug = "the installer is downloaded before the list's signature is checked"
+file = "selamark_app/update.py"
+old = "    sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n    want = sums.get(name)\n    if want is None:\n        raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n"
+new = "    dest, f = _new_file(folder, name, free_name)\n    h = hashlib.sha256()\n    try:\n        with f:\n\n            def sink(chunk: bytes) -> None:\n                f.write(chunk)\n                h.update(chunk)\n\n            _get(inst.url, MAX_INSTALLER, sink, progress, cancel, inst.size)\n        sums = signed_sums(_small(rel, SUMS, MAX_SUMS, cancel), _small(rel, SUMS_SIG, 1024, cancel))\n        want = sums.get(name)\n        if want is None:\n            raise UpdateError(Problem.NOT_SIGNED, f\"{name} is not in the signed {SUMS}\")\n"
+tests = ["tests/app/test_upddl_properties.py"]
