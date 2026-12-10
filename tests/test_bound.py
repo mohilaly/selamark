@@ -85,3 +85,32 @@ def test_codeword_bits_follow_their_biases():
     ones = np.mean([codeword(key, f"r{i:04d}", p) for i in range(4000)], axis=0)
     # 4000 draws: a standard error of at most 0.008; 5 of them over 200 bits.
     assert np.abs(ones - p).max() < 0.04
+
+
+def test_on_a_full_size_code_innocents_reach_the_bar_no_more_often_than_it_says():
+    """2,000 bits, soft evidence like a trace's (tanh of a scaled score, some bits unread), 200,000
+    innocent codewords: the share whose bound reaches a bar of 1 in 100 or 1 in 1,000 is no more
+    than the bar (with a binomial margin of 4 standard deviations). The bound falls as the score
+    rises, so the scores that reach a bar are those above one threshold, found by bisection."""
+    rng = np.random.default_rng(7)
+    key = bytes(range(32))
+    p = biases(key, 2000, CUTOFF)
+    z = rng.normal(0, 1, 2000) + 0.3 * rng.choice([-1, 1], 2000)
+    z[rng.random(2000) < 0.2] = 0  # unread bits
+    y = np.tanh(z / max(np.median(np.abs(z[z != 0])), 1e-3))
+    draws = 200_000
+    a, b = np.sqrt((1 - p) / p), np.sqrt(p / (1 - p))
+    scores = np.concatenate(
+        [
+            np.where(rng.random((10_000, 2000), dtype=np.float32) < p, a, -b).astype(np.float32) @ y
+            for _ in range(draws // 10_000)
+        ]
+    )  # 10,000 codewords at a time: about 80 MB
+    for bar in (-2.0, -3.0):
+        lo, hi = 0.0, float(np.abs(y).sum() * a.max())
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (lo, mid) if log10_false_alarm_bound(mid, y, p) <= bar else (mid, hi)
+        share = float(np.mean(scores >= hi))
+        allowed = 10**bar + 4 * math.sqrt(10**bar / draws)
+        assert share <= allowed, (bar, share)

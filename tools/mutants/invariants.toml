@@ -126,3 +126,12 @@ file = "sela_mark/embed.py"
 old = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames)"
 new = "                gain = s.alpha * pt.ramp(pos, seg_frames, s.ramp_frames) * (1 + 0.01 * len(batch))"
 tests = ["tests/test_copy_determinism.py"]
+
+[[mutant]]
+id = "I04"
+rule = "the bound is at least the exact chance of an innocent's score"
+bug = "the score subtracted twice in the Chernoff exponent"
+file = "sela_mark/keys.py"
+old = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - lam * s)"
+new = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - 2 * lam * s)"
+tests = ["tests/test_bound.py"]
