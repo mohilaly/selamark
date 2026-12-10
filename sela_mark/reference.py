@@ -569,4 +569,16 @@ def sweep(root: Path | None = None) -> list[Path]:
     return removed
 
 
-__all__ = ["CHUNK", "Cancelled", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write"]
+__all__ = [
+    "CHUNK",
+    "Cancelled",
+    "Status",
+    "make",
+    "opened",
+    "pid_alive",
+    "seal",
+    "status",
+    "sweep",
+    "unseal",
+    "write",
+]
