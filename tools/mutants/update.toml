@@ -1,0 +1,114 @@
+# Update, release signing, queue file and link rules: each mutant puts a fixed bug back; its property
+# tests must fail. Run: tools/mutants.py U01 ... (ids U.., one per bug put back).
+
+# ---------- QUEUEFILE: the queue file is data from disk ----------
+
+[[mutant]]
+id = "U01"
+rule = "reading a queue file never raises, whatever JSON it holds"
+bug = "a huge number in the queue file stops the app opening (B075)"
+file = "selamark_app/model.py"
+old = "    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):\n        return None\n\n\n# Output pixels"
+new = "    except (KeyError, TypeError, ValueError, AttributeError):\n        return None\n\n\n# Output pixels"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U02"
+rule = "a job read from the queue file is one the Mark page could have queued"
+bug = "the quality is taken as any number, unchecked (B075)"
+file = "selamark_app/model.py"
+old = "            crf=number(d[\"crf\"], *CRF_RANGE, whole=True),"
+new = "            crf=int(d[\"crf\"]),"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U03"
+rule = "a job read from the queue file holds exactly the names the file lists"
+bug = "names given as one text are read letter by letter (B076)"
+file = "selamark_app/model.py"
+old = "        if not isinstance(d[\"names\"], list):\n            return None\n"
+new = ""
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U04"
+rule = "a job read from the queue file is one the Mark page could have queued"
+bug = "a name that differs from another only in case passes (B076)"
+file = "selamark_app/model.py"
+old = "n == clean_name(n) and name_problem(n, list(names[:i])) is None"
+new = "n == clean_name(n) and n not in names[:i]"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+[[mutant]]
+id = "U05"
+rule = "a job read from the queue file holds exactly what the file says"
+bug = "true and false are taken as the numbers 1 and 0"
+file = "selamark_app/model.py"
+old = "            isinstance(v, bool)\n            or not isinstance(v, (int, float))"
+new = "            False\n            or not isinstance(v, (int, float))"
+tests = ["tests/app/test_queuefile_properties.py"]
+
+# ---------- UPDNOTE, UPDSTATE: the hand-over note and the start that reads it ----------
+
+[[mutant]]
+id = "U06"
+rule = "the note names only an attempt folder of the update's own kind"
+bug = "the note's attempt is taken as any text, so a start reads and shows files elsewhere (B095)"
+file = "selamark_app/update.py"
+old = "\"attempt\": attempt if isinstance(attempt, str) and ATTEMPT.fullmatch(attempt) else None,"
+new = "\"attempt\": attempt if isinstance(attempt, str) else None,"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U07"
+rule = "a note over MAX_NOTE bytes is never trusted"
+bug = "the note's size is not checked (B095)"
+file = "selamark_app/update.py"
+old = "        if len(raw) > MAX_NOTE:\n            return {}\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U08"
+rule = "the note's helper is a process id in (0, 2**32)"
+bug = "any whole number is taken as the helper's process id (B095)"
+file = "selamark_app/update.py"
+old = "\"helper\": helper if type(helper) is int and 0 < helper < 1 << 32 else None,"
+new = "\"helper\": helper if isinstance(helper, int) else None,"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U09"
+rule = "an installer still at work is left alone: an older version says nothing and keeps the note"
+bug = "a start at the old version during Setup's work drops the note (B097)"
+file = "selamark_app/update.py"
+old = "    if current != to and working:\n        return None  # the installer"
+new = "    if False:\n        return None  # the installer"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U10"
+rule = "an installer still at work is left alone: no start clears its files"
+bug = "the new version clears the attempt folder while Setup still runs (B101)"
+file = "selamark_app/update.py"
+old = "        if working:\n            with contextlib.suppress(OSError):\n                _write_note(folder, {**note, \"said\": True})\n        else:\n            _cleared(folder)"
+new = "        _cleared(folder)"
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U11"
+rule = "an install counts as running only for WORKING_FOR after the hand-over"
+bug = "a recycled process id blocks updates for ever (B104)"
+file = "selamark_app/update.py"
+old = "        and -60 <= time.time() - note[\"at\"] < WORKING_FOR\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
+
+[[mutant]]
+id = "U12"
+rule = "a helper that has had its last word is not waited for"
+bug = "the helper's result file is not looked at"
+file = "selamark_app/update.py"
+old = "        and not (attempt is not None and (attempt / MAC_RESULT).exists())\n"
+new = ""
+tests = ["tests/app/test_updnote_properties.py"]
