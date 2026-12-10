@@ -227,8 +227,12 @@ class _Progress:
         except (OSError, ValueError):
             pass
 
-    def said(self) -> str:
+    def wait(self) -> None:
+        """Until ffmpeg has said all it will (its stderr closed), for at most 5 s."""
         self._thread.join(5)
+
+    def said(self) -> str:
+        self.wait()
         return " | ".join(self._tail)[-400:]
 
 
@@ -323,11 +327,14 @@ def write(
             plain.update(chunk)
             yield chunk
 
-    def between() -> None:
-        check(cancel)
+    def hear() -> None:
         if tick and said.seconds > done[0]:
             tick(said.seconds - done[0])
             done[0] = said.seconds
+
+    def between() -> None:
+        check(cancel)
+        hear()
 
     try:
         try:
@@ -344,6 +351,8 @@ def write(
         rc = proc.wait()
         if rc != 0:
             raise ReferenceFailed(said.said() or f"ffmpeg stopped (exit code {rc})")
+        said.wait()  # ffmpeg reports its last seconds after the film's last bytes
+        hear()
         enc = hashlib.sha256()
         with open(tmp, "rb") as f:
             for block in iter(lambda: f.read(1 << 20), b""):

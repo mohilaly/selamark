@@ -300,11 +300,14 @@ def test_the_header_names_the_format_and_its_version():
 
 FAKE = r"""
 import sys, time
-n, rc = int(sys.argv[1]), int(sys.argv[2])
+n, rc, late = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
 block = bytes(range(256)) * 256                      # 64 KiB
 for i in range(n):
     sys.stdout.buffer.write(block)
     sys.stdout.buffer.flush()
+    if i == n - 1 and late:                          # the film is all out; ffmpeg's last word comes later
+        sys.stdout.close()
+        time.sleep(late)
     sys.stderr.write(f"frame={i}\nout_time_us={(i + 1) * 100000}\nprogress=continue\n")
     sys.stderr.flush()
 if rc:
@@ -324,13 +327,15 @@ def fake_encoder(tmp_path, monkeypatch):
     script.write_text(FAKE, encoding="utf-8")
     started = []
 
-    def use(blocks: int, rc: int = 0):
+    def use(blocks: int, rc: int = 0, late: float = 0.0):
         def popen(cmd, **kw):
             import subprocess
             import sys
 
             started.append(cmd)
-            return subprocess.Popen([sys.executable, str(script), str(blocks), str(rc)], **video._SPAWN, **kw)
+            return subprocess.Popen(
+                [sys.executable, str(script), str(blocks), str(rc), str(late)], **video._SPAWN, **kw
+            )
 
         monkeypatch.setattr(video, "_popen", popen)
         monkeypatch.setattr(video, "ffmpeg_paths", lambda: ("ffmpeg", "ffprobe"))
@@ -371,6 +376,18 @@ def test_write_seals_what_the_encoder_gives_and_leaves_only_the_reference(tmp_pa
     assert cmd[cmd.index("-map", cmd.index("0:v:0")) + 1] == "0:a:0?" and cmd[cmd.index("-c:a") + 1] == "copy"
     assert cmd[-3:] == ["-f", "matroska", "pipe:1"], "to a pipe, never to a file"
     assert "libx264" in cmd and cmd[cmd.index("-crf") + 1] == str(ref.CRF)
+
+
+def test_the_last_seconds_ffmpeg_reports_after_its_last_frame_are_still_heard(
+    tmp_path, temp_root, fake_encoder
+):
+    """ffmpeg says how far it got after it has written the film's last bytes. Harm: the reference's
+    progress stops short of the whole film (the CI flake of 3.8 s heard for 4.0 s)."""
+    use, _ = fake_encoder
+    info = use(40, late=0.5)
+    heard = []
+    ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY, heard.append)
+    assert sum(heard) == pytest.approx(4.0, abs=1e-9)
 
 
 def test_an_encoder_that_fails_is_quoted_and_leaves_nothing(tmp_path, fake_encoder):
