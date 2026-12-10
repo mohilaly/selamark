@@ -364,13 +364,71 @@ def test_write_seals_what_the_encoder_gives_and_leaves_only_the_reference(tmp_pa
         "width": 640,
         "height": 360,
     }
-    assert sum(heard) == pytest.approx(4.0, abs=0.11)  # seconds of film, as ffmpeg said them
+    assert sum(heard) == pytest.approx(4.0, abs=1e-9)  # seconds of film, as ffmpeg said them
     cmd = started[0]
     vf = cmd[cmd.index("-vf") + 1]
     assert vf == "fps=24/1,scale=640:360:flags=area,format=yuv420p", "the job's chain, then the working size"
     assert cmd[cmd.index("-map", cmd.index("0:v:0")) + 1] == "0:a:0?" and cmd[cmd.index("-c:a") + 1] == "copy"
     assert cmd[-3:] == ["-f", "matroska", "pipe:1"], "to a pipe, never to a file"
     assert "libx264" in cmd and cmd[cmd.index("-crf") + 1] == str(ref.CRF)
+
+
+def test_the_last_seconds_ffmpeg_reports_after_its_last_frame_are_still_heard(
+    tmp_path, temp_root, fake_encoder, monkeypatch
+):
+    """ffmpeg says how far it got after it has written the film's last bytes, and that word can be read
+    after ffmpeg has gone. Harm: the reference's progress stops short of the whole film (the CI flake
+    of 3.8 s heard for 4.0 s)."""
+    import time
+
+    use, _ = fake_encoder
+    info = use(40)
+    start = ref._Progress.start
+
+    def slow_last_word(self, stream):
+        class Slow:
+            def readline(self):
+                line = stream.readline()
+                if line.startswith(b"out_time_us=4000000"):
+                    time.sleep(0.3)  # the reader is behind when the film's pipe closes
+                return line
+
+        start(self, Slow())
+
+    monkeypatch.setattr(ref._Progress, "start", slow_last_word)
+    heard = []
+    ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY, heard.append)
+    assert sum(heard) == pytest.approx(4.0, abs=1e-9)
+
+
+def test_progress_passed_on_adds_up_to_the_last_seconds_read_however_the_reader_moves_meanwhile(
+    tmp_path, temp_root, fake_encoder, monkeypatch
+):
+    """The reader moves the seconds done on while they are being passed on. Harm: a step taken between
+    two looks is counted as done but never passed on, and the progress stops short."""
+    import threading
+
+    use, _ = fake_encoder
+    info = use(40)
+    seen = []
+
+    class Moving(ref._Progress):
+        @property
+        def seconds(self):
+            s = self.__dict__.get("_s", 0.0)
+            if threading.current_thread() is threading.main_thread():
+                s += 0.01 * len(seen)  # as if the reader had moved on since the last look
+                seen.append(s)
+            return s
+
+        @seconds.setter
+        def seconds(self, v):
+            self.__dict__["_s"] = v
+
+    monkeypatch.setattr(ref, "_Progress", Moving)
+    heard = []
+    ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY, heard.append)
+    assert sum(heard) == pytest.approx(max(seen), abs=1e-9)
 
 
 def test_an_encoder_that_fails_is_quoted_and_leaves_nothing(tmp_path, fake_encoder):
