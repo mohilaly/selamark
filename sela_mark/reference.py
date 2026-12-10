@@ -328,9 +328,10 @@ def write(
             yield chunk
 
     def hear() -> None:
-        if tick and said.seconds > done[0]:
-            tick(said.seconds - done[0])
-            done[0] = said.seconds
+        now = said.seconds  # once: the reader moves it on meanwhile
+        if tick and now > done[0]:
+            tick(now - done[0])
+            done[0] = now
 
     def between() -> None:
         check(cancel)

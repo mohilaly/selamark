@@ -401,6 +401,36 @@ def test_the_last_seconds_ffmpeg_reports_after_its_last_frame_are_still_heard(
     assert sum(heard) == pytest.approx(4.0, abs=1e-9)
 
 
+def test_progress_passed_on_adds_up_to_the_last_seconds_read_however_the_reader_moves_meanwhile(
+    tmp_path, temp_root, fake_encoder, monkeypatch
+):
+    """The reader moves the seconds done on while they are being passed on. Harm: a step taken between
+    two looks is counted as done but never passed on, and the progress stops short."""
+    import threading
+
+    use, _ = fake_encoder
+    info = use(40)
+    seen = []
+
+    class Moving(ref._Progress):
+        @property
+        def seconds(self):
+            s = self.__dict__.get("_s", 0.0)
+            if threading.current_thread() is threading.main_thread():
+                s += 0.01 * len(seen)  # as if the reader had moved on since the last look
+                seen.append(s)
+            return s
+
+        @seconds.setter
+        def seconds(self, v):
+            self.__dict__["_s"] = v
+
+    monkeypatch.setattr(ref, "_Progress", Moving)
+    heard = []
+    ref.write(tmp_path / "film.mov", "fps=24/1", info, tmp_path / "job.reference", KEY, heard.append)
+    assert sum(heard) == pytest.approx(max(seen), abs=1e-9)
+
+
 def test_an_encoder_that_fails_is_quoted_and_leaves_nothing(tmp_path, fake_encoder):
     use, _ = fake_encoder
     info = use(3, rc=1)
