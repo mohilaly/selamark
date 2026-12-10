@@ -1,0 +1,67 @@
+# The search, its answer and the clean-up (fixed bugs put back): each mutant's tests must fail.
+# Run: tools/mutants.py S01 ...  old: the text replaced (exactly once in file).
+
+# ---- UNCHECKED: a job not checked or not read never lets the answer clear anyone
+
+[[mutant]]
+id = "S01"
+rule = "a job the search could not check clears nobody"
+bug = "a missing key file or a failed read no longer makes the search incomplete (T3a)"
+file = "selamark_app/search.py"
+old = "    if any(unchecked(t) for t in tried):\n        return Answer.INCOMPLETE, None\n"
+new = ""
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S02"
+rule = "too damaged only for our film, its picture confirmed"
+bug = "too little read beside another film is our damaged copy (R1)"
+file = "selamark_app/search.py"
+old = "damaged = next((t for t in tried if t.film is Film.SAME and t.verdict is Verdict.NOT_ENOUGH), None)"
+new = "damaged = next((t for t in tried if t.verdict is Verdict.NOT_ENOUGH), None)"
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S03"
+rule = "a job the search could not check clears nobody"
+bug = "a read of too little hides a job that was never checked (R1)"
+file = "selamark_app/search.py"
+old = "    blocked = next((t for t in tried if t.film in (Film.SAME, Film.UNKNOWN) and original_gap(t)), None)\n"
+new = "    damaged = next((t for t in tried if t.film is Film.SAME and t.verdict is Verdict.NOT_ENOUGH), None)\n    if damaged:\n        return Answer.DAMAGED, damaged\n    blocked = next((t for t in tried if t.film in (Film.SAME, Film.UNKNOWN) and original_gap(t)), None)\n"
+tests = ["tests/app/test_unchecked_properties.py"]
+
+[[mutant]]
+id = "S04"
+rule = "a job whose film lined up and was never read is never 'not our film'"
+bug = "such a job falls through to 'not our film' (F8)"
+file = "selamark_app/search.py"
+old = "    if any(not_read(t) for t in tried):  # its film lined up, its mark was never read: not checked\n        return Answer.INCOMPLETE, None\n"
+new = ""
+tests = ["tests/app/test_unchecked_properties.py::test_decide_never_clears_a_job_it_could_not_check_whatever_rows_it_is_given"]
+
+[[mutant]]
+id = "S05"
+rule = "being one job's source never stops the other jobs being read"
+bug = "a file that is a job's source is not searched in the other jobs (F2)"
+file = "selamark_app/search.py"
+old = "    loaded = [j for j in loaded if j.m.source_sha256 != h]\n"
+new = "    loaded = [j for j in loaded if j.m.source_sha256 != h and not sources]\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S06"
+rule = "the source file clears nobody while a job could not be checked"
+bug = "the source file 'carries no one's mark' beside a missing key file (R5a)"
+file = "selamark_app/answer.py"
+old = "                if gaps\n                else \"Byte-for-byte the source file. The hidden mark of \""
+new = "                if False\n                else \"Byte-for-byte the source file. The hidden mark of \""
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+[[mutant]]
+id = "S07"
+rule = "an incomplete answer leads with what the jobs it checked found"
+bug = "the jobs it checked are left out of an incomplete answer (F7)"
+file = "selamark_app/answer.py"
+old = "    ok = [t for t in rows if not (unchecked(t) or not_read(t))]\n"
+new = "    ok = []\n"
+tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
