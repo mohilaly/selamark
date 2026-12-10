@@ -65,3 +65,59 @@ file = "selamark_app/answer.py"
 old = "    ok = [t for t in rows if not (unchecked(t) or not_read(t))]\n"
 new = "    ok = []\n"
 tests = ["tests/app/test_unchecked_properties.py::test_a_job_not_checked_or_not_read_never_lets_the_answer_clear_anyone"]
+
+# ---- IDENTICAL and ORDER: nobody named from a shared hash; the job order never decides
+
+[[mutant]]
+id = "S08"
+rule = "nobody is named from a hash two people share"
+bug = "identical bytes issued to two people name whichever comes first (T2b)"
+file = "selamark_app/search.py"
+old = "    if len(people) > 1:\n"
+new = "    if False:\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S09"
+rule = "the order of the jobs never changes the answer or the person named"
+bug = "the exact-copy step stops at the first job with a hit (T2a)"
+file = "selamark_app/search.py"
+old = "    hits = [(j, r) for j in loaded for r in j.m.recipients if r.sha256 == h]\n"
+new = "    hits = next(([(j, r) for r in j.m.recipients if r.sha256 == h] for j in loaded if any(r.sha256 == h for r in j.m.recipients)), [])\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S10"
+rule = "the order of the jobs never changes the answer or the person named"
+bug = "the first job's source answers before every job's copies are compared (T2a)"
+file = "selamark_app/search.py"
+old = "    exact = _exact(loaded, h, req, suspect)  # every job's issued copies, whichever job comes first\n"
+new = "    exact = None if loaded[0].m.source_sha256 == h else _exact(loaded, h, req, suspect)\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S11"
+rule = "every job whose source the file is says 'source file'"
+bug = "only the first such job is named its source (T2c)"
+file = "selamark_app/search.py"
+old = "Tried(j.job.manifest, j.m.job, by_hash=ByHash.SOURCE) for j in loaded if j.m.source_sha256 == h\n"
+new = "Tried(j.job.manifest, j.m.job, by_hash=ByHash.SOURCE) for j in loaded[:1] if j.m.source_sha256 == h\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S12"
+rule = "beside an exact copy, every other job of its film says 'same film'"
+bug = "the other jobs of an exact copy's film say 'different file' (T2c)"
+file = "selamark_app/search.py"
+old = "    return ByHash.SAME_SOURCE if film is not None and j.m.source_sha256 == film else None\n"
+new = "    return None\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_hash_names_one_person_or_nobody_and_never_by_the_order_of_the_jobs"]
+
+[[mutant]]
+id = "S13"
+rule = "the engine says 'exact copy' only for a hash one person holds"
+bug = "a file identical to several issued copies is named as the first (duplicate-hash safety)"
+file = "sela_mark/detect.py"
+old = "    if len(same) == 1:\n        meter.finish()\n"
+new = "    if same:\n        meter.finish()\n"
+tests = ["tests/app/test_identical_order_properties.py::test_the_engine_says_exact_copy_only_for_a_hash_one_person_holds"]
