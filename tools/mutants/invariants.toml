@@ -243,3 +243,30 @@ file = "sela_mark/reference.py"
 old = "        if pid is not None and (pid == os.getpid() or _alive(pid)):"
 new = "        if pid is None or pid == os.getpid() or _alive(pid):"
 tests = ["tests/test_reference_properties.py"]
+
+[[mutant]]
+id = "I80"
+rule = "a key file of every release reads as its own release read it"
+bug = "a tile's soft edge made one width for every layout again (as before 0.14), so a fine job reads with other windows"
+file = "sela_mark/pattern.py"
+old = "(u - i / k) / (0.12 / k)"
+new = "(u - i / k) / 0.06"
+tests = ["tests/test_old_key_files.py"]
+
+[[mutant]]
+id = "I81"
+rule = "a key file of every release reads as its own release read it"
+bug = "the label a codeword is drawn under changed"
+file = "sela_mark/keys.py"
+old = "uniform(key, len(p), \"code\", recipient_id) < p"
+new = "uniform(key, len(p), \"codeword\", recipient_id) < p"
+tests = ["tests/test_old_key_files.py"]
+
+[[mutant]]
+id = "I82"
+rule = "a key file of every release reads as its own release read it"
+bug = "the area left out under the card is edged differently"
+file = "sela_mark/pattern.py"
+old = "cv2.GaussianBlur(k, (0, 0), 1.0) * k"
+new = "cv2.GaussianBlur(k, (0, 0), 1.5) * k"
+tests = ["tests/test_old_key_files.py"]
