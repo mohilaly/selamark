@@ -410,3 +410,77 @@ file = "selamark_app/search.py"
 old = "                k = (actual, k[1])\n"
 new = "                k = k\n"
 tests = ["tests/app/test_hash_properties.py::test_no_mark_is_read_and_no_track_kept_but_against_the_files_own_hash"]
+
+# ---- ATTRIB: "relink the original" only when the original is the gap
+
+[[mutant]]
+id = "S45"
+rule = "a failure is the original's only by the file it carries"
+bug = "a failure whose message holds the original's path is put down to the original"
+file = "selamark_app/search.py"
+old = "    return about is not None and Path(about) == j.original\n"
+new = "    return (about is not None and Path(about) == j.original) or str(j.original) in str(e)\n"
+tests = ["tests/app/test_attrib_properties.py::test_a_failure_is_the_originals_only_by_the_file_it_carries"]
+
+[[mutant]]
+id = "S46"
+rule = "a named engine failure not about the original keeps its own sentence"
+bug = "a filter this ffmpeg lacks is answered 'relink the original'"
+file = "selamark_app/search.py"
+old = "        or (isinstance(e, EngineError) and not _about_original(j, e))\n"
+new = ""
+tests = ["tests/app/test_attrib_properties.py::test_a_failure_is_the_originals_only_by_the_file_it_carries"]
+
+[[mutant]]
+id = "S47"
+rule = "a missing filter is named whatever the cache holds"
+bug = "a film track kept from an earlier trace lets a filter-lacking job be read and counted"
+file = "selamark_app/search.py"
+old = "                problems[id(j)], k = engine.explain(e), (k[0], None)  # nor is a track kept earlier used\n"
+new = "                problems[id(j)] = engine.explain(e)\n"
+tests = ["tests/app/test_attrib_properties.py::test_a_filter_this_ffmpeg_lacks_is_named_whatever_the_cache_holds"]
+
+[[mutant]]
+id = "S48"
+rule = "only a gap an original fills asks for one"
+bug = "every job with no track is 'original missing', a filter it lacks too"
+file = "selamark_app/search.py"
+old = "base, film=Film.NO_ORIGINAL if p.kind in ORIGINAL_GAPS else Film.UNKNOWN, problem=p"
+new = "base, film=Film.NO_ORIGINAL, problem=p"
+tests = ["tests/app/test_attrib_properties.py::test_a_filter_this_ffmpeg_lacks_is_named_whatever_the_cache_holds"]
+
+[[mutant]]
+id = "S49"
+rule = "each job not checked is told its own way back"
+bug = "a damaged key file, its film never looked at, is told to plug in its drive"
+file = "selamark_app/answer.py"
+old = "        and t.problem is not None\n        and t.problem.kind not in"
+new = "        and t.problem is not None\n        and t.film is not None\n        and t.problem.kind not in"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S50"
+rule = "each job not checked is told its own way back or counted"
+bug = "a third job's own sentence is dropped"
+file = "selamark_app/answer.py"
+old = "                + ([f\"And {len(own) - 2} more.\"] if len(own) > 2 else [])\n"
+new = "                + []\n"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S51"
+rule = "the drive advice appears exactly when some job needs its drive"
+bug = "once one job has its own sentence, the job on an unplugged drive is told nothing"
+file = "selamark_app/answer.py"
+old = "                    if len(own) < len(gaps)\n"
+new = "                    if not own\n"
+tests = ["tests/app/test_attrib_properties.py::test_each_job_that_could_not_be_checked_is_told_its_own_way_back_or_counted"]
+
+[[mutant]]
+id = "S52"
+rule = "a key file that cannot be opened is never told it cannot be written"
+bug = "a key file this user may not read is answered 'choose a folder you can write to'"
+file = "selamark_app/search.py"
+old = "    if isinstance(\n        e, OSError\n    ):"
+new = "    if isinstance(\n        e, KeyError\n    ):"
+tests = ["tests/app/test_attrib_properties.py::test_a_key_file_that_cannot_be_opened_is_never_told_it_cannot_be_written"]
