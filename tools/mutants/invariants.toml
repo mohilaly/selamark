@@ -135,3 +135,48 @@ file = "sela_mark/keys.py"
 old = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - lam * s)"
 new = "        return float(np.sum(np.logaddexp(a + lam * hi, b + lam * lo)) - 2 * lam * s)"
 tests = ["tests/test_bound.py"]
+
+[[mutant]]
+id = "I50"
+rule = "an engine is killed only after Cancel and once its grace is over"
+bug = "Cancel kills the engine at once"
+file = "selamark_app/runner.py"
+old = "        if self._cancel_deadline is not None and now >= self._cancel_deadline:"
+new = "        if self._cancel_deadline is not None and now >= self._cancel_deadline - self.grace_s:"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I51"
+rule = "an engine's own last word is the one given"
+bug = "an engine that has ended is reported as crashed before its queue is read"
+file = "selamark_app/runner.py"
+old = "        events = self._drain()\n        if (last := through_last_word(events)) is not None:\n            self._close()\n            return last\n        if not self._proc.is_alive():\n            events += self._drain_after_exit()"
+new = "        events = [] if not self._proc.is_alive() else self._drain()\n        if (last := through_last_word(events)) is not None:\n            self._close()\n            return last\n        if not self._proc.is_alive():\n            events += []"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I52"
+rule = "a run that ends without the engine's word removes or names every file it left"
+bug = "the files a stopped engine left are not removed"
+file = "selamark_app/runner.py"
+old = "        since, last = self._cleanup\n        left = self._remove_leftovers()"
+new = "        since, last = self._cleanup\n        left = ()"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I53"
+rule = "a run gives exactly one last word, as its last event"
+bug = "a run that has ended keeps reporting"
+file = "selamark_app/runner.py"
+old = "    def _close(self) -> None:\n        self._done = True"
+new = "    def _close(self) -> None:\n        self._done = False"
+tests = ["tests/app/test_engine_run_properties.py"]
+
+[[mutant]]
+id = "I54"
+rule = "once Cancel was pressed, the run has ended by its grace plus the clean-up time"
+bug = "an engine that ignores Cancel is never killed"
+file = "selamark_app/runner.py"
+old = "            self._proc.kill()\n            self._proc.join(5)\n            return events + self._begin_cleanup(now, CancelledEv)"
+new = "            return events"
+tests = ["tests/app/test_engine_run_properties.py"]
