@@ -9,7 +9,7 @@ Python 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/). ffmpeg and ffprobe on 
 ```
 uv sync
 python check.py                  # the one check before a push: public check, ruff format and lint, fast lane (CI runs the same)
-uv run pytest -q -m "not slow"   # fast lane: pure and fake-engine tests, under a minute; run it after every change
+uv run pytest -q -m "not slow" -n auto   # fast lane: pure and fake-engine tests, one worker per core (about a minute on 8 cores, 6 to 7 on one); run it after every change
 uv run pytest -q                 # everything: real ffmpeg films, renders and traces (about 6 to 11 minutes)
 uv run python -m selamark_app    # the app
 uv run python -m sela_mark.cli embed ...   # the command line, see README
