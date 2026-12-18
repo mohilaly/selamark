@@ -8,12 +8,12 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
-from PySide6.QtWidgets import QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget
 
 from sela_mark.reference import sweep
 from sela_mark.video import available_encoders
 
-from . import engine, runner, theme, update
+from . import changelog, engine, runner, theme, update
 from .jobs_page import JobsPage
 from .mark_page import MarkPage
 from .model import Library, LibraryEntry, Preferences, app_title, unproven_words
@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
     def __init__(self, store: Store | None = None, detect_encoders: bool = True):
         super().__init__()
         self.store = store or Store.default()
+        self._used_before = self.store.used_before()  # before anything here saves a setting
         runner.LOG_DIR = self.store.data_dir / "logs"  # an engine that dies leaves its last words here
         self.prefs: Preferences = self.store.prefs()
         self.library: Library = self.store.library()
@@ -184,6 +185,7 @@ class MainWindow(QMainWindow):
             self._act(w, name, lambda _=False, i=i: self.show_page(i), f"Ctrl+{i + 1}")
 
         h = mb.addMenu("&Help")
+        self._act(h, "What's New in SELAMARK", lambda: self.show_whats_new())  # not `checked` as `since`
         self._act(h, "Check for Updates…", self.check_for_updates)
         a = self._act(h, "About SELAMARK", self._about)
         a.setMenuRole(QAction.MenuRole.AboutRole)
@@ -273,6 +275,66 @@ class MainWindow(QMainWindow):
             "inside the app.",
             [("OK", None)],
         )
+
+    # ---------- what's new (selamark_app/changelog.py) ----------
+
+    def show_whats_new_on_launch(self) -> Sheet | None:
+        """The first start of a newer version: the notes of every version since the last one opened
+        here, once. A first install has nothing to compare and shows nothing; an older copy opened
+        after a newer one shows nothing and keeps the newer as seen."""
+        last, now = self.store.last_seen_version(), engine.ENGINE_VERSION
+        try:
+            current = changelog.parse_version(now)
+        except ValueError:  # not x.y.z: compares with nothing, and never takes a newer one's place
+            return None
+        try:
+            newer = last is None or current > changelog.parse_version(last)
+        except ValueError:
+            newer = True
+        installing = update.install_running(self.update_folder)
+        # Another version installing: this is an older copy (on Windows Setup.exe can still be ending
+        # as this new version starts, and names this version: that is not an older copy).
+        if (installing is not None and installing != now) or not newer:
+            return None
+        self.store.save_last_seen_version(now)
+        if last is None and not self._used_before:
+            return None
+        return self.show_whats_new(last)
+
+    def show_launch_sheets(self) -> None:
+        """At a start: after Update Now whether it worked, then what is new once every card already
+        open (that one, files a stopped render left) is closed. One card at a time: they differ in
+        size, and one over the other showed both."""
+        self.show_update_outcome()
+        self._whats_new_when_clear()
+
+    def _whats_new_when_clear(self, _=None) -> None:
+        """What's new when no other card is open; else after the top one goes. Never while the window
+        closes: then the notes wait for the next start."""
+        if not (_alive(self) and self.isVisible()):
+            return
+        open_ = [s for s in self.findChildren(Sheet) if _alive(s) and s.isVisible()]
+        if open_:
+            open_[-1].destroyed.connect(self._whats_new_when_clear)
+        else:
+            self.show_whats_new_on_launch()
+
+    def show_whats_new(self, since: str | None = None) -> Sheet | None:
+        """Help > What's New: this version's notes from the change list the app carries; at a first
+        start after an update, those of every version since `since` too."""
+        text = changelog.read()
+        found = changelog.since(since, engine.ENGINE_VERSION, text) if text else []
+        if not found:
+            return None
+        md = "\n\n".join(f"### {heading}\n\n{body}" for heading, body in found)
+        view = QTextBrowser()
+        view.setObjectName("WhatsNew")
+        view.setOpenExternalLinks(False)
+        view.setOpenLinks(False)
+        view.document().setIndentWidth(6)  # px: Qt's 40 leaves the narrow card's bullets a third of it
+        view.setMarkdown(md)
+        view.setFixedSize(416, 360)
+        return Sheet(self, f"What's new in SELAMARK {engine.ENGINE_VERSION}", "", [("OK", None)], body=view)
 
     # ---------- updates (selamark_app/update.py) ----------
 

@@ -9,16 +9,13 @@ made without notes.
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
-CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script, from any folder
+from selamark_app.changelog import notes, path  # plain Python, no Qt: the release build has no packages
 
-
-def notes(version: str, text: str) -> str | None:
-    m = re.search(rf"^## {re.escape(version)}(?=[ \t(]|$)[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    return m.group(1).strip() + "\n" if m and m.group(1).strip() else None
+CHANGELOG = path()
 
 
 def main(argv: list[str]) -> int:

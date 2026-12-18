@@ -57,6 +57,7 @@ from PySide6.QtCore import QLockFile, QObject, Signal
 from sela_mark import __version__
 
 from . import signature
+from .changelog import parse_version
 
 REPO = "mohilaly/selamark"
 API_HOST = "api.github.com"
@@ -226,13 +227,6 @@ class Release:
         elif len(lines) > max_lines:
             text += "\n…"
         return text
-
-
-def parse_version(text: str) -> tuple[int, int, int]:
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text.strip())
-    if not m:
-        raise ValueError(f"not a version: {text!r}")
-    return tuple(int(g) for g in m.groups())
 
 
 def is_newer(release: Release, current: str = __version__) -> bool:

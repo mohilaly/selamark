@@ -27,6 +27,7 @@ datas = [
     (str(BUILD), "."),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD-PARTY-NOTICES.md"), "."),
+    (str(ROOT / "CHANGELOG.md"), "."),   # Help > What's New (selamark_app/changelog.py)
     (str(ROOT / "packaging" / "licenses"), "licenses"),   # GPL v3 (ffmpeg) and LGPL v3 (Qt), full texts
 ]
 # Each bundled library's licence files travel with it (its metadata folder holds them).
