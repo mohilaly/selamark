@@ -1,6 +1,6 @@
 # Changelog
 
-Each version's section is also the text of its GitHub Release (`tools/release_notes.py`).
+Each version's section is also the text of its GitHub Release (`tools/release_notes.py`), and what the app shows under What's New (`selamark_app/changelog.py`).
 
 ## 0.14.1 (9 December 2026)
 

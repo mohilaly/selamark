@@ -85,6 +85,6 @@ def run(argv: list[str] | None = None) -> int:
 
     w = MainWindow()
     w.show()
-    w.show_update_outcome()  # after Update Now: whether it worked
+    w.show_launch_sheets()  # after Update Now whether it worked; a newer version's notes
     w.check_updates_on_launch()  # at most once a day, if Preferences allow it
     return app.exec()

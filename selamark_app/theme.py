@@ -442,6 +442,8 @@ QListWidget#PrefsNav::item:selected { background: $select; color: $accent_hi; bo
 #SheetCard { background: $header; border: 1px solid $edge; border-radius: 8px; }
 #SheetTitle { font-size: 15px; font-weight: 600; color: $text; }
 #SheetText { color: $text; font-size: 12px; }
+#WhatsNew { background: $panel; color: $text; border: 1px solid $edge; border-radius: 4px; padding: 4px 8px;
+    font-size: 12px; selection-background-color: $accent_lo; selection-color: $on_accent; }
 #EmptyTitle { font-size: 13px; font-weight: 600; color: $dim; }
 """)
 

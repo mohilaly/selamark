@@ -139,6 +139,27 @@ class Store:
         self.settings.setValue("updates/last_check", when.astimezone(UTC).isoformat())
         self.settings.sync()
 
+    def used_before(self) -> bool:
+        """Whether SELAMARK has saved any setting here: not a first install. Only its own: on macOS the
+        native settings also answer with the system's global preferences (AppleLocale, ...) unless
+        their fallback is off."""
+        s = self.settings
+        fallbacks = s.fallbacksEnabled()
+        s.setFallbacksEnabled(False)
+        try:
+            return bool(s.allKeys())
+        finally:
+            s.setFallbacksEnabled(fallbacks)
+
+    def last_seen_version(self) -> str | None:
+        """The newest version of SELAMARK that has opened with these settings (What's new)."""
+        v = self.settings.value("whats_new/last_seen")
+        return str(v) if v else None
+
+    def save_last_seen_version(self, version: str) -> None:
+        self.settings.setValue("whats_new/last_seen", version)
+        self.settings.sync()
+
     def watch_folder(self) -> Path | None:
         """The folder the Trace page watches (None: none)."""
         v = self.settings.value("watch/folder")
