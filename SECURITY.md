@@ -8,9 +8,21 @@ Every job selamark makes has a **key file** (`<job>.manifest.json`) in your keys
 - **Back it up.** Without the key file a leaked copy cannot be traced, and it cannot be made again: a new render makes new copies with a new key. Copy your keys folder to a safe place (an encrypted drive, a password manager's file vault) after each job.
 - **Where it is.** Unless you chose another folder in Preferences > Folders: `%APPDATA%\SELA\selamark\keys` on Windows, `~/Library/Application Support/SELA/selamark/keys` on macOS. Each job's `<job>.checks.jsonl` beside it logs every trace made against the job.
 
+## Jobs kept online
+
+Off until you sign in (Jobs > Online…). Your jobs then go to a bucket of your own, at the address you typed, over HTTPS; SELAMARK has no server that sees them.
+
+- **What goes there:** each job's key file (its secret key, the recipients' names, the film's name and place on your disk), the film's saved reference, the film's activity track (two numbers a frame, used to tell films apart) and the checks made against the job. Never the copies, the original film or your passphrase.
+- **How it is locked:** the key files, tracks and checks with AES-256-GCM under a random vault key, each bound to its own name, so a file moved, swapped or changed is refused. The references are already encrypted with their job's key. The vault key is kept in the bucket locked twice, with your passphrase and with the recovery key (scrypt, N = 131072).
+- **What the storage's owner can see:** how many jobs, references and checks there are, their sizes and when they came. Not a name or a title.
+- **What stays on a signed-in computer:** the vault key, the storage's access key and the sign-in code, locked to your user account (Windows DPAPI, the macOS login keychain); never the passphrase. The key files of your other computers' jobs are in SELAMARK's data folder, as readable as the keys folder. **Sign Out** removes both.
+- **The sign-in code** holds the storage's access key, locked with the passphrase. Someone with the code can try passphrases for as long as they like, so choose a long one and do not post the code.
+- **If a computer is lost:** withdraw its access key at your storage's own site, and make a new one. Whoever could open that computer's user account may already have the vault key and the jobs' keys, and changing the passphrase does not take them back.
+- **What it does not protect against:** someone who can write to the bucket cannot read or forge a job, but can delete files or put an older state back. Keep the keys folder backed up as before.
+
 ## What selamark sends over the network
 
-Only for updates. At most once a day when it opens (Preferences > Updates turns this off) and when you choose Help > Check for Updates, it asks `https://api.github.com` for the latest release of this repository. When you choose **Update Now** (or **Download**, offered where your copy cannot update itself), it downloads that release's `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.sig` and the installer for your computer from the release's own addresses, `https://github.com/mohilaly/selamark/releases/download/<version>/...` (GitHub hands the files out from `release-assets.githubusercontent.com`). Nothing else is sent: no account, no files, no names, no usage data. The requests go only to those addresses over HTTPS, and a redirect anywhere else ends them.
+Besides jobs online, only for updates, and a link you ask it to trace. At most once a day when it opens (Preferences > Updates turns this off) and when you choose Help > Check for Updates, it asks `https://api.github.com` for the latest release of this repository. When you choose **Update Now** (or **Download**, offered where your copy cannot update itself), it downloads that release's `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.sig` and the installer for your computer from the release's own addresses, `https://github.com/mohilaly/selamark/releases/download/<version>/...` (GitHub hands the files out from `release-assets.githubusercontent.com`). Nothing else is sent: no account, no files, no names, no usage data. The requests go only to those addresses over HTTPS, and a redirect anywhere else ends them.
 
 **Release Page** opens the release's page in your browser, and only a release's own page, `https://github.com/mohilaly/selamark/releases/tag/<version>` or `https://github.com/mohilaly/selamark/releases/latest`, never a file to download or any other address; a release that points anywhere else is not offered.
 

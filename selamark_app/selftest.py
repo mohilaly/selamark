@@ -45,12 +45,108 @@ def run(out: Path) -> int:
         _updates(out, record)
     except Exception:
         record("update: no crash", False, traceback.format_exc())
+    try:
+        _online(out, record)
+    except Exception:
+        record("jobs online: no crash", False, traceback.format_exc())
     if getattr(sys, "frozen", False):
         record(*licence_files())
     report["passed"] = sum(c["ok"] for c in checks)
     report["failed"] = sum(not c["ok"] for c in checks)
     (out / "selftest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if checks and report["failed"] == 0 else 1
+
+
+def _online(out: Path, record) -> None:
+    """Jobs online (selamark_app/online.py) in this build. Always: a sign-in runs in its engine process,
+    and a storage that does not answer is said as that. With SELAMARK_SELFTEST_BUCKET (address, bucket,
+    access key ID and secret, one a line; an empty bucket, which is left with one vault) also the promise,
+    through that storage: the first job goes online, a second computer with none of its files signs in
+    with the code, and names whose copy leaked. Its sign-in is not kept on this computer."""
+    from sela_mark.embed import Manifest
+
+    from . import credentials
+    from .engine import entry_from_manifest
+    from .main_window import MainWindow
+    from .model import Answer
+    from .online import OpenRequest
+    from .runner import EngineProcess, run_open_vault
+
+    def ended(done, seconds: float) -> bool:
+        from PySide6.QtWidgets import QApplication
+
+        end = time.monotonic() + seconds
+        while not done() and time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        return bool(done())
+
+    words = "a passphrase for the self-test"
+    p = EngineProcess(run_open_vault, OpenRequest(words, ("https://127.0.0.1:9", "bucket", "id", "secret")))
+    events: list = []
+    p.start()
+    ended(lambda: events.extend(p.poll()) or p.done, 90)
+    said = " ".join(e.problem.message for e in events if hasattr(e, "problem"))
+    record("jobs online: a storage out of reach is said", "could not reach your online storage" in said, said)
+
+    details = os.environ.get("SELAMARK_SELFTEST_BUCKET", "").split()
+    if len(details) != 4:
+        return
+    kept: dict[Path, str] = {}
+    credentials.keep, credentials.load = kept.__setitem__, kept.get
+    credentials.forget = lambda place: kept.pop(place, None)
+
+    def computer(name: str) -> MainWindow:
+        w = MainWindow(store(out / name, out / name), detect_encoders=False)
+        w.show()
+        return w
+
+    first = computer("online-first")
+    for f in sorted((out / "keys").glob("*.manifest.json")):
+        first.jobs.library_changed.emit(first.library.put(entry_from_manifest(f, out / "copies")))
+    dlg = first.open_online()
+    for field, text in zip((dlg.address, dlg.bucket, dlg.key_id, dlg.secret), details, strict=True):
+        field.setText(text)
+    dlg.passphrase.setText(words)
+    dlg.again.setText(words)
+    dlg.start()
+    ended(lambda: first.online.last, 180)
+    record(
+        "jobs online: signed in and saved",
+        not first.online.trouble and bool(first.online.last),
+        first.online.words(),
+    )
+    code = first.online.account.code
+    first.close()
+
+    second = computer("online-second")
+    dlg = second.open_online()
+    dlg.which.setCurrentIndex(1)
+    dlg.code.setPlainText(code)
+    dlg.code_pass.setText(words)
+    dlg.start()
+    ended(lambda: second.library.entries, 180)
+    jobs = {Manifest.load(e.manifest).job for e in second.library.entries}
+    record(
+        "jobs online: another computer lists them",
+        len(jobs) == len(first.library.entries) > 0,
+        str(sorted(jobs)),
+    )
+    dlg.accept()
+    film = out / "media" / "Screener Clip.mp4"
+    film.unlink(missing_ok=True)  # its original film is not on this computer (_journey moved it, too)
+    second.trace.load_suspect(out / "media" / "leak.mp4")
+    ended(lambda: second.trace.outcome is not None and not second.trace.driver.busy, 300)
+    o = second.trace.outcome
+    record(
+        "jobs online: the leak is named there, from what is online alone",
+        o is not None
+        and o.answer is Answer.MATCH
+        and o.trace.used_reference
+        and o.trace.accused == ("Name Two",),
+        str(o and (o.answer, o.trace and o.trace.accused)),
+    )
+    second.close()
 
 
 HIDE = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

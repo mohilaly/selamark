@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -16,12 +18,15 @@ from sela_mark.video import available_encoders
 from . import changelog, engine, runner, theme, update
 from .jobs_page import JobsPage
 from .mark_page import MarkPage
-from .model import Library, LibraryEntry, Preferences, app_title, unproven_words
+from .model import Finished, Library, LibraryEntry, Preferences, app_title, unproven_words
+from .online import Online, OnlineDialog
 from .prefs import PrefsDialog
 from .runner import interrupted_renders, owned
+from .search import known_jobs
 from .store import Store
 from .theme import C
 from .trace_page import TracePage
+from .vault import LocalJob
 from .widgets import PageBar, Sheet, reveal, shortcut, tool_button
 
 MARK, TRACE, JOBS = range(3)
@@ -79,6 +84,24 @@ class MainWindow(QMainWindow):
         self.mark = MarkPage(self.store, self.prefs)
         self.trace = TracePage(self.store, self.library)
         self.jobs = JobsPage(self.store, self.library)
+        self.online = Online(self.store.data_dir, self.store.data_dir / "cache", self._local_jobs, self)
+        self.jobs.online = self.online
+        self.online.in_use = lambda: (
+            self.trace.driver.busy
+            or self.trace.opening_reference
+            or self.jobs.ref_driver.busy
+            or self.jobs.copies_driver.busy
+        )
+        self.online.changed.connect(self._online_changed)
+        self.online.pulled.connect(self._pulled)
+        self.online.signing_out.connect(lambda: self.trace.left())  # its pictures may be of such a job
+        self.trace.driver.changed.connect(  # the check it recorded goes online too
+            lambda run, ev: self.online.sync() if isinstance(ev, Finished) else None
+        )
+        self.jobs.ref_driver.changed.connect(
+            lambda run, ev: self.online.sync() if isinstance(ev, Finished) else None
+        )
+        self.jobs.online_requested.connect(self.open_online)
         self.mark.job_made.connect(self._job_made)
         self.mark.card_default_saved.connect(self._card_default_saved)
         self.trace.entry_changed.connect(lambda e: self.set_library(self.library.put(e)))
@@ -114,6 +137,8 @@ class MainWindow(QMainWindow):
             self._enc.found.connect(self._encoders_found)
             self._enc.start()
         self._name_leftovers()
+        self._online_changed()
+        self.online.sync()
 
     # ---------- menus and shortcuts ----------
 
@@ -138,6 +163,7 @@ class MainWindow(QMainWindow):
         self._act(f, "Open Suspect File…", self._open_suspect, "Ctrl+Shift+O")
         self._act(f, "Import Recipients…", lambda: self.mark.import_names(), "Ctrl+I", MARK)
         self._act(f, "Add Job from Manifest…", lambda: (self.show_page(JOBS), self.jobs.add_manifest()))
+        self._act(f, "Jobs Online…", self.open_online)
         f.addSeparator()
         self._act(f, "Export Trace Report…", lambda: self.trace.export_pdf(), "Ctrl+E", TRACE)
         f.addSeparator()
@@ -220,6 +246,46 @@ class MainWindow(QMainWindow):
 
     def _job_made(self, entry: LibraryEntry) -> None:
         self.set_library(self.library.put(entry))
+        self.online.sync()
+
+    # ---------- jobs online (selamark_app/online.py) ----------
+
+    def _local_jobs(self) -> tuple[LocalJob, ...]:
+        """Every job this computer holds the key file of, for the sync."""
+        made = {e.manifest: e.created for e in self.library.entries}
+        out = []
+        for j in known_jobs(self.library, self.store.prefs().keys_dir):
+            try:
+                when = made.get(j.manifest) or datetime.fromtimestamp(
+                    j.manifest.stat().st_mtime
+                ).astimezone().isoformat(timespec="seconds")
+            except OSError:
+                continue
+            if j.manifest.exists():
+                out.append(LocalJob(j.manifest, when))
+        return tuple(out)
+
+    def _pulled(self, jobs: tuple[LocalJob, ...]) -> None:
+        lib = self.library
+        for j in sorted(jobs, key=lambda j: j.created):
+            entry = engine.entry_from_manifest(j.manifest, None)
+            lib = lib.put(replace(entry, manifest=j.manifest, created=j.created or entry.created))
+        newest = sorted(lib.entries, key=lambda e: e.created, reverse=True)
+        self.set_library(Library(tuple(newest)))
+
+    def _online_changed(self) -> None:
+        self.trace.fetch = self.online.fetch
+        if not self.online.signed_in:
+            gone = [e for e in self.library.entries if e.manifest.is_relative_to(self.online.folder)]
+            if gone:
+                self.set_library(Library(tuple(e for e in self.library.entries if e not in gone)))
+        if not self.online.driver.busy:
+            self.jobs.online_changed()
+
+    def open_online(self) -> OnlineDialog:
+        dlg = OnlineDialog(self.online, self)
+        dlg.open()
+        return dlg
 
     def trace_job(self, entry: LibraryEntry) -> None:
         """Trace a file, trying this job first."""
@@ -794,6 +860,8 @@ class MainWindow(QMainWindow):
         self.mark.stop_queue()  # no queued job starts in a window that is closing
         self.mark.driver.stop_now()
         self.trace.driver.stop_now()
+        self.online.stop()
+        self.jobs.copies_driver.stop_now()
         self.jobs.ref_driver.stop_now()  # a reference being made: its key file is not changed
         self._record_leftovers()
         self.mark.viewer.shutdown()

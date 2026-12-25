@@ -11,6 +11,7 @@ import queue
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -641,6 +642,7 @@ class TracePage(QWidget):
         self.library = library
         self.files: list[Suspect] = []  # the files to trace, in the order they are traced
         self.shown: Suspect | None = None  # the one in view
+        self.fetch: Callable[..., None] | None = None  # brings a reference that is online (Online.fetch)
         self._running: Suspect | None = None
         self._picked = False  # a file was picked in the list: the view no longer follows the search
         self._stopping = False  # a stop was asked for: no file is started after the one going on
@@ -974,6 +976,10 @@ class TracePage(QWidget):
 
     # ---------- jobs ----------
 
+    @property
+    def opening_reference(self) -> bool:
+        return self._opening is not None
+
     def jobs(self):
         return known_jobs(self.library, self.store.prefs().keys_dir)
 
@@ -1261,6 +1267,7 @@ class TracePage(QWidget):
                 float(self.epsilon.currentData()),
                 self.fps.value(),
                 self.force.isChecked(),
+                self.fetch,
             )
             self._running = f
             self._say(f)

@@ -13,7 +13,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
@@ -833,6 +833,9 @@ class SearchRequest:
     epsilon: float = 1e-6  # the most it may be that anyone named did not leak, for this file
     frames_per_segment: int = 6
     force: bool = False  # read the mark even if an original differs from the job's
+    # Brings a job's saved reference from online to its place beside the key file (vault.fetch_reference with
+    # its access given): (key file, tick, cancel). None: not signed in.
+    fetch: Callable[..., None] | None = None
 
 
 class Film(Enum):
