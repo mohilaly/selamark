@@ -10,7 +10,6 @@ import fake_engine
 import pytest
 from conftest import InlineEngine
 from PySide6.QtCore import QSignalBlocker
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
 from selamark_app import jobs_page, mark_page, model

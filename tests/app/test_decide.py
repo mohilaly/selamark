@@ -449,7 +449,6 @@ def test_a_malformed_key_file_is_one_jobs_problem(tmp_path, no_video, monkeypatc
     import numpy as np
 
     from sela_mark import film
-    from selamark_app.answer import tried_text
 
     src = write(tmp_path / "Film.mp4", b"source")
     bad = job(tmp_path, "jobBad", src, {"Name Five": b"5" * 64})

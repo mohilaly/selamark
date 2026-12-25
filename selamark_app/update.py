@@ -36,7 +36,6 @@ import platform
 import plistlib
 import re
 import shutil
-import socket
 import ssl
 import subprocess
 import sys
@@ -48,7 +47,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 

@@ -460,7 +460,9 @@ def make(
 # ---------- reading one, for one trace ----------
 
 
-def _alive(pid: int) -> bool:
+def pid_alive(pid: int) -> bool:
+    """Whether a process with this id is running. Asks without touching it: on Windows,
+    os.kill(pid, 0) would end it."""
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -560,11 +562,23 @@ def sweep(root: Path | None = None) -> list[Path]:
             with contextlib.suppress(OSError):  # one being opened this moment has no owner yet
                 if time.time() - folder.stat().st_mtime < 60:
                     continue
-        if pid is not None and (pid == os.getpid() or _alive(pid)):
+        if pid is not None and (pid == os.getpid() or pid_alive(pid)):
             continue
         if _remove(folder):
             removed.append(folder)
     return removed
 
 
-__all__ = ["CHUNK", "Cancelled", "Status", "make", "opened", "seal", "status", "sweep", "unseal", "write"]
+__all__ = [
+    "CHUNK",
+    "Cancelled",
+    "Status",
+    "make",
+    "opened",
+    "pid_alive",
+    "seal",
+    "status",
+    "sweep",
+    "unseal",
+    "write",
+]

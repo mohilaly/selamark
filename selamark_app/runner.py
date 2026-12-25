@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sela_mark.embed import REFERENCE_NOT_SAVED, embed, output_names
 from sela_mark.progress import Cancelled
-from sela_mark.reference import make
+from sela_mark.reference import make, pid_alive
 
 from . import child, engine
 from .awake import keep_awake
@@ -483,35 +483,6 @@ def record_render(folder: Path, job: MarkJob, pids, started: float) -> Path:
     tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
     return path
-
-
-def pid_alive(pid: int) -> bool:
-    """Whether a process with this id is running. Asks without touching it: on Windows,
-    os.kill(pid, 0) would end it."""
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.OpenProcess.restype = wintypes.HANDLE
-        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such process
-        try:
-            code = wintypes.DWORD()
-            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259  # STILL_ACTIVE
-        finally:
-            k32.CloseHandle(h)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def _running(rec: dict) -> bool:

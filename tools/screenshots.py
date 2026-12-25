@@ -352,7 +352,7 @@ def main() -> int:
     # An update on offer, as Help > Check for Updates shows it (a made-up release: nothing is fetched),
     # over the Mark page (the Jobs page shows resolved folder paths).
     w.show_page(0)
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from selamark_app.update import Release
 

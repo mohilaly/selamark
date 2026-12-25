@@ -6,7 +6,7 @@ import colorsys
 import re
 import sys
 import tempfile
-from functools import cache, lru_cache
+from functools import cache
 from pathlib import Path
 from string import Template
 
