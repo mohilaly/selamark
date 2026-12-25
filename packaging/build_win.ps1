@@ -13,7 +13,7 @@ if ($LASTEXITCODE) { throw 'making the icons failed' }
 $v = ($ver.Split('.') + @('0','0','0'))[0..3] -join ', '
 @"
 VSVersionInfo(ffi=FixedFileInfo(filevers=($v), prodvers=($v)),
-  kids=[StringFileInfo([StringTable('040904B0', [StringStruct('CompanyName', 'SELA Studios'),
+  kids=[StringFileInfo([StringTable('040904B0', [StringStruct('CompanyName', 'Mo Hilaly'),
   StringStruct('FileDescription', 'SELAMARK forensic watermark'), StringStruct('FileVersion', '$ver'),
   StringStruct('ProductName', 'SELAMARK'), StringStruct('ProductVersion', '$ver')])]),
   VarFileInfo([VarStruct('Translation', [1033, 1200])])])

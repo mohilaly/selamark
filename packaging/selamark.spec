@@ -79,6 +79,6 @@ if MAC:
             "CFBundleVersion": VERSION,
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "15.0",   # the locked OpenCV wheel is macosx_15_0 (tests/test_release.py)
-            "NSHumanReadableCopyright": "SELA Studios",
+            "NSHumanReadableCopyright": "Mo Hilaly",
         },
     )
