@@ -36,8 +36,16 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
         r"selftest|update-download|reference)(?![\w-])|^selamark-$|^selamark-\\d\+\\\.|mohilaly/selamark|example\.com/selamark|selamark fixed test key|"
         r"sa\.sela\.selamark|SELA\.selamark"
     )
-    # "selamark" by itself is a name given to the system: the settings' name, a User-Agent.
-    alone = {("app.py", 2), ("store.py", 1), ("selftest.py", 1), ("update.py", 1)}
+    # "selamark" by itself is a name given to the system: the settings' name, a User-Agent, a
+    # bucket (whose name has no capitals).
+    alone = {
+        ("app.py", 2),
+        ("online.py", 1),
+        ("s3.py", 1),
+        ("store.py", 1),
+        ("selftest.py", 1),
+        ("update.py", 1),
+    }
     in_text = (
         r"(?<![\w/\\.])selamark(?![\w/\\]|\.(?:app|exe|py))"  # not part of a path, a file or an identifier
     )

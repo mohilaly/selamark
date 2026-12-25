@@ -28,8 +28,9 @@ from sela_mark.embed import REFERENCE_NOT_SAVED, embed, output_names
 from sela_mark.progress import Cancelled
 from sela_mark.reference import make
 
-from . import child, engine
+from . import child, engine, vault
 from .awake import keep_awake
+from .copies import find_copies
 from .model import (
     CancelledEv,
     EngineEvent,
@@ -45,6 +46,7 @@ from .model import (
     SearchRequest,
     Started,
 )
+from .s3 import BadAddress, BucketError
 from .search import SourceTrack, search
 
 GRACE_S = 10.0  # after Cancel, how long the engine gets to stop on its own
@@ -168,6 +170,65 @@ def run_make_reference(request: tuple[Path, Path | None], q, cancel) -> bool:
         q.put(CancelledEv())
     except BaseException as e:
         q.put(failed(e, original=original))
+        return False
+    return True
+
+
+def _online_run(q, work: Callable[[], object]) -> bool:
+    """An online run's events: its outcome, or its failure in the vault's own words."""
+    q.put(Started(os.getpid()))
+    try:
+        q.put(Finished(work()))
+    except Cancelled:
+        q.put(CancelledEv())
+    except (vault.VaultError, BucketError) as e:
+        q.put(Failed(Problem(ProblemKind.GENERAL, vault.fault_words(e), str(e))))
+        return False
+    except BadAddress as e:
+        q.put(Failed(Problem(ProblemKind.INPUT, str(e), "")))
+        return False
+    except BaseException as e:
+        q.put(failed(e))
+        return False
+    return True
+
+
+def run_sync(req: vault.SyncRequest, q, cancel) -> bool:
+    return _online_run(q, lambda: vault.sync(req, _reporter(q), cancel))
+
+
+def run_open_vault(req, q, cancel) -> bool:
+    """`req`: online.OpenRequest. The outcome: (Access, sign-in code, recovery key or ""). An empty bucket
+    gets a new vault; one that holds a vault is signed in to."""
+
+    def work() -> tuple[vault.Access, str, str]:
+        said = req.passphrase
+        if req.code:
+            conn = vault.read_code(req.code, said)
+            return vault.sign_in(conn, said), "".join(req.code.split()), ""
+        conn, recovery = vault.Connection(*req.details), ""
+        try:
+            access = vault.sign_in(conn, said)
+        except vault.VaultError as e:
+            if e.why is not vault.Why.NO_VAULT:
+                raise
+            access, recovery = vault.create(conn, said)
+        return access, vault.sign_in_code(conn, said), recovery
+
+    return _online_run(q, work)
+
+
+def run_find_copies(request: tuple[Path, Path], q, cancel) -> bool:
+    """`request`: a job's key file and its copies folder."""
+    q.put(Started(os.getpid()))
+    try:
+        with keep_awake():
+            found = find_copies(*request, tick=lambda done: q.put(Progressed("copies", done)), cancel=cancel)
+        q.put(Finished(found))
+    except Cancelled:
+        q.put(CancelledEv())
+    except BaseException as e:
+        q.put(failed(e))
         return False
     return True
 

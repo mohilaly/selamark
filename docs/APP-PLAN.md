@@ -16,10 +16,12 @@ How the app is put together, the engine surface it may call, and the shape of it
 - **Packaging:** PyInstaller one-folder build per OS; Inno Setup on Windows; `hdiutil` dmg on macOS (ad-hoc signed; first open by right-click, Open).
 - **No QtMultimedia** (`pyside6-essentials` only). The viewer decodes with the bundled ffmpeg, so preview and output use the same decoder.
 
+- **Jobs online:** `selamark_app/vault.py` (what is kept, how it is locked, the sync) over `selamark_app/s3.py` (a small S3 client on `urllib`), in engine processes started by `selamark_app/online.py` (sign-in, the sync's timing, the dialog). `selamark_app/credentials.py` keeps the sign-in in the system's store; `selamark_app/copies.py` decides which copies can go. The bucket is append-only: a reference first, then the job that names it, as numbered revisions, so a job listed there can be traced from there.
+
 ## Engine contract (`sela_mark`), what the app may call
 
 ```python
-from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter
+from sela_mark.progress import Progress, Batch, Meter, Cancelled, CancelToken, Reporter, check
 from sela_mark.embed import Settings, Manifest, embed, preview_card, card_level, output_names, sha256
 from sela_mark.embed import REFERENCE_NOT_SAVED
 from sela_mark.reference import opened, sweep, status, make, Status

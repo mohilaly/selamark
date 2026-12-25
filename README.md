@@ -2,7 +2,7 @@
 
 **A forensic watermark for film and video screeners, by SELA Studios.** selamark makes one copy of a video for each person you send it to. Every copy shows the person's name on screen (if you want) and carries a hidden mark made not to be seen. If a copy leaks, give selamark the leaked file: it tells you whose copy it was, and how sure it is.
 
-It is a desktop app for Windows and Apple silicon Macs. Everything happens on your computer: your films, names and keys never leave it.
+It is a desktop app for Windows and Apple silicon Macs. Everything happens on your computer: your films, names and keys never leave it, unless you choose to keep your jobs online, encrypted, in storage of your own.
 
 ![The Mark page: a source film, four people, a copy for each](docs/images/mark.png)
 
@@ -60,6 +60,23 @@ Every job has a **key file** in your keys folder: the job's secret key and the l
 - **Where:** unless you chose another folder in Preferences > Folders, `%APPDATA%\SELA\selamark\keys` on Windows and `~/Library/Application Support/SELA/selamark/keys` on a Mac.
 - **Keep it private:** anyone with it can read that job's hidden marks and sees who got a copy. Never send it with the copies; selamark will not put it in the copies folder.
 - **Back it up** after every job (an encrypted drive or a password manager's file vault). Lose it and a leaked copy of that job can no longer be traced.
+- **Or keep your jobs online,** encrypted, in storage of your own, and trace from any computer: see below.
+
+## Your jobs on every computer, and no copies to keep
+
+A trace never needs the copies you sent. It needs the job's key file and the film, or the small encrypted reference of the film saved beside the key (about 420 MB for a feature film). So:
+
+- **Remove Copies** (Jobs page) moves a job's copies to the Recycle Bin or Trash, once SELAMARK has proven that the job can be traced without them. To send the same person a copy again you would make a new job.
+- **Online…** (Jobs page) keeps every job, its reference and its checks in a private Cloudflare R2 bucket of your own. Sign in on another computer and all your jobs are there to trace against. Everything is encrypted on your computer first; SELAMARK has no server and no account of its own.
+
+To set it up once (R2 is 10 GB free, then $0.0185 per GB a month when read on 25 December 2026; a feature film takes about 0.42 GB, so about 23 films are free):
+
+1. In the Cloudflare dashboard open **R2** and create a bucket. Leave it private.
+2. In R2's **API tokens**, create one with **Object Read & Write** on that bucket alone. Copy the Access Key ID, the Secret Access Key and the address (`https://<account>.r2.cloudflarestorage.com`).
+3. In SELAMARK: **Jobs > Online…**, fill these in, choose a passphrase, and save the recovery key it shows you once.
+4. On every other computer: **Jobs > Online… > Another computer**, with the sign-in code from the first (**Copy Sign-in Code**) and your passphrase.
+
+One limit: a mark in the **sound** can only be read against the original film. If you use **Also mark the sound**, keep the original; the picture's mark is traced without it.
 
 ## What it can and cannot do
 

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -15,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QSplitter,
     QTableView,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -23,11 +27,14 @@ from sela_mark.checks import checks_log
 from sela_mark.reference import Status, status
 
 from . import engine, thumbs
+from .copies import CopiesFound, to_bin
 from .driver import RunDriver
-from .model import CancelledEv, Failed, Finished, Library, LibraryEntry, Phase, Progressed
-from .runner import EngineProcess, run_make_reference
+from .model import CancelledEv, Failed, Finished, Library, LibraryEntry, Phase, Progressed, size_text
+from .online import Online
+from .runner import EngineProcess, run_find_copies, run_make_reference
 from .store import Store
 from .theme import C
+from .vault import Saved
 from .widgets import (
     EmptyState,
     FactsGrid,
@@ -61,13 +68,24 @@ def reference_text(s: Status | None) -> str:
 
 
 class LibraryModel(QAbstractTableModel):
-    HEAD = ("Made", "Job", "Source", "Recipients", "Copies folder", "Keys folder", "Checks", "Reference")
+    HEAD = (
+        "Made",
+        "Job",
+        "Source",
+        "Recipients",
+        "Copies folder",
+        "Keys folder",
+        "Checks",
+        "Reference",
+        "Online",
+    )
 
     def __init__(self, pictures: thumbs.Thumbs):
         super().__init__()
         self.entries: tuple[LibraryEntry, ...] = ()
         self.checks: list[int] = []
         self.references: list[Status | None] = []
+        self.saved: Callable[[Path], Saved | None] = lambda manifest: None  # Online.saved
         self.pictures = pictures
         pictures.ready.connect(self._picture_ready)
 
@@ -82,6 +100,14 @@ class LibraryModel(QAbstractTableModel):
         self.checks = [e.checks_made() for e in lib.entries]
         self.references = [reference_status(e) for e in lib.entries]
         self.endResetModel()
+
+    def _reference(self, row: int) -> str:
+        """A reference that is not here (or an old one) but online is as good as here: a trace brings it."""
+        s = self.references[row]
+        there = (
+            s in (Status.MISSING, Status.DAMAGED) and self.saved(self.entries[row].manifest) is Saved.COMPLETE
+        )
+        return "online" if there else reference_text(s)
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self.entries)
@@ -109,7 +135,8 @@ class LibraryModel(QAbstractTableModel):
                 str(e.copies_dir) if e.copies_dir else "unknown",
                 str(e.keys_dir),
                 str(self.checks[index.row()]),
-                reference_text(self.references[index.row()]),
+                self._reference(index.row()),
+                online_text(self.saved(e.manifest)),
             ][c]
         if role == Qt.ItemDataRole.DecorationRole and c == 1:
             return thumbs.icon(self.pictures, e.original_path)
@@ -119,17 +146,32 @@ class LibraryModel(QAbstractTableModel):
             return [None, None, str(e.source), None, str(e.copies_dir or ""), str(e.keys_dir)][c]
         if role == Qt.ItemDataRole.ToolTipRole and c == 7:
             return REFERENCE_TIP
+        if role == Qt.ItemDataRole.ToolTipRole and c == 8:
+            return ONLINE_TIPS[self.saved(e.manifest)]
         if role == Qt.ItemDataRole.ForegroundRole:
             if c == 1:
                 return QColor(C["text"])
-            if c == 2 and not e.original_path.exists():
+            away = self._reference(index.row()) == "online"  # made on another computer: nothing is amiss
+            if c == 2 and not e.original_path.exists() and not away:
                 return QColor(C["red"])
-            if c == 7 and self.references[index.row()] in (Status.MISSING, Status.DAMAGED):
+            if c == 7 and self.references[index.row()] in (Status.MISSING, Status.DAMAGED) and not away:
                 return QColor(C["red"])
             return QColor(C["dim"])
         if role == Qt.ItemDataRole.TextAlignmentRole and c in (3, 6):
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
+
+
+ONLINE_TIPS = {
+    None: "Sign in with Online… to keep your jobs online, encrypted, and trace from any computer.",
+    Saved.COMPLETE: "Online: a leak can be traced from any computer you sign in on, without the copies.",
+    Saved.KEY_ONLY: "Its key is online. It has no saved reference, so a trace needs its original film.",
+    Saved.NOT_YET: "Not online yet.",
+}
+
+
+def online_text(s: Saved | None) -> str:
+    return s.value if s is not None else "–"
 
 
 REFERENCE_TIP = (
@@ -151,12 +193,15 @@ def recent_checks(e: LibraryEntry, n: int = 12) -> list[str]:
         lines = [ln for ln in checks_log(e.manifest).read_text(encoding="utf-8").splitlines() if ln.strip()]
     except OSError:
         return []
-    out = []
-    for ln in reversed(lines[-n:]):
-        try:
+    checks = []
+    for ln in lines:
+        with contextlib.suppress(ValueError):
             d = json.loads(ln)
-        except ValueError:
-            continue
+            if isinstance(d, dict):
+                checks.append(d)
+    checks.sort(key=lambda d: str(d.get("date", "")))  # those of another computer come in later
+    out = []
+    for d in reversed(checks[-n:]):
         who = f": {', '.join(d.get('accused') or [])}" if d.get("accused") else ""
         out.append(
             f"{str(d.get('date', ''))[:16].replace('T', ' ')}   {Path(str(d.get('suspect', ''))).name}"
@@ -168,11 +213,13 @@ def recent_checks(e: LibraryEntry, n: int = 12) -> list[str]:
 class JobsPage(QWidget):
     library_changed = Signal(object)  # Library
     trace_requested = Signal(object)  # LibraryEntry
+    online_requested = Signal()
 
     def __init__(self, store: Store, library: Library):
         super().__init__()
         self.store = store
         self.library = library
+        self._online: Online | None = None
         self._build()
         self.set_library(library)
 
@@ -195,9 +242,10 @@ class JobsPage(QWidget):
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         h = table_header(self.table)
-        for col, w in ((0, 140), (1, 250), (2, 200), (3, 96), (4, 240), (5, 240), (6, 70), (7, 90)):
+        for col, w in ((0, 140), (1, 250), (2, 200), (3, 96), (4, 240), (5, 240), (6, 70), (7, 90), (8, 80)):
             self.table.setColumnWidth(col, w)
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        h.moveSection(8, 2)  # Online: beside the job's name, always in sight
         self.table.selectionModel().selectionChanged.connect(self._selected)
         self.table.doubleClicked.connect(lambda _: self.trace_selected())
         self.empty = EmptyState(
@@ -218,41 +266,7 @@ class JobsPage(QWidget):
         wl.setContentsMargins(10, 6, 10, 6)
         wl.addWidget(self.msg)
         b.addWidget(wrap)
-        self.reveal_btn = tool_button(
-            "Reveal Copies", "reveal", "Show the copies in Explorer or Finder", "tool", self.reveal_copies
-        )
-        self.trace_btn = tool_button(
-            "Trace a File",
-            "page-trace",
-            "Trace a suspect file, trying this job first: every other job on this computer is still searched",
-            "tool",
-            self.trace_selected,
-        )
-        self.keys_btn = tool_button(
-            "Open Keys Folder",
-            "key",
-            "Show the private folder that holds this job's key",
-            "tool",
-            self.open_keys,
-        )
-        self.add_btn = tool_button(
-            "Add from Manifest",
-            "add",
-            "Add a job made elsewhere or by the command line",
-            "tool",
-            self.add_manifest,
-        )
-        self.make_ref_btn = tool_button("Make Reference", "add", "", "tool", self.make_reference)
-        self.ref_driver = RunDriver(self)
-        self.ref_driver.changed.connect(self._ref_changed)
-        self._ref_job: LibraryEntry | None = None
-        self.remove_btn = tool_button(
-            "Remove from Library",
-            "remove",
-            "Forget this job here. Its copies and key are not deleted.",
-            "tool",
-            self.remove_selected,
-        )
+        self._build_buttons()
         self.panel = Panel(
             "Jobs",
             body,
@@ -261,14 +275,18 @@ class JobsPage(QWidget):
                 self.trace_btn,
                 self.keys_btn,
                 self.make_ref_btn,
+                self.copies_btn,
                 self.add_btn,
                 self.remove_btn,
+                self.online_btn,
             ],
         )
 
+        self.panel.header.installEventFilter(self)
+
         self.title = label("", name="DetailTitle", wrap=True)
         self.details = FactsGrid(
-            ["Made", "Source", "Copies", "Keys", "Reference", "Sound"],
+            ["Made", "Source", "Copies", "Keys", "Reference", "Online", "Sound"],
             label_w=60,
             paths=("Source", "Copies", "Keys"),
         )
@@ -305,6 +323,54 @@ class JobsPage(QWidget):
         self.split.setSizes([1100, 380])
         root.addWidget(self.split, 1)
 
+    def _build_buttons(self) -> None:
+        self.reveal_btn = tool_button(
+            "Reveal Copies", "reveal", "Show the copies in Explorer or Finder", "tool", self.reveal_copies
+        )
+        self.trace_btn = tool_button(
+            "Trace a File",
+            "page-trace",
+            "Trace a suspect file, trying this job first: every other job on this computer is still searched",
+            "tool",
+            self.trace_selected,
+        )
+        self.keys_btn = tool_button(
+            "Open Keys Folder",
+            "key",
+            "Show the private folder that holds this job's key",
+            "tool",
+            self.open_keys,
+        )
+        self.add_btn = tool_button(
+            "Add from Manifest",
+            "add",
+            "Add a job made elsewhere or by the command line",
+            "tool",
+            self.add_manifest,
+        )
+        self.make_ref_btn = tool_button("Make Reference", "add", "", "tool", self.make_reference)
+        self.ref_driver = RunDriver(self)
+        self.ref_driver.changed.connect(self._ref_changed)
+        self._ref_job: LibraryEntry | None = None
+        self.copies_btn = tool_button("Remove Copies", "trash", "", "tool", self.remove_copies)
+        self.copies_driver = RunDriver(self)
+        self.copies_driver.changed.connect(self._copies_ran)
+        self._copies_job: LibraryEntry | None = None
+        self.online_btn = tool_button(
+            "Online…",
+            "online",
+            "Keep your jobs online, encrypted, and trace from any computer",
+            "tool",
+            self.online_requested.emit,
+        )
+        self.remove_btn = tool_button(
+            "Remove from Library",
+            "remove",
+            "Forget this job here. Its copies and key are not deleted.",
+            "tool",
+            self.remove_selected,
+        )
+
     def set_library(self, lib: Library) -> None:
         keep = self.selected()
         self.library = lib
@@ -335,23 +401,28 @@ class JobsPage(QWidget):
         self.names_panel.setVisible(e is not None)
         self.history_panel.setVisible(e is not None)
         self._say_reference(e)
+        self._say_copies(e)
         if e is None:
             self.title.setText("No job selected")
             self.details.set({})
             return
         self.title.setText(e.job)
-        src = str(e.original_path) + ("" if e.original_path.exists() else "   (not found)")
+        saved = self.model.saved(e.manifest)
+        reference = self.model._reference(self.library.entries.index(e))
+        src = str(e.original_path) + ("" if e.original_path.exists() else "   (not on this computer)")
         self.details.set(
             {
                 "Made": e.created[:16].replace("T", "  "),
                 "Source": src,
                 "Copies": str(e.copies_dir) if e.copies_dir else "unknown",
                 "Keys": str(e.keys_dir),
-                "Reference": reference_text(reference_status(e)),
+                "Reference": reference,
+                "Online": "not signed in" if saved is None else online_text(saved),
                 "Sound": engine.sound_words(e.manifest),
             }
         )
         self.details.values["Reference"].setToolTip(REFERENCE_TIP)
+        self.details.values["Online"].setToolTip(ONLINE_TIPS[saved])
         for i, (n, f) in enumerate(zip(e.recipients, copy_files(e)), 1):
             item = QListWidgetItem(f"{i:03d}   {n}   ·   {f}")
             item.setToolTip(f"Copy for {n}\n{f}")
@@ -431,16 +502,115 @@ class JobsPage(QWidget):
             )
         if not self.ref_driver.busy:
             self._ref_job = None
-            self.model.set_library(self.library)
-            self._reselect()
+            self.set_library(self.library)
         else:
             self._say_reference(self.selected())
 
-    def _reselect(self) -> None:
-        """The table was refilled: the same row stays selected, and its details are said again."""
-        if self.library.entries:
-            rows = self.table.selectionModel().selectedRows()
-            self.table.selectRow(rows[0].row() if rows else 0)
+    # ---------- jobs online, and the copies nothing needs any more ----------
+
+    @property
+    def online(self) -> Online | None:
+        return self._online
+
+    @online.setter
+    def online(self, o: Online) -> None:
+        self._online = o
+        self.model.saved = o.saved
+
+    def online_changed(self) -> None:
+        self.set_library(self.library)
+
+    def _say_copies(self, e: LibraryEntry | None) -> None:
+        busy = self.copies_driver.busy
+        self.copies_btn.setText("Stop Checking" if busy else "Remove Copies")
+        self.copies_btn.setEnabled(
+            busy or (e is not None and e.copies_dir is not None and e.copies_dir.exists())
+        )
+        self.copies_btn.setToolTip(
+            "Stop checking the copies"
+            if busy
+            else "Free the space of copies you have sent: a trace needs the job's key and reference, never the "
+            "copies. Each file is checked first to be this job's own copy."
+        )
+
+    def remove_copies(self) -> None:
+        if self.copies_driver.busy:
+            self.copies_driver.cancel()
+            return
+        e = self.selected()
+        if e is None or e.copies_dir is None:
+            return
+        if self.model.saved(e.manifest) in (Saved.NOT_YET, Saved.KEY_ONLY):
+            self.msg.show_message(
+                f"{e.job} is not online yet with its reference, so its copies were left. "
+                + (self._online.trouble or "Try again when its Online column says online.")
+            )
+            return
+        self._copies_job = e
+        try:
+            self.copies_driver.start(EngineProcess(run_find_copies, (e.manifest, e.copies_dir)))
+        except Exception as ex:
+            self.msg.show_message(f"Can't check the copies: {engine.explain(ex).message}")
+
+    def _copies_ran(self, run, ev) -> None:
+        e = self._copies_job
+        if isinstance(ev, Progressed) or (run.phase is Phase.RUNNING and ev is None):
+            self.msg.show_message(
+                f"Checking the copies of {e.job}: {run.done:.0%}. Nothing is removed yet.", "info"
+            )
+        elif isinstance(ev, Finished):
+            self.msg.clear()
+            self._ask_remove(e, ev.outcome)
+        elif isinstance(ev, Failed):
+            self.msg.show_message(
+                f"The copies of {e.job} were not removed: its saved reference could not be proven, and a trace "
+                f"may need it. {ev.problem.message}"
+            )
+        elif isinstance(ev, CancelledEv):
+            self.msg.clear()
+        if not self.copies_driver.busy or ev is None:
+            self._say_copies(self.selected())
+
+    def _ask_remove(self, e: LibraryEntry, found: CopiesFound) -> None:
+        n = len(found.files)
+        changed = (
+            f" {len(found.changed)} at a copy's name but not the copy that was made: left alone."
+            if found.changed
+            else ""
+        )
+        if not n:
+            self.msg.show_message(f"No copy of {e.job} is in {e.copies_dir}.{changed}", "info")
+            return
+        what = "1 copy" if n == 1 else f"{n} copies"
+        bin_ = "Trash" if sys.platform == "darwin" else "Recycle Bin"
+        where = (
+            "The job is online, so a leak can still be traced from any computer you sign in on."
+            if self.model.saved(e.manifest) is Saved.COMPLETE
+            else "A leak can still be traced with the job's key and reference, which are only on this computer: "
+            "back up the keys folder, or sign in with Online…."
+        )
+        sound = (
+            " Keep the original film: this job's sound is marked too, and only the original can read that mark."
+            if found.sound
+            else ""
+        )
+        Sheet(
+            self,
+            f"Remove {what} of “{e.job}”, {size_text(sum(f.size for f in found.files))}?",
+            f"{where} To send one again you would have to make a new job.{sound}{changed} They go to the {bin_}: "
+            "empty it to free the space. A file too large for it may be deleted at once.",
+            [("Cancel", None), ("Remove Copies", lambda: self._remove_files(e, found), "danger")],
+        )
+
+    def _remove_files(self, e: LibraryEntry, found: CopiesFound) -> None:
+        moved, left = to_bin(found.files)
+        done = f"{len(moved)} {'copy' if len(moved) == 1 else 'copies'} of {e.job} removed."
+        if left:
+            self.msg.show_message(
+                f"{done} Could not remove {left[0]}: it is in use, changed, or on a drive with no bin."
+            )
+        else:
+            self.msg.show_message(done, "info")
         self._selected()
 
     def reveal_copies(self) -> None:
@@ -521,12 +691,34 @@ class JobsPage(QWidget):
 
     def save_layout(self) -> None:
         self.store.save_layout("jobs/split", self.split.saveState())
-        self.store.save_layout("jobs/table", self.table.horizontalHeader().saveState())
+        self.store.save_layout("jobs/table-9", self.table.horizontalHeader().saveState())
+
+    def eventFilter(self, w, e) -> bool:
+        if w is self.panel.header and e.type() == QEvent.Type.Resize:
+            self._fit_tools()
+        return super().eventFilter(w, e)
+
+    def _fit_tools(self) -> None:
+        """In a narrow window the least used tools show their icon alone, with their name as the tip,
+        rather than every name cut short."""
+        tools = [
+            t
+            for i in range(self.panel.tools.count())
+            if isinstance(t := self.panel.tools.itemAt(i).widget(), QToolButton)
+        ]
+        style = Qt.ToolButtonStyle
+        for t in tools:
+            t.setToolButtonStyle(style.ToolButtonTextBesideIcon)
+        room = self.panel.header.width() - 90  # the title and its count
+        for t in (self.reveal_btn, self.keys_btn, self.add_btn, self.remove_btn):
+            if sum(x.sizeHint().width() + 4 for x in tools) <= room:
+                break
+            t.setToolButtonStyle(style.ToolButtonIconOnly)
 
     def restore_layout(self) -> None:
         st = self.store.layout("jobs/split")
         if st is not None:
             self.split.restoreState(st)
-        st = self.store.layout("jobs/table")
+        st = self.store.layout("jobs/table-9")  # nine columns
         if st is not None:
             self.table.horizontalHeader().restoreState(st)

@@ -64,6 +64,12 @@ The keys folder holds the secret key for the job. Keep it private, never next to
 
 Advanced (under the file) holds the error chance (1 in a million unless you change it), frames read, and "Use originals that differ" for an original re-saved since its copies were made; when it is used, the card and the report say which job's original differs. You never need them for an ordinary trace.
 
+## Jobs online, and copies you need not keep
+
+- **Online…** on the Jobs page signs in to a private Cloudflare R2 bucket of your own (the README's "Your jobs on every computer" sets one up). Jobs then go online by themselves; the **Online** column says which are there. If the connection drops or SELAMARK closes, the rest goes at the next start.
+- **Remove Copies** checks the job first, then asks. It leaves any file that is not exactly the copy it made.
+- If a job says **key only**, it has no saved reference: use **Make Reference** while the original film is at hand.
+
 ## Jobs page
 
 Every job made on this computer: when, the source, the people, where the copies and keys are, whether its sound was marked, the checks made against it, and its **Reference** (saved, or none). For a job without one whose original film is still at hand, **Make Reference** reads the film once (with progress; press it again to cancel) and saves the reference beside the key; the key file is replaced whole, never written over in place. Trace a File tries that job first; every other job is still searched. Remove from Library never deletes files, and while the job's key file stays in the keys folder, Trace still searches it.

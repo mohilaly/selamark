@@ -38,7 +38,7 @@ from sela_mark import film
 from sela_mark.checks import checks_log, checks_of, record_check
 from sela_mark.detect import activity_track, detect, exact_result
 from sela_mark.embed import Manifest, sha256
-from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, TooShort
+from sela_mark.errors import EngineError, FilterUnavailable, OriginalDiffers, ReferenceDamaged, TooShort
 from sela_mark.progress import Cancelled, CancelToken, Meter, Progress, Reporter
 from sela_mark.reference import opened
 from sela_mark.video import check_filters, probe, source_chain
@@ -62,6 +62,7 @@ from .model import (
     size_text,
     unchecked,
 )
+from .s3 import BucketError
 
 SHARES = {"exact": 12, "film": 18, "mark": 70}  # rough share of a search's time per step
 
@@ -355,8 +356,47 @@ class _Loaded:
 class _References:
     """The saved references a search opens, each once, all removed when the search ends (`opened`)."""
 
-    def __init__(self, stack: contextlib.ExitStack, memo: DiskMemo):
-        self._stack, self._memo = stack, memo
+    def __init__(
+        self,
+        stack: contextlib.ExitStack,
+        memo: DiskMemo,
+        fetch: Callable[..., None] | None = None,
+        cancel: CancelToken | None = None,
+    ):
+        self._stack, self._memo, self._fetch, self._cancel = stack, memo, fetch, cancel
+        self.say: Callable[[str], None] = lambda text: None  # the search's own line, once it has one
+
+    def online(self, j: _Loaded) -> bool:
+        """Whether reading this job's film means downloading its reference first."""
+        if self._fetch is None or not j.by_reference or j.ref is not None:
+            return False
+        try:  # one of another size is from before the job's reference was made anew
+            return self._file(j).stat().st_size != j.m.reference["size"]
+        except OSError:
+            return True
+
+    @staticmethod
+    def _file(j: _Loaded) -> Path:
+        return j.job.manifest.parent / j.m.reference["file"]
+
+    def _bring(self, j: _Loaded) -> None:
+        size, got = j.m.reference["size"], [0]
+
+        def tick(n: int) -> None:
+            got[0] += n
+            self.say(f"Downloading the reference of {j.m.job}: {size_text(got[0])} of {size_text(size)}")
+
+        tick(0)
+        self._fetch(j.job.manifest, tick, self._cancel)
+
+    def _open(self, j: _Loaded) -> Path:
+        try:
+            return self._stack.enter_context(opened(j.job.manifest))
+        except ReferenceDamaged:
+            if self._fetch is None:
+                raise
+            self._bring(j)  # damaged here, or from before the job's reference was made anew
+            return self._stack.enter_context(opened(j.job.manifest))
 
     def film(self, j: _Loaded) -> Path | None:
         """The file to read as this job's film: its original, or its saved reference opened now (None
@@ -365,7 +405,14 @@ class _References:
             return j.original if j.original.exists() else None
         if j.ref is None:
             try:
-                j.ref = self._stack.enter_context(opened(j.job.manifest))
+                if self.online(j):
+                    self._bring(j)
+                j.ref = self._open(j)
+            except BucketError as e:
+                j.ref_trouble = (
+                    f"its saved reference is online and could not be downloaded. {e.words}".rstrip(".")
+                )
+                return None
             except FAILURES as e:
                 j.ref_trouble = engine.reference_words(e)
                 return None
@@ -381,7 +428,7 @@ class _Steps:
     now, carried on every report so the window always shows it."""
 
     def __init__(self, progress: Reporter | None, cancel: CancelToken | None):
-        self.text = ""
+        self.stage, self.text = "exact", ""
         self._out = progress
         self.meter = Meter(SHARES, self._emit, cancel)
 
@@ -389,8 +436,12 @@ class _Steps:
         if self._out:
             self._out(Progress(p.stage, p.done, p.message or self.text))
 
+    def now(self, text: str) -> None:
+        """What is happening, with the step and how far it is left as they are."""
+        self.say(self.stage, text)
+
     def say(self, stage: str, text: str, frac: float = 0.0) -> None:
-        self.text = text
+        self.stage, self.text = stage, text
         self.meter.at(stage, frac, text)
 
 
@@ -408,7 +459,7 @@ def search(
     ends."""
     memo = DiskMemo(req.cache_dir, log)
     with contextlib.ExitStack() as stack:
-        return _search(req, progress, cancel, log, memo, _References(stack, memo))
+        return _search(req, progress, cancel, log, memo, _References(stack, memo, req.fetch, cancel))
 
 
 def _search(
@@ -420,6 +471,7 @@ def _search(
     refs: _References,
 ) -> SearchOutcome:
     steps = _Steps(progress, cancel)
+    refs.say = steps.now
     suspect = Path(req.suspect)
     info = probe(suspect)  # not a video: stop before reading it whole
 
@@ -470,7 +522,9 @@ def _search(
     # 3. hidden mark
     plan = [j for j in loaded if tried[id(j)].film in (Film.SAME, Film.UNKNOWN)]
     for j in plan:
-        if tried[id(j)].problem is None and refs.film(j) is None:
+        # A reference still online is downloaded only when its job's turn to be read comes: the search
+        # may have named someone before.
+        if tried[id(j)].problem is None and not refs.online(j) and refs.film(j) is None:
             tried[id(j)] = replace(tried[id(j)], problem=_no_film(j))
     plan = [j for j in plan if tried[id(j)].problem is None]
     plan.sort(
@@ -514,6 +568,9 @@ def _search(
         ), t
 
     for i, j in enumerate(plan):
+        if refs.film(j) is None:  # it was online, and could not be downloaded or opened
+            tried[id(j)] = replace(tried[id(j)], problem=_no_film(j))
+            continue
         t = tried[id(j)]
         try:
             try:

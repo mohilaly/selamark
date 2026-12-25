@@ -2,6 +2,22 @@
 
 Each version's section is also the text of its GitHub Release (`tools/release_notes.py`), and what the app shows under What's New (`selamark_app/changelog.py`).
 
+## 0.15.0 (25 December 2026)
+
+Your jobs can live online, encrypted, in storage of your own: sign in on any computer, see every job you made and trace a leak against all of them, without keeping the copies.
+
+**Jobs online**
+- **Online… on the Jobs page.** Give SELAMARK a private Cloudflare R2 bucket of your own and a passphrase. Each job then goes online by itself after its render: its key, its names, the small encrypted reference of its film and the checks made against it. The copies and the original film are never sent.
+- **On another computer,** paste the sign-in code and type the passphrase: every job is in the list, whichever computer made it. A trace searches them all and downloads a film's reference only when the leak may be of that film.
+- **Locked before it leaves.** Everything is encrypted on your computer with a key only your passphrase or your recovery key opens. Whoever runs the storage sees how many files there are and how large, not a name, a title or a key. Lose both the passphrase and the recovery key and nobody can open it.
+- It is off until you sign in. Signing out removes the jobs that came from online from that computer and changes nothing online.
+
+**Copies you no longer need to keep**
+- **Remove Copies** on the Jobs page moves a job's copies to the Recycle Bin or Trash once you have sent them. SELAMARK first proves that the job can be traced without them (its saved reference opens, and is online if you are signed in), and takes only files that are, byte for byte, the copies it made. A trace never needed the copies: it needs the job's key and its film, or the film's saved reference.
+
+**On the Jobs page**
+- A new Online column. A check made on another computer is listed with this one's, by date. In a narrow window the least used tools show their icon alone, where every name was cut short.
+
 ## 0.14.1 (9 December 2026)
 
 A security fix and a round of hardening. Nothing changes how copies are made: a copy made with the same key and settings is the same file, byte for byte.
