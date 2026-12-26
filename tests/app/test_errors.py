@@ -30,7 +30,7 @@ NAMED = [
     errors.SourceChanged(Path("src.mp4")),
     errors.DiskFull(Path("D:/Copies"), 12 << 20),
     errors.FilterUnavailable(["zscale"]),
-    errors.UnsafeChain("they use the filter “movie”, which SELAMARK does not run"),
+    errors.UnsafeChain("they use the filter “movie”, which Underprint does not run"),
     errors.UnreadableVideo(Path("found.mp4"), "moov atom not found"),
     errors.DamagedKeyFile("fps can't be read.", Path("k/j.manifest.json")),
     errors.ReferenceDamaged("it was changed or cut short since it was saved", Path("k/j.reference")),
@@ -271,7 +271,7 @@ def test_a_pre_filter_that_could_touch_files_is_named_when_entered_and_blocks_th
     m.pre_filter.setText("delogo=x=1:y=1:w=2:h=2,movie=a.png")
     m.pre_filter.editingFinished.emit()
     text = msg(m.pre_filter_msg)
-    assert "“movie”" in text and "SELAMARK does not run" in text, text
+    assert "“movie”" in text and "Underprint does not run" in text, text
     assert m.pre_filter.property("invalid") is True
     assert not m.render()
     m.pre_filter.setText("delogo=x=1:y=1:w=2:h=2")

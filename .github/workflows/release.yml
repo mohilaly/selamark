@@ -157,7 +157,7 @@ jobs:
         env:
           SELAMARK_SELFTEST_ONLINE: "1"
         run: |
-          $exe = "$env:LOCALAPPDATA\Programs\selamark\selamark.exe"
+          $exe = "$env:LOCALAPPDATA\Programs\Underprint\selamark.exe"
           $out = "$env:RUNNER_TEMP\selftest-windows"
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', $out -Wait -PassThru
           $r = Get-Content "$out\selftest.json" -Raw | ConvertFrom-Json
@@ -231,11 +231,11 @@ jobs:
           MNT="$RUNNER_TEMP/dmg"; APP="$RUNNER_TEMP/app"; OUT="$RUNNER_TEMP/selftest-macos"
           mkdir -p "$MNT" "$APP"
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null
-          ditto "$MNT/SELAMARK.app" "$APP/SELAMARK.app"
+          ditto "$MNT/Underprint.app" "$APP/Underprint.app"
           hdiutil detach "$MNT" >/dev/null
-          codesign --verify --deep "$APP/SELAMARK.app"
+          codesign --verify --deep "$APP/Underprint.app"
           set +e
-          "$APP/SELAMARK.app/Contents/MacOS/selamark" --selftest "$OUT"
+          "$APP/Underprint.app/Contents/MacOS/selamark" --selftest "$OUT"
           CODE=$?
           set -e
           python3 - "$OUT/selftest.json" "$VERSION" "$CODE" "$GITHUB_SHA" <<'EOF'
@@ -423,7 +423,7 @@ jobs:
           mkdir -p "$MNT"
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "dmg/selamark-$VERSION-macos-arm64.dmg" >/dev/null
           for tool in ffmpeg ffprobe; do
-            IN_APP=$(find "$MNT/SELAMARK.app" -type f -name "$tool" | head -1)
+            IN_APP=$(find "$MNT/Underprint.app" -type f -name "$tool" | head -1)
             test -n "$IN_APP" || { echo "::error::no $tool inside the app"; exit 1; }
             shasum -a 256 "rebuilt/$tool" "$IN_APP"
             python3 release/selamark-ffmpeg-build.py --compare-macho "rebuilt/$tool" "$IN_APP"
@@ -495,5 +495,5 @@ jobs:
           ls -1 | grep -vx SHA256SUMS.txt | sort > ../files
           sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS.txt | sort > ../listed
           diff ../files ../listed || { echo "::error::the release folder and SHA256SUMS.txt name different files"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "selamark $VERSION" \
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Underprint $VERSION" \
             --notes-file ../notes/release-notes.md SHA256SUMS.txt $(cat ../listed)

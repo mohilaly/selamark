@@ -119,6 +119,7 @@ from .model import (
     breaks_at_separators,
     clock_text,
     duration_text,
+    named_folder,
     odds_text,
     original_gap,
     size_text,
@@ -679,7 +680,7 @@ class TracePage(QWidget):
 
         self.drop = DropZone(
             "Drop a video to trace",
-            "One file or several. SELAMARK searches every job on this computer; or click to browse",
+            "One file or several. Underprint searches every job on this computer; or click to browse",
             "search-file",
         )
         self.drop.dropped_all.connect(self.load_suspects)
@@ -688,7 +689,7 @@ class TracePage(QWidget):
         self.watch_btn = tool_button(
             "Watch a Folder…",
             "folder",
-            "Trace each new video that lands in a folder by itself, while SELAMARK is open",
+            "Trace each new video that lands in a folder by itself, while Underprint is open",
             "flat",
             self.choose_watch_folder,
         )
@@ -715,7 +716,7 @@ class TracePage(QWidget):
         self.link_field = QLineEdit()
         self.link_field.setPlaceholderText("Or paste a link to a video file")
         self.link_field.setToolTip(
-            "A direct link (http or https) to a video file: SELAMARK downloads it, then traces "
+            "A direct link (http or https) to a video file: Underprint downloads it, then traces "
             "it. Not a page on a video site. Fetching a link shows this computer's address to "
             "that site."
         )
@@ -832,7 +833,7 @@ class TracePage(QWidget):
         self.empty = EmptyState(
             "page-trace",
             "Find whose copy a file is",
-            "Drop the file on the left. SELAMARK checks it against every job on this\n"
+            "Drop the file on the left. Underprint checks it against every job on this\n"
             "computer: an exact copy first, then the same film, then the hidden mark.",
         )
         self.steps = StepsView()
@@ -1316,7 +1317,7 @@ class TracePage(QWidget):
                 self._say(f)
                 if f.watched and not isinstance(ev, CancelledEv):
                     # Written down as traced only with an answer or a failure of its own. One stopped
-                    # (Cancel, or Stop and Quit) is traced when SELAMARK next starts.
+                    # (Cancel, or Stop and Quit) is traced when Underprint next starts.
                     self.watch.done(f.facts.path)
                 elif f.watched:
                     self.watch.release(f.facts.path)
@@ -1327,7 +1328,7 @@ class TracePage(QWidget):
                     and run.outcome.answer in (Answer.EXACT, Answer.MATCH)
                 ):
                     self.notify(
-                        "SELAMARK: a watched file names someone",
+                        "Underprint: a watched file names someone",
                         f"{f.facts.path.name} names someone. The answer is on the Trace page.",
                     )
             # Nothing is started after a stop was asked for, also when the search going on was past
@@ -1788,7 +1789,7 @@ class TracePage(QWidget):
             )
             self.watch_label.setToolTip(
                 f"{folder}\nEach new video in this folder is traced by itself once it has "
-                "stopped growing, while SELAMARK is open."
+                "stopped growing, while Underprint is open."
             )
 
     def _desktop_notice(self, title: str, text: str) -> None:
@@ -1798,7 +1799,7 @@ class TracePage(QWidget):
             return
         if self._tray is None:
             self._tray = QSystemTrayIcon(theme.app_icon(), self)
-            self._tray.setToolTip("SELAMARK")
+            self._tray.setToolTip("Underprint")
         self._tray.show()
         self._tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Information, 15_000)
 
@@ -1925,11 +1926,11 @@ def block_words(d: TimelineData) -> str:
 
 
 def reports_folder(store: Store) -> Path:
-    """Where Export PDF Report writes: the last folder used, else Documents/selamark Reports."""
+    """Where Export PDF Report writes: the last folder used, else Documents/Underprint Reports."""
     last = store.settings.value("folders/report")
     if last and Path(str(last)).is_dir():
         return Path(str(last))
     docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(
         Path.home()
     )
-    return Path(docs) / "SELAMARK Reports"
+    return named_folder(Path(docs), " Reports")

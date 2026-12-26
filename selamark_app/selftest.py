@@ -459,7 +459,7 @@ def _journey(out: Path, record, report: dict) -> None:
     m = w.mark
     record(
         "the window says its name in capitals and its version",
-        w.windowTitle() == app_title() and app_title().startswith("SELAMARK "),
+        w.windowTitle() == app_title() and app_title().startswith("Underprint "),
         w.windowTitle(),
     )
     record("load source", m.load_source(clip))

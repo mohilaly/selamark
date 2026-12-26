@@ -1,6 +1,8 @@
-# selamark
+# Underprint
 
-**A forensic watermark for film and video screeners, by Mo Hilaly.** selamark makes one copy of a video for each person you send it to. Every copy shows the person's name on screen (if you want) and carries a hidden mark made not to be seen. If a copy leaks, give selamark the leaked file: it tells you whose copy it was, and how sure it is.
+*Called SELAMARK up to version 0.14. Your jobs, keys, settings and copies carry over, and an installed SELAMARK updates to it.*
+
+**A forensic watermark for film and video screeners, by Mo Hilaly.** Underprint makes one copy of a video for each person you send it to. Every copy shows the person's name on screen (if you want) and carries a hidden mark made not to be seen. If a copy leaks, give Underprint the leaked file: it tells you whose copy it was, and how sure it is.
 
 It is a desktop app for Windows and Apple silicon Macs. Everything happens on your computer: your films, names and keys never leave it.
 
@@ -9,7 +11,7 @@ It is a desktop app for Windows and Apple silicon Macs. Everything happens on yo
 ## What it does
 
 - **Mark.** Drop a film, add the people (type, paste a list, or import a CSV), check each person's name card in the viewer (set where it sits, its size, its opacity, and whether it stays on the picture or comes and goes), and press Render All. You get one MP4 per person, named after them, and a key file for the job.
-- **Trace.** Drop a file you found online. selamark searches every job on your computer by itself: first whether the file is a copy someone was given, byte for byte; then whether it is one of your films at all; then the hidden mark. It names the person, or says plainly why it cannot: not your film, your film but no mark found, too damaged to tell, or which job it could not check.
+- **Trace.** Drop a file you found online. Underprint searches every job on your computer by itself: first whether the file is a copy someone was given, byte for byte; then whether it is one of your films at all; then the hidden mark. It names the person, or says plainly why it cannot: not your film, your film but no mark found, too damaged to tell, or which job it could not check.
 - **Show the evidence.** The leaked file and your original side by side at the same moment, the hidden mark made visible, where the file sits in the film, and every person against the bar for naming. Export it all as a PDF report.
 - **Jobs.** Every job made on this computer: who got a copy, where the copies and the key are, and every trace made against it.
 
@@ -23,13 +25,13 @@ Download the installer for your computer from the [Releases page](https://github
 
 ### Windows
 
-1. Run `selamark-<version>-win64-setup.exe`. It installs for you only (no administrator rights) and adds selamark to the Start menu.
+1. Run `selamark-<version>-win64-setup.exe`. It installs for you only (no administrator rights) and adds Underprint to the Start menu.
 2. The installer is not signed with a code-signing certificate yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
 ### Mac (Apple silicon)
 
-1. Open `selamark-<version>-macos-arm64.dmg` and drag **SELAMARK** onto **Applications**.
-2. The app is not signed with an Apple Developer ID yet, so the first time you open it macOS says it cannot check it. Click **Done** (or **Cancel**), open **System Settings > Privacy & Security**, scroll down to "selamark was blocked", click **Open Anyway** and confirm. You do this once; after that selamark opens normally.
+1. Open `selamark-<version>-macos-arm64.dmg` and drag **Underprint** onto **Applications**.
+2. The app is not signed with an Apple Developer ID yet, so the first time you open it macOS says it cannot check it. Click **Done** (or **Cancel**), open **System Settings > Privacy & Security**, scroll down to "Underprint was blocked", click **Open Anyway** and confirm. You do this once; after that Underprint opens normally.
 
 ffmpeg is built in: there is nothing else to install.
 
@@ -47,7 +49,7 @@ Each copy is about the size of your source at the default quality; the Mark page
 
 ## Updating
 
-selamark checks for a new version when it opens, at most once a day, and tells you when there is one. **Update Now** downloads it, checks that it is signed with SELAMARK's release key (see `SECURITY.md`), then closes selamark, installs it and opens it again; your jobs, keys and settings stay as they are, and nothing is installed while a render or a trace runs. **Release Page** opens the release on GitHub instead. Where selamark cannot update itself (a Mac copy opened from Downloads rather than Applications, or a folder it cannot write to) the sheet says why and offers **Download**, which checks the release the same way and saves the installer in your Downloads folder; install it as the first time (on Windows run it; on a Mac drag selamark onto Applications and choose **Replace**). A release that is not signed is named as such and is never installed or offered. Versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once, from the release's page, after checking it (`SECURITY.md`). **Help > Check for Updates** checks at any time. To stop the daily check, turn it off in **Preferences > Updates**. The check asks GitHub for the latest release and sends nothing else.
+Underprint checks for a new version when it opens, at most once a day, and tells you when there is one. **Update Now** downloads it, checks that it is signed with Underprint's release key (see `SECURITY.md`), then closes Underprint, installs it and opens it again; your jobs, keys and settings stay as they are, and nothing is installed while a render or a trace runs. **Release Page** opens the release on GitHub instead. Where Underprint cannot update itself (a Mac copy opened from Downloads rather than Applications, or a folder it cannot write to) the sheet says why and offers **Download**, which checks the release the same way and saves the installer in your Downloads folder; install it as the first time (on Windows run it; on a Mac drag Underprint onto Applications and choose **Replace**). A release that is not signed is named as such and is never installed or offered. Versions before 0.12.0 cannot update themselves: install 0.12.0 by hand once, from the release's page, after checking it (`SECURITY.md`). **Help > Check for Updates** checks at any time. To stop the daily check, turn it off in **Preferences > Updates**. The check asks GitHub for the latest release and sends nothing else.
 
 Updating never touches your jobs, keys or settings.
 
@@ -58,14 +60,14 @@ Updating never touches your jobs, keys or settings.
 Every job has a **key file** in your keys folder: the job's secret key and the list of who got a copy. It is the only way to trace that job's copies, and it cannot be made again.
 
 - **Where:** unless you chose another folder in Preferences > Folders, `%APPDATA%\SELA\selamark\keys` on Windows and `~/Library/Application Support/SELA/selamark/keys` on a Mac.
-- **Keep it private:** anyone with it can read that job's hidden marks and sees who got a copy. Never send it with the copies; selamark will not put it in the copies folder.
+- **Keep it private:** anyone with it can read that job's hidden marks and sees who got a copy. Never send it with the copies; Underprint will not put it in the copies folder.
 - **Back it up** after every job (an encrypted drive or a password manager's file vault). Lose it and a leaked copy of that job can no longer be traced.
 
 ## What it can and cannot do
 
 Measured on a real 87-minute 2K feature film on an Apple silicon Mac (the film is not in this repository). First a job made as this version makes one, with the fine pattern: two test recipients, copies encoded with VideoToolbox, and every file below cut from one person's copy. A clip is re-encoded 1280 pixels wide with x264 at CRF 26; a simulated phone recording is the picture tilted, blurred, dimmed towards its corners, with noise, at 30 frames a second and 900 kbps.
 
-| The file found | What selamark said | Bits of the code read | Someone who never had the copy would score as high at most |
+| The file found | What Underprint said | Bits of the code read | Someone who never had the copy would score as high at most |
 |---|---|---|---|
 | A clip of 2 seconds | Match, the right person | 256 | 1 in 10^12 times |
 | A clip of 5 seconds | Match, the right person | 640 | 1 in 10^90 |
@@ -99,10 +101,10 @@ Limits, stated plainly:
 
 - **Phone recordings of a screen: one real recording has been traced; every other test is a simulation.** The simulated phone recordings of the 87-minute feature above were named from 20 seconds up with the fine pattern and from 60 seconds up with the classic one; 10 seconds gave nothing to read with either, nobody named. On the short 3:44 bench excerpt (Bench results, below), a simulated phone recording was named: a match. A real recording has more in it than the simulation: the screen's own pixels, a moving hand, the phone's processing. The one real recording (8 December 2026) is 35 seconds of a 2-minute 2K scene, played on a screen and filmed with a phone, from a job with the classic pattern as Standard: it gave a match naming the job's one recipient, with 112 of the 508 bits read by 0.13.0 (at most 1 in 39 trillion) and 120 by this version (at most 1 in 10^17). No real recording of a copy with the fine pattern has been traced yet.
 - **A messaging app's own re-compression has not been tested yet**, only re-encodes made to look like it. One copy sent as a WhatsApp video (8 December 2026) came back with its picture as it was sent, only re-wrapped, so it was no longer byte for byte the issued file: the hidden mark named its recipient with every bit read. Nor has a blind viewing test of the hidden mark been done.
-- **A long file is sampled when selamark decides whether it is one of your films:** a file up to 5 minutes is compared whole, a longer one in 10 stretches of 30 seconds. A part of your film outside those stretches, or shorter than about 6 seconds inside a file of something else, may not be seen; the answer says so.
+- **A long file is sampled when Underprint decides whether it is one of your films:** a file up to 5 minutes is compared whole, a longer one in 10 stretches of 30 seconds. A part of your film outside those stretches, or shorter than about 6 seconds inside a file of something else, may not be seen; the answer says so.
 - **It needs your original film** to read the mark, or the small encrypted reference of it that a job saves beside its key (a job made with this version or later; an older job gets one with Make Reference while its original is at hand), and the job's key file. Read against the reference instead of the original, seven cases on a 2-minute 2K film scene (re-encodes, 20 s and 10 s clips, a simulated phone recording, two copies mixed, an unmarked control; `bench/reference_bench.py`) gave the same verdicts and named the same people, with the right person's score 96.6 to 100.2 % of the original's.
 - **A copy keeps the pattern it was made with.** A copy sent out before 0.14 has the classic pattern, unless its job was set to 0.13's pattern every 0.5 s: this version reads it better than 0.13.0 did (the second table above), but a clip of a few seconds of a classic copy still names nobody (of 0.13's 0.5 s pattern, the bench's 5-second clip was named and its 2-second clip was not). Only copies made from now on, with the fine pattern, were named from a clip of 2 seconds.
-- **Answers are careful, not generous.** selamark names someone only when the chance that a person who never had that copy would score as high is below 1 in a million (you can change this). "No mark found" and "too damaged to tell" never clear anyone.
+- **Answers are careful, not generous.** Underprint names someone only when the chance that a person who never had that copy would score as high is below 1 in a million (you can change this). "No mark found" and "too damaged to tell" never clear anyone.
 - **Scope:** screeners and demos for up to about 100 people per job. Not a broadcast or streaming system, no HDR or 10-bit output, no DCPs.
 - **The sound can carry a second hidden mark, tested on digital copies only.** With **Also mark the sound** (off as a job comes), the first sound track carries a mark of its own, and a trace adds the bits it reads there to the picture's, where the picture places the file. Its proof (`bench/audio_bench_results.md`, public-domain sound, 60 s per kind, 4 recipients): 20 seconds of the sound alone named the right person, and nobody else, in every digital case (AAC 128k and 64k, the opus codec at 32k, resampled to 44.1 kHz, mono 16 kHz AAC 32k, a 4 % speed or tempo change, excerpts), for music, speech, effects and a quiet passage; an unmarked sound and another job's sound named nobody (the bench marks and reads the sound itself; the AAC encode a copy's sound goes through first is covered by `tests/test_sound.py`, on synthetic sound); the mark sat at least 31 dB under the programme in every second. A recording of a speaker in a room is simulated (a measured room response, noise 10 dB under, AAC 64k): it passed for music and, narrowly, speech (15.7 % and 18.8 % of bits wrong, named from 30 s), and failed for effects and a quiet passage. No real speaker, room or phone, and no messaging app, has been tried. The marked sound is re-encoded once (AAC 256k, 512k for 5.1). A file that is only sound is not traced, and the sound's mark is read against the original film only: a trace that falls back on the saved reference reads the picture alone, and says so.
 - **The installers are not code-signed yet** (see Download and install).
@@ -113,7 +115,7 @@ Limits, stated plainly:
 - [Design decisions](docs/DESIGN.md) and the [app plan and engine contract](docs/APP-PLAN.md).
 - [Security](SECURITY.md): keys, what is sent over the network, reporting a vulnerability.
 - [Changelog](CHANGELOG.md), [third-party notices](THIRD-PARTY-NOTICES.md), [licence](LICENSE): the source is all rights reserved, Mo Hilaly; the released app is free to download, install and use for viewing and tracing, not to redistribute.
-- [Working on selamark](CONTRIBUTING.md): setting up, tests, builds.
+- [Working on Underprint](CONTRIBUTING.md): setting up, tests, builds.
 
 ## How it works
 
@@ -127,7 +129,7 @@ Limits, stated plainly:
 
 ## Compared with commercial systems
 
-| | selamark | Commercial (NexGuard and similar) |
+| | Underprint | Commercial (NexGuard and similar) |
 |---|---|---|
 | Recipients | Up to about 100 per job (one encode per copy; one decode feeds 8 encoders) | Millions, via A/B segment switching at the CDN |
 | Needs the original to detect | Yes (informed detection) | Usually no |

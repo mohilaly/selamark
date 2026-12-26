@@ -80,7 +80,7 @@ def bundle_dirs() -> list[Path]:
         return []
     exe = Path(sys.executable).resolve().parent
     dirs = [Path(getattr(sys, "_MEIPASS", exe)), exe]
-    if sys.platform == "darwin":  # SELAMARK.app/Contents/MacOS/selamark
+    if sys.platform == "darwin":  # Underprint.app/Contents/MacOS/selamark
         dirs += [exe.parent / "Frameworks", exe.parent / "Resources"]
     return dirs
 
@@ -218,12 +218,12 @@ def check_filters(chain: str) -> None:
 
 # The filters a picture chain may name. A key file comes from outside, and its chain goes to ffmpeg as a
 # filter graph: a filter such as movie, metadata (file=), drawtext (textfile=) or sendcmd reads or writes
-# files on this computer. Allowed: what SELAMARK writes itself (bwdif, fps, crop; setpts for a saved
+# files on this computer. Allowed: what Underprint writes itself (bwdif, fps, crop; setpts for a saved
 # reference), and picture filters a Pre-filter may clean a master with that read and write no file, load
 # no code and take one input (each one's options checked with `ffmpeg -h filter=NAME`, FFmpeg 8.1).
 SAFE_FILTERS = frozenset(
     {
-        # what SELAMARK writes (source_chain, reference.read_chain) and the readers append
+        # what Underprint writes (source_chain, reference.read_chain) and the readers append
         "bwdif", "fps", "crop", "setpts", "scale", "format",
         # deinterlacing and time
         "yadif", "w3fdif", "kerndeint", "estdif", "framerate", "trim", "fieldorder", "setfield", "null", "copy",
@@ -251,7 +251,7 @@ _OPTION_NAME = re.compile(r"\s*[A-Za-z_][A-Za-z0-9_]*\s*")
 
 
 def chain_problem(chain: object) -> str | None:
-    """What makes a picture chain one SELAMARK does not run, as the end of a sentence (None: it may run).
+    """What makes a picture chain one Underprint does not run, as the end of a sentence (None: it may run).
     A chain is a list of filters joined by commas, each `name`, `name=a:b` or `name=key=value:...`, of
     the filters in SAFE_FILTERS; quotes, backslashes, link labels and ';' are refused, so the chain read
     here is the graph ffmpeg reads."""
@@ -261,7 +261,7 @@ def chain_problem(chain: object) -> str | None:
         return None
     if not _CHAIN_SIGNS.fullmatch(chain):
         sign = next(c for c in chain if not _CHAIN_SIGNS.fullmatch(c))
-        return f"they hold the sign {sign!r}, which SELAMARK does not read in a picture filter"
+        return f"they hold the sign {sign!r}, which Underprint does not read in a picture filter"
     for part in chain.split(","):
         m = _FILTER.fullmatch(part)
         if not m:
@@ -269,7 +269,7 @@ def chain_problem(chain: object) -> str | None:
         name, args = m.group(1), m.group(2)
         if name not in SAFE_FILTERS:
             return (
-                f"they use the filter “{name}”, which SELAMARK does not run: only filters that change the "
+                f"they use the filter “{name}”, which Underprint does not run: only filters that change the "
                 "picture and read or write no file are allowed"
             )
         for option in (args or "").split(":") if args is not None else ():
@@ -284,7 +284,7 @@ def chain_problem(chain: object) -> str | None:
 
 
 def check_chain(chain: str) -> None:
-    """Stop with UnsafeChain if `chain` is not one SELAMARK runs (`chain_problem`)."""
+    """Stop with UnsafeChain if `chain` is not one Underprint runs (`chain_problem`)."""
     if why := chain_problem(chain):
         raise UnsafeChain(why)
 
@@ -443,7 +443,7 @@ def read_yuv(
     `threads` caps the decoder (the same frames, more slowly), for a read beside other work.
     Raises if ffmpeg fails, so a truncated decode never passes for a whole file.
     """
-    check_chain(chain)  # never a chain SELAMARK does not run, whoever made it
+    check_chain(chain)  # never a chain Underprint does not run, whoever made it
     w, h = size
     filters = [chain] if chain else []
     filters += [f"scale={w}:{h}:flags=area", "format=yuv420p"]

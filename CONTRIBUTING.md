@@ -1,6 +1,6 @@
-# Working on selamark
+# Working on Underprint
 
-selamark is two parts in one repository: the engine (`sela_mark/`, marks copies and reads marks) and the desktop app (`selamark_app/`, PySide6) over it. Start with `README.md`, then `docs/APP-PLAN.md` (architecture, the engine contract, the app's shape).
+Underprint is two parts in one repository: the engine (`sela_mark/`, marks copies and reads marks) and the desktop app (`selamark_app/`, PySide6) over it. Start with `README.md`, then `docs/APP-PLAN.md` (architecture, the engine contract, the app's shape).
 
 ## Set up
 
@@ -37,6 +37,6 @@ The engine surface the desktop app may call is the "Engine contract" in `docs/AP
 ## Build
 
 - Windows: `pwsh packaging\build_win.ps1` makes `dist\selamark\` and, with Inno Setup 6 installed, `dist\selamark-<version>-win64-setup.exe`.
-- macOS (Apple silicon): `bash packaging/build_mac.sh` makes `dist/SELAMARK.app` (ad-hoc signed) and `dist/selamark-<version>-macos-arm64.dmg`.
+- macOS (Apple silicon): `bash packaging/build_mac.sh` makes `dist/Underprint.app` (ad-hoc signed) and `dist/selamark-<version>-macos-arm64.dmg`.
 - Either build runs its own check: `selamark --selftest <folder>` renders, traces and reopens a job offscreen with the bundled ffmpeg and writes `selftest.json`.
 - GitHub Actions (`.github/workflows/`): every `uses:` is pinned to a full commit SHA with its version in a comment; to update an action, change both together. Only the release workflow's `publish` job may write, and only for a pushed tag. `tests/test_workflows.py` checks all of this.

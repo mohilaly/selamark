@@ -1,10 +1,10 @@
-# selamark desktop app: architecture and engine contract
+# Underprint desktop app: architecture and engine contract
 
 How the app is put together, the engine surface it may call, and the shape of its pages. Why each choice was made is in `DESIGN.md`.
 
 ## What a release must pass
 
-1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `SELAMARK.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
+1. A packaged build for each system, made on that system: Windows `selamark-<version>-win64-setup.exe` and macOS arm64 `selamark-<version>-macos-arm64.dmg` holding `Underprint.app`. Both carry their own ffmpeg and ffprobe; nothing else to install.
 2. On each system the packaged app (not a development environment) passes its own self-test (`selamark --selftest DIR`): load a source, add recipients, render copies with progress, trace a copy to the right person, trace an unmarked file and another film, reopen the app and find the settings and the jobs, cancel a render and quit mid-render leaving no partial files, and show a clear message for a bad input.
 3. The engine tests pass on both systems: every test outside `tests/app`, the slow ones too (real films, renders and traces), run by the release workflow on Windows and on an Apple silicon Mac with the pinned ffmpeg (`engine-tests-windows`, `engine-tests-macos`); no release is drafted unless both pass. The app's own slow tests (`tests/app`) run on a developer's machine before a release; the packaged app's self-test (item 2) covers its journey on each system.
 
@@ -71,7 +71,7 @@ card_level(t: float, s: Settings) -> float   # how strongly the card shows t sec
 grab_frame(path, t_seconds: float, size: tuple[int, int], pre_filter=None, info=None) -> np.ndarray   # RGB uint8 (h, w, 3), source chain applied
 source_chain(info: Info, pre_filter=None) -> str   # the chain a source is read through before marking, and its original when tracing
 check_filters(chain) -> None               # FilterUnavailable, naming them, if the ffmpeg in use lacks a filter of the chain
-chain_problem(chain) -> str | None         # why SELAMARK does not run a chain (None: it may): only the filters of
+chain_problem(chain) -> str | None         # why Underprint does not run a chain (None: it may): only the filters of
                                            # video.SAFE_FILTERS, none of their file options, no quotes, escapes, links
                                            # or ';'. Manifest.load refuses a key file whose chains fail it
                                            # (DamagedKeyFile); embed and every reader refuse one (UnsafeChain)

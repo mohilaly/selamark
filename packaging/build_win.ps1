@@ -14,8 +14,8 @@ $v = ($ver.Split('.') + @('0','0','0'))[0..3] -join ', '
 @"
 VSVersionInfo(ffi=FixedFileInfo(filevers=($v), prodvers=($v)),
   kids=[StringFileInfo([StringTable('040904B0', [StringStruct('CompanyName', 'Mo Hilaly'),
-  StringStruct('FileDescription', 'SELAMARK forensic watermark'), StringStruct('FileVersion', '$ver'),
-  StringStruct('ProductName', 'SELAMARK'), StringStruct('ProductVersion', '$ver')])]),
+  StringStruct('FileDescription', 'Underprint forensic watermark'), StringStruct('FileVersion', '$ver'),
+  StringStruct('ProductName', 'Underprint'), StringStruct('ProductVersion', '$ver')])]),
   VarFileInfo([VarStruct('Translation', [1033, 1200])])])
 "@ | Set-Content packaging\build-assets\version_info.txt -Encoding utf8
 uv run pyinstaller --noconfirm --clean --log-level WARN --distpath dist --workpath build packaging\selamark.spec

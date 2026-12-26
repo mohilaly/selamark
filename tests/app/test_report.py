@@ -196,13 +196,27 @@ def test_a_heading_stays_on_the_page_of_its_picture(qapp):
     assert "The hidden code" in seen
 
 
+def test_folders_made_under_the_old_name_stay_in_use(tmp_path):
+    """A person with copies in Videos/SELAMARK keeps one folder of them, not two; a new one gets
+    Underprint."""
+    from selamark_app.model import default_copies_dir, named_folder
+
+    assert default_copies_dir(tmp_path, "win32") == tmp_path / "Videos" / "Underprint"
+    assert default_copies_dir(tmp_path, "darwin") == tmp_path / "Movies" / "Underprint"
+    assert named_folder(tmp_path, " Reports") == tmp_path / "Underprint Reports"
+    for old in ("Videos/SELAMARK", "SELAMARK Reports"):
+        (tmp_path / old).mkdir(parents=True)
+    assert default_copies_dir(tmp_path, "win32") == tmp_path / "Videos" / "SELAMARK"
+    assert named_folder(tmp_path, " Reports") == tmp_path / "SELAMARK Reports"
+
+
 def test_export_says_what_to_do_when_its_folder_is_a_file(window, tmp_path, monkeypatch):
     """Export PDF Report made its folder outside the error handler: a file where the folder
     should be stopped it with an error, and no message."""
     from selamark_app import trace_page
     from selamark_app.model import Phase, Run, SearchRequest
 
-    blocked = tmp_path / "SELAMARK Reports"
+    blocked = tmp_path / "Underprint Reports"
     blocked.write_text("a file, not a folder", encoding="utf-8")
     monkeypatch.setattr(trace_page, "reports_folder", lambda store: blocked)
     t = window().trace

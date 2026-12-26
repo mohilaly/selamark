@@ -405,12 +405,12 @@ def test_check_for_updates_names_an_unsigned_release_and_leads_nowhere_near_it(u
     w, opened = updating
     github.publish("v99.0.0", body="## Faster traces\n\n- Get it from the release page")
     w.check_for_updates()
-    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "Underprint 99.0.0 is not signed", timeout=10000)
     s = open_sheet(w)
     assert list(s.buttons) == ["OK"]
     text = s.text.text()
     assert f"You have {sela_mark.__version__}." in text
-    assert "not signed with SELAMARK's release key" in text and "Do not install it by hand" in text
+    assert "not signed with Underprint's release key" in text and "Do not install it by hand" in text
     assert "release page" not in text, "an unsigned release's notes are not shown"
     s.buttons["OK"].click()
     assert opened == [] and github.hits == ["/repos/owner/selamark/releases/latest"], "nothing is downloaded"
@@ -421,7 +421,7 @@ def test_check_for_updates_says_when_it_is_up_to_date(updating, github, qtbot, t
     w, _ = updating
     github.publish(tag)
     w.check_for_updates()
-    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK is up to date", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "Underprint is up to date", timeout=10000)
     assert f"You have {sela_mark.__version__}" in open_sheet(w).text.text()
 
 
@@ -460,11 +460,11 @@ def test_the_launch_check_offers_a_newer_release(updating, github, qtbot):
     w, _ = updating
     github.publish("v99.0.0")
     assert w.check_updates_on_launch()
-    qtbot.waitUntil(lambda: sheet_title(w) == "SELAMARK 99.0.0 is not signed", timeout=10000)
+    qtbot.waitUntil(lambda: sheet_title(w) == "Underprint 99.0.0 is not signed", timeout=10000)
 
 
 @pytest.mark.parametrize(
-    "answer, title", [("up to date", "SELAMARK is up to date"), ("failure", "Could not check for updates")]
+    "answer, title", [("up to date", "Underprint is up to date"), ("failure", "Could not check for updates")]
 )
 def test_a_manual_check_during_the_launch_check_shows_its_answer(updating, github, qtbot, answer, title):
     """The launch check is silent; Help > Check for Updates pressed while it runs waits for the same

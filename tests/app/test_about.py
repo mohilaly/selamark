@@ -6,11 +6,11 @@ import sela_mark
 def test_about_shows_the_version(window):
     w = window()
     sheet = w._about()
-    assert sheet.title.text() == f"SELAMARK {sela_mark.__version__}"
+    assert sheet.title.text() == f"Underprint {sela_mark.__version__}"
     sheet.dismiss()
 
 
-def test_the_window_says_which_version_it_is_in_capitals(window, qapp):
+def test_the_window_says_which_version_it_is(window, qapp):
     """The title bar said "selamark" and no version: which build was open could only be found
     under Help > About."""
     from PySide6.QtWidgets import QLabel
@@ -18,13 +18,13 @@ def test_the_window_says_which_version_it_is_in_capitals(window, qapp):
     from selamark_app.model import app_title
 
     w = window()
-    assert app_title() == f"SELAMARK {sela_mark.__version__}" and w.windowTitle() == app_title()
+    assert app_title() == f"Underprint {sela_mark.__version__}" and w.windowTitle() == app_title()
     assert w.findChild(QLabel, "Wordmark").text() == app_title(), "and in the window itself, bottom left"
 
 
-def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
-    """Every string the app can show: none says "selamark" in lower case. What is not shown keeps
-    it: the settings' and data folder's name, thread and temp-folder names, the repository, the
+def test_no_old_name_is_shown():
+    """Every string the app can show: none says "selamark" or "SELAMARK", the names before
+    Underprint. What is not shown keeps it: the settings' and data folder's name, thread and temp-folder names, the repository, the
     fixed test key, an identifier, a release file's name ("selamark-{version}-win64-setup.exe", whose
     f-string holds "selamark-" by itself)."""
     import ast
@@ -41,7 +41,7 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
     in_text = (
         r"(?<![\w/\\.])selamark(?![\w/\\]|\.(?:app|exe|py))"  # not part of a path, a file or an identifier
     )
-    lower, bare = [], {}
+    lower, capitals, bare = [], [], {}
     for path in sorted((Path(__file__).parents[2] / "selamark_app").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docs = {
@@ -53,6 +53,15 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
             and isinstance(n.body[0].value, ast.Constant)
         }
         for n in ast.walk(tree):
+            # In capitals: the variables' names, the old folders' name, the old app's name on a Mac.
+            if (
+                isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and re.search(r"SELAMARK(?!_)", n.value)
+                and not (path.name == "model.py" and n.value == "SELAMARK")
+                and "(?:Underprint|SELAMARK)" not in n.value
+            ):
+                capitals.append((path.name, n.lineno, n.value[:60]))
             if (
                 not (isinstance(n, ast.Constant) and isinstance(n.value, str))
                 or id(n) in docs
@@ -63,7 +72,7 @@ def test_the_apps_name_is_in_capitals_wherever_a_person_reads_it():
                 bare[path.name] = bare.get(path.name, 0) + 1
             elif re.search(in_text, kept.sub("", n.value)):
                 lower.append((path.name, n.lineno, n.value[:60]))
-    assert not lower, f"the name in lower case where a person reads it: {lower}"
+    assert not lower and not capitals, f"an old name where a person reads it: {lower + capitals}"
     for shown in ("Open selamark-new", "selamark-powered", "Quit selamark?", "with selamark."):
         assert re.search(in_text, kept.sub("", shown)), f"the test would let {shown!r} through"
     for system in ("selamark-engine", "selamark_app/assets", "C:/Programs/selamark/x", "selamark.exe"):

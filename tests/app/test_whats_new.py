@@ -25,7 +25,7 @@ def test_an_update_from_a_version_before_this_feature_shows_this_versions_notes(
     store = make_store()  # used before (its settings hold Preferences), no version seen recorded
     w = window(store)
     sheet = w.show_whats_new_on_launch()
-    assert sheet is not None and sheet.title.text() == f"What's new in SELAMARK {V}"
+    assert sheet is not None and sheet.title.text() == f"What's new in Underprint {V}"
     text = _browser(sheet).toPlainText()
     first = changelog.notes(V, changelog.read()).splitlines()[0]
     assert first.replace("**", "").strip()[:40] in text
@@ -70,12 +70,12 @@ def test_help_whats_new_shows_this_versions_notes(window):
         a
         for m in w.menuBar().findChildren(QMenu)
         for a in m.actions()
-        if a.text() == "What's New in SELAMARK"
+        if a.text() == "What's New in Underprint"
     ]
     assert len(acts) == 1
     acts[0].trigger()
     sheet = [s for s in w.findChildren(Sheet) if s.isVisible()][-1]
-    assert sheet.title.text() == f"What's new in SELAMARK {V}"
+    assert sheet.title.text() == f"What's new in Underprint {V}"
     assert _browser(sheet).toPlainText().strip()
     sheet.dismiss()
 
@@ -139,17 +139,17 @@ def test_the_update_outcome_comes_first_and_the_notes_when_it_is_closed(
 
     store = make_store()
     w = window(store)
-    outcome = Sheet(w, "SELAMARK is updated", "", [("OK", None)])
+    outcome = Sheet(w, "Underprint is updated", "", [("OK", None)])
     monkeypatch.setattr(w, "show_update_outcome", lambda: outcome)
     w.show_launch_sheets()
 
     def titles():
         return [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()]
 
-    assert titles() == ["SELAMARK is updated"]
+    assert titles() == ["Underprint is updated"]
     outcome.buttons["OK"].click()
     qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # the closed sheet is deleted, as the loop would
-    assert titles() == [f"What's new in SELAMARK {V}"]
+    assert titles() == [f"What's new in Underprint {V}"]
     assert store.last_seen_version() == V
 
 
@@ -160,7 +160,9 @@ def test_with_no_update_outcome_the_notes_show_at_once(window, make_store, monke
     w = window(store)
     monkeypatch.setattr(w, "show_update_outcome", lambda: None)
     w.show_launch_sheets()
-    assert [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()] == [f"What's new in SELAMARK {V}"]
+    assert [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()] == [
+        f"What's new in Underprint {V}"
+    ]
 
 
 def test_closing_the_window_with_the_update_outcome_open_records_nothing(
@@ -172,7 +174,7 @@ def test_closing_the_window_with_the_update_outcome_open_records_nothing(
 
     store = make_store()
     w = window(store)
-    outcome = Sheet(w, "SELAMARK is updated", "", [("OK", None)])
+    outcome = Sheet(w, "Underprint is updated", "", [("OK", None)])
     monkeypatch.setattr(w, "show_update_outcome", lambda: outcome)
     w.show_launch_sheets()
     w.close()
@@ -194,4 +196,6 @@ def test_a_card_already_open_at_the_start_comes_first(window, make_store, qapp):
     assert [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()] == [leftovers.title.text()]
     leftovers.buttons["OK"].click()
     qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    assert [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()] == [f"What's new in SELAMARK {V}"]
+    assert [s.title.text() for s in w.findChildren(Sheet) if s.isVisible()] == [
+        f"What's new in Underprint {V}"
+    ]

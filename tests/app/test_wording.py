@@ -65,10 +65,10 @@ def test_paste_adds_names_unless_a_text_field_has_the_keys(qtbot, window):
 
 def test_about_is_an_in_app_sheet(window):
     w = window()
-    about = next(a for a in w.findChildren(QAction) if a.text() == "About SELAMARK")
+    about = next(a for a in w.findChildren(QAction) if a.text() == "About Underprint")
     about.trigger()
     sheet = open_sheet(w)
-    assert sheet is not None and sheet.title.text().startswith("SELAMARK")
+    assert sheet is not None and sheet.title.text().startswith("Underprint")
     sheet.buttons["OK"].click()
     assert open_sheet(w) is None
 

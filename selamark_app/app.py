@@ -17,7 +17,7 @@ from .model import app_title
 
 
 def stored_colours(settings: QSettings) -> tuple[str, str]:
-    """The main colour and the accent chosen in Preferences ("" for the ones SELAMARK comes with)."""
+    """The main colour and the accent chosen in Preferences ("" for the ones Underprint comes with)."""
     return tuple(str(settings.value(f"prefs/{k}", "") or "") for k in ("main_colour", "accent_colour"))
 
 
@@ -46,10 +46,10 @@ def on_uncaught(kind, value, tb, folder: Path | None = None) -> Path | None:
         what = f"{kind.__name__}: {str(value)[:200]}".rstrip(": ")
         box = QMessageBox(
             QMessageBox.Icon.Warning,
-            "SELAMARK",
-            "Something went wrong in SELAMARK and what you just did may not have finished. "
+            "Underprint",
+            "Something went wrong in Underprint and what you just did may not have finished. "
             + (f"What happened is written in {log}. " if log else f"({what}) ")
-            + "If it happens again, send that to whoever looks after SELAMARK.",
+            + "If it happens again, send that to whoever looks after Underprint.",
         )
         box.finished.connect(lambda _r, b=box: _shown.remove(b) if b in _shown else None)
         _shown.append(box)

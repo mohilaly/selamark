@@ -28,7 +28,7 @@ from .widgets import InlineMessage, PathField, QualityBox, button, form, label, 
 
 class Swatches(QWidget):
     """Colours to choose from with one click, and one of your own. `value()` is "" for the first,
-    the one SELAMARK comes with."""
+    the one Underprint comes with."""
 
     changed = Signal()
 
@@ -269,7 +269,7 @@ class PrefsDialog(QDialog):
             [
                 ("Main colour", self.main_colour),
                 label(
-                    "The panels. SELAMARK stays a dark app: a light colour of your own is darkened.",
+                    "The panels. Underprint stays a dark app: a light colour of your own is darkened.",
                     "hint",
                     wrap=True,
                 ),
@@ -282,18 +282,18 @@ class PrefsDialog(QDialog):
                 ),
                 self.look,
                 ("UI scale", self.scale),
-                label("Colours and scale take effect the next time SELAMARK opens.", "hint", wrap=True),
+                label("Colours and scale take effect the next time Underprint opens.", "hint", wrap=True),
             ],
             margins=(20, 18, 20, 18),
             label_w=80,
         )
 
-        self.check_updates = QCheckBox("Check for updates when SELAMARK opens")
+        self.check_updates = QCheckBox("Check for updates when Underprint opens")
         updates = form(
             [
                 self.check_updates,
                 label(
-                    "At most once a day, SELAMARK asks GitHub for its latest release and offers it if "
+                    "At most once a day, Underprint asks GitHub for its latest release and offers it if "
                     "it is newer. Nothing is sent but that request: no account, no files, no usage "
                     "data. Help > Check for Updates checks now.",
                     "hint",

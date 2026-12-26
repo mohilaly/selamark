@@ -40,14 +40,14 @@ PAGE_HOSTS = (
     "dailymotion.com",
 )
 PAGE_WORDS = (
-    "This is a page, not a video file. SELAMARK does not download from video sites. Download the video "
+    "This is a page, not a video file. Underprint does not download from video sites. Download the video "
     "yourself where the site allows it, then drop the file here."
 )
 LINK_WORDS = (
     "Paste a direct link to a video file, starting with http:// or https://, with no name or password in it."
 )
 LOCAL_WORDS = (
-    "The link sent SELAMARK on to this computer or the local network, which it does not follow. Download "
+    "The link sent Underprint on to this computer or the local network, which it does not follow. Download "
     "the file yourself, then drop it here."
 )
 NO_FILE_WORDS = "This link does not give a video file. Paste a link that ends at the file itself."
@@ -64,7 +64,7 @@ class FetchCancelled(Exception):
 def user_agent() -> str:
     from sela_mark import __version__
 
-    return f"SELAMARK/{__version__}"
+    return f"Underprint/{__version__}"
 
 
 def too_big_words(cap: float, by_disk: bool) -> str:
@@ -75,7 +75,7 @@ def too_big_words(cap: float, by_disk: bool) -> str:
             "then drop it here."
         )
     return (
-        f"The file at this link is larger than SELAMARK fetches (at most {size_text(cap)}). Download it "
+        f"The file at this link is larger than Underprint fetches (at most {size_text(cap)}). Download it "
         "yourself, then drop it here."
     )
 
@@ -126,7 +126,7 @@ def address_ok(host: str) -> bool:
 
 
 def checked_link(url: str) -> urllib.parse.SplitResult:
-    """The link, when it is one SELAMARK fetches; FetchError otherwise. A video site is a page."""
+    """The link, when it is one Underprint fetches; FetchError otherwise. A video site is a page."""
     try:
         parts = urllib.parse.urlsplit(url.strip())
         parts.port

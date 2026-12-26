@@ -1132,7 +1132,7 @@ def read_sound_mark(
         or a["frame"] != audio.FRAME_48K
         or a["bits_per_second"] != audio.BITS_PER_SECOND
     ):
-        log("  The job's sound was marked by another version of SELAMARK; its sound is not read.")
+        log("  The job's sound was marked by another version of Underprint; its sound is not read.")
         return "not found", None, 0
     if probe_sound(suspect) is None:
         log("  The file has no sound.")

@@ -4,7 +4,7 @@ The app asks GitHub's API for the latest published release (one HTTPS request to
 no token, no account, nothing sent but the request itself), compares its version with its own, and
 when it is newer offers it.
 
-Update Now installs it, and only what SELAMARK's release key signed. The builds are not
+Update Now installs it, and only what Underprint's release key signed. The builds are not
 code-signed, and a checksum file on the same release proves nothing about who made the files, so
 each release also carries SHA256SUMS.txt.sig: an Ed25519 signature of SHA256SUMS.txt made with a
 key that is kept off GitHub (tools/sign_release.py), whose public half is built in here
@@ -13,7 +13,7 @@ downloads this computer's installer and keeps it only if its SHA-256 is the one 
 gives. Someone who took over the GitHub account could publish a release, but not one this app
 installs. Then the app hands over and quits: on Windows the Setup.exe waits for it to close,
 installs over it and opens it again; on macOS a small helper waits for it to close, puts the new
-SELAMARK.app in its place and opens it. Jobs, keys and settings live elsewhere and stay.
+Underprint.app in its place and opens it. Jobs, keys and settings live elsewhere and stay.
 
 A release that is not signed is named as such, without its notes, its page or its files: anyone
 holding the repository could have published it. Where this copy cannot update itself (run from
@@ -80,8 +80,8 @@ LOOPBACK = "127.0.0.1"  # a local stand-in for the API (tests, self-test): never
 SUMS = "SHA256SUMS.txt"
 SUMS_SIG = "SHA256SUMS.txt.sig"  # the release key's Ed25519 signature of SUMS, as hex
 MAX_SUMS = 1 << 16  # SHA256SUMS.txt is a few dozen lines
-MAX_INSTALLER = 1 << 30  # no SELAMARK installer comes near 1 GiB
-# The public half of SELAMARK's release key (Ed25519, hex). The secret half signs each release's
+MAX_INSTALLER = 1 << 30  # no Underprint installer comes near 1 GiB
+# The public half of Underprint's release key (Ed25519, hex). The secret half signs each release's
 # SHA256SUMS.txt (tools/sign_release.py) and is never on GitHub. A new key needs a new version of
 # the app, with the new key added here.
 RELEASE_KEYS: tuple[str, ...] = ("5f45bb40615e61e4edc3ddec2fbdb9a6d07224e219966b4b92fb46761a920b4c",)
@@ -113,22 +113,22 @@ class UpdateError(Exception):
     def message(self) -> str:
         """What the user is told on a check they asked for."""
         return {
-            Problem.OFFLINE: "SELAMARK could not reach GitHub. Check the internet connection and try again.",
-            Problem.NOT_FOUND: "No release of SELAMARK is published on GitHub yet, or its page is not public. "
+            Problem.OFFLINE: "Underprint could not reach GitHub. Check the internet connection and try again.",
+            Problem.NOT_FOUND: "No release of Underprint is published on GitHub yet, or its page is not public. "
             f"Releases appear at {RELEASES_PAGE}.",
             Problem.RATE_LIMITED: "GitHub is limiting requests from this network for now. " + self._later(),
             Problem.SERVER: "GitHub answered with an error. Try again later.",
             Problem.BAD_RELEASE: "The latest release on GitHub could not be read, so it is not offered. "
             f"See {RELEASES_PAGE}.",
             Problem.NO_INSTALLER: f"This release has no installer for this computer. See {RELEASES_PAGE}.",
-            Problem.NOT_SIGNED: "This release is not signed with SELAMARK's release key, so SELAMARK cannot tell "
+            Problem.NOT_SIGNED: "This release is not signed with Underprint's release key, so Underprint cannot tell "
             "that it is genuine: it was not installed, and nothing of it was kept. Do not "
             "install it by hand.",
             Problem.DAMAGED: "The download is not the file the release's signed list gives, so it was deleted and "
             "nothing was installed. Try again later. If it happens again, do not install this "
             "release by hand.",
             Problem.CANCELLED: "The download was stopped.",
-            Problem.INSTALL: "SELAMARK could not start the installer. Nothing was changed.",
+            Problem.INSTALL: "Underprint could not start the installer. Nothing was changed.",
         }[self.problem] + (
             f"\n\n({self.detail})"
             if self.detail and self.problem in (Problem.OFFLINE, Problem.SERVER, Problem.INSTALL)
@@ -239,7 +239,7 @@ def _here() -> tuple[str, str]:
 
 
 def installer_name(version: str) -> str | None:
-    """The release file that installs SELAMARK on this computer (the names release.yml gives them);
+    """The release file that installs Underprint on this computer (the names release.yml gives them);
     None where there is none (an Intel Mac, Linux)."""
     system, machine = _here()
     if system == "win32" and machine.lower() in ("amd64", "x86_64"):
@@ -587,7 +587,7 @@ ATTEMPT = re.compile(r"selamark-\d+\.\d+\.\d+-[A-Za-z0-9_]{1,40}")  # tempfile.m
 class Ready:
     """A checked update, ready to hand over; all of it is in its attempt's folder."""
 
-    path: Path  # what is put in place: the installer (Windows), the SELAMARK.app out of the dmg (macOS)
+    path: Path  # what is put in place: the installer (Windows), the Underprint.app out of the dmg (macOS)
     installer: Path  # the downloaded installer
     digest: str  # its SHA-256, as the signed list gives it
     attempt: Path
@@ -649,13 +649,18 @@ MAC_RESULT = "result.txt"  # the macOS helper's last word, in the attempt's fold
 GO = "go"  # in the attempt's folder: the note is written, the installer may go on
 WORKING_FOR = 600.0  # an installer still running this long after the hand-over is taken to have ended
 INSTALL_LOG = "install.log"  # Setup's log (Windows), in the attempt's folder
-OLD_APP = re.compile(r"\.SELAMARK\.app\.old-\d+")  # the helper keeps the old app so until the new one starts
-HELPER_APPS = re.compile(r"\.SELAMARK\.app\.(?:old|new)-\d+")  # and what it leaves if stopped half-way
+# The app replaced keeps its file name, so a copy first installed as SELAMARK.app is still that here.
+OLD_APP = re.compile(
+    r"\.(?:Underprint|SELAMARK)\.app\.old-\d+"
+)  # the helper keeps the old app so until the new one starts
+HELPER_APPS = re.compile(
+    r"\.(?:Underprint|SELAMARK)\.app\.(?:old|new)-\d+"
+)  # and what it leaves if stopped half-way
 MAC_HELPER = r"""#!/bin/sh
-# SELAMARK's update helper (selamark_app/update.py): wait for SELAMARK to quit, put the new
-# SELAMARK.app beside the old one (a copy, when the update folder is on another disk), swap the two
+# Underprint's update helper (selamark_app/update.py): wait for Underprint to quit, put the new
+# Underprint.app beside the old one (a copy, when the update folder is on another disk), swap the two
 # by renaming, and open the new one. If the new one cannot go in, the old one is put back. The old
-# one is kept beside it, hidden, until the new one has started. Nothing is changed unless SELAMARK
+# one is kept beside it, hidden, until the new one has started. Nothing is changed unless Underprint
 # said go (the go file) before it quit.
 pid=$1; staged=$2; target=$3; result=$4; opener=$5; go=$6
 n=0
@@ -663,35 +668,35 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
   n=$((n + 1))
   if [ "$n" -ge 600 ]; then
-    echo "SELAMARK did not quit within 2 minutes, so nothing was changed." > "$result"
+    echo "Underprint did not quit within 2 minutes, so nothing was changed." > "$result"
     exit 1
   fi
 done
 if [ ! -f "$go" ]; then
-  echo "SELAMARK quit without finishing the hand-over, so nothing was changed." > "$result"
+  echo "Underprint quit without finishing the hand-over, so nothing was changed." > "$result"
   exit 1
 fi
 new="$(dirname "$target")/.$(basename "$target").new-$$"
 old="$(dirname "$target")/.$(basename "$target").old-$$"
 if ! mv "$staged" "$new" 2>>"$result.log"; then
   rm -rf "$new"
-  echo "macOS did not let the new SELAMARK be put beside the old one, so nothing was changed." > "$result"
+  echo "macOS did not let the new Underprint be put beside the old one, so nothing was changed." > "$result"
   "$opener" "$target"
   exit 1
 fi
 if ! mv "$target" "$old" 2>>"$result.log"; then
   rm -rf "$new"
-  echo "macOS did not let the old SELAMARK be moved aside, so nothing was changed." > "$result"
+  echo "macOS did not let the old Underprint be moved aside, so nothing was changed." > "$result"
   "$opener" "$target"
   exit 1
 fi
 if ! mv "$new" "$target" 2>>"$result.log"; then
   rm -rf "$new"
   if mv "$old" "$target" 2>>"$result.log"; then
-    echo "macOS did not let the new SELAMARK be put in place; the old one is back." > "$result"
+    echo "macOS did not let the new Underprint be put in place; the old one is back." > "$result"
     "$opener" "$target"
   else
-    echo "macOS did not let the new SELAMARK be put in place, nor the old one back: it is at $old" > "$result"
+    echo "macOS did not let the new Underprint be put in place, nor the old one back: it is at $old" > "$result"
   fi
   exit 1
 fi
@@ -709,7 +714,7 @@ def _writable(folder: Path) -> bool:
 
 
 def running_bundle() -> Path | None:
-    """On macOS, the SELAMARK.app this copy runs from (sys.executable is .../Contents/MacOS/selamark)."""
+    """On macOS, the Underprint.app this copy runs from (sys.executable is .../Contents/MacOS/selamark)."""
     exe = Path(sys.executable).resolve()
     return exe.parents[2] if len(exe.parents) > 2 and exe.parents[2].suffix == ".app" else None
 
@@ -717,22 +722,22 @@ def running_bundle() -> Path | None:
 def cannot_install_here() -> str | None:
     """Why this copy cannot update itself, in plain words; None when it can."""
     if not getattr(sys, "frozen", False):
-        return "This SELAMARK runs from its source code, not from an installed copy."
+        return "This Underprint runs from its source code, not from an installed copy."
     if installer_name(__version__) is None:
-        return "SELAMARK has no installer for this computer."
+        return "Underprint has no installer for this computer."
     if _here()[0] == "darwin":
         bundle = running_bundle()
         if bundle is None:
-            return "SELAMARK is not running from its SELAMARK.app."
+            return "Underprint is not running from its Underprint.app."
         if "AppTranslocation" in bundle.parts:
             return (
-                "macOS is running SELAMARK from a temporary place. Move SELAMARK to Applications, open it "
+                "macOS is running Underprint from a temporary place. Move Underprint to Applications, open it "
                 "from there, and try again."
             )
         if not _writable(bundle.parent):
-            return f"SELAMARK cannot write to {bundle.parent}, where it is installed."
+            return f"Underprint cannot write to {bundle.parent}, where it is installed."
     elif not _writable(Path(sys.executable).parent):
-        return f"SELAMARK cannot write to {Path(sys.executable).parent}, where it is installed."
+        return f"Underprint cannot write to {Path(sys.executable).parent}, where it is installed."
     return None
 
 
@@ -765,10 +770,10 @@ def _run(cmd: list[str], what: str, cancel: threading.Event | None = None, timeo
 
 
 def stage_mac(dmg: Path, folder: Path, version: str, cancel: threading.Event | None = None) -> Path:
-    """The SELAMARK.app inside a downloaded (and checked) dmg, copied out beside it, its signature
+    """The Underprint.app inside a downloaded (and checked) dmg, copied out beside it, its signature
     and version checked: what the helper will put in place. `cancel` ends it at once (the disk
     image is closed again all the same)."""
-    mnt, staged = folder / "mnt", folder / "SELAMARK.app"
+    mnt, staged = folder / "mnt", folder / "Underprint.app"
     mnt.mkdir()
     try:
         _run(
@@ -779,19 +784,21 @@ def stage_mac(dmg: Path, folder: Path, version: str, cancel: threading.Event | N
         apps = [p for p in mnt.iterdir() if p.suffix == ".app"]
         if len(apps) != 1:
             raise UpdateError(Problem.INSTALL, f"the disk image holds {len(apps)} apps")
-        _run(["ditto", str(apps[0]), str(staged)], "copying SELAMARK.app out of the disk image", cancel)
+        _run(["ditto", str(apps[0]), str(staged)], "copying Underprint.app out of the disk image", cancel)
     finally:
         if os.path.ismount(mnt):
             subprocess.run(["hdiutil", "detach", str(mnt), "-force"], capture_output=True, timeout=120)
-    _run(["codesign", "--verify", "--deep", "--strict", str(staged)], "checking the new SELAMARK.app", cancel)
+    _run(
+        ["codesign", "--verify", "--deep", "--strict", str(staged)], "checking the new Underprint.app", cancel
+    )
     try:
         got = plistlib.loads((staged / "Contents" / "Info.plist").read_bytes()).get(
             "CFBundleShortVersionString"
         )
     except (OSError, plistlib.InvalidFileException, ValueError) as e:
-        raise UpdateError(Problem.INSTALL, f"reading the new SELAMARK.app: {e}") from None
+        raise UpdateError(Problem.INSTALL, f"reading the new Underprint.app: {e}") from None
     if got != version:
-        raise UpdateError(Problem.INSTALL, f"the disk image holds SELAMARK {got}, not {version}")
+        raise UpdateError(Problem.INSTALL, f"the disk image holds Underprint {got}, not {version}")
     return staged
 
 
@@ -875,7 +882,7 @@ def hand_over(rel: Release, ready: Ready, folder: Path, pid: int | None = None) 
         if _here()[0] == "darwin":
             target = running_bundle()
             if target is None:
-                raise UpdateError(Problem.INSTALL, "SELAMARK is not running from its SELAMARK.app")
+                raise UpdateError(Problem.INSTALL, "Underprint is not running from its Underprint.app")
             helper = ready.attempt / "update-helper.sh"
             helper.write_text(MAC_HELPER, encoding="utf-8")
             started = subprocess.Popen(
@@ -1048,10 +1055,10 @@ def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None
                 _write_note(folder, {**note, "said": True})
         else:
             _cleared(folder)
-        return True, f"SELAMARK is updated to {to}. Your jobs, keys and settings are as they were."
+        return True, f"Underprint is updated to {to}. Your jobs, keys and settings are as they were."
     pending.unlink(missing_ok=True)
     why = _words(attempt / MAC_RESULT) if attempt is not None else ""
-    text = f"SELAMARK {to} was not installed; this is still {current}."
+    text = f"Underprint {to} was not installed; this is still {current}."
     if why and why != "installed":
         text += f"\n\n{why}"
     if attempt is not None and (attempt / INSTALL_LOG).is_file():
@@ -1060,7 +1067,7 @@ def outcome(folder: Path, current: str = __version__) -> tuple[bool, str] | None
 
 
 def clear_leftovers(folder: Path) -> None:
-    """At a start with no other SELAMARK open: what earlier attempts left (a stopped download, one
+    """At a start with no other Underprint open: what earlier attempts left (a stopped download, one
     put off with Not Now, one cleared away while its installer still ran), but an attempt handed
     over and waiting for its outcome."""
     if folder.is_dir():
@@ -1068,7 +1075,7 @@ def clear_leftovers(folder: Path) -> None:
         clear_old(folder, keep=note.get("attempt") if note else None)
 
 
-# ---------- other copies of SELAMARK ----------
+# ---------- other copies of Underprint ----------
 
 
 def register_running(folder: Path) -> QLockFile | None:
@@ -1081,7 +1088,7 @@ def register_running(folder: Path) -> QLockFile | None:
 
 
 def others_running(folder: Path) -> bool:
-    """Whether another copy of SELAMARK runs on this computer for this user. A mark left by a copy
+    """Whether another copy of Underprint runs on this computer for this user. A mark left by a copy
     that ended without letting go is removed."""
     mine = f"{os.getpid()}.lock"
     for p in sorted(folder.glob("*.lock")) if folder.is_dir() else []:

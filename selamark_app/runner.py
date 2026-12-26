@@ -268,7 +268,7 @@ class EngineProcess:
                 lambda left: Failed(
                     Problem(
                         ProblemKind.ENGINE_CRASHED,
-                        f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart SELAMARK"
+                        f"The engine stopped unexpectedly.{where} Try again; if it keeps happening, restart Underprint"
                         + (" and keep that file." if said else "."),
                         f"exit code {code}",
                         said,

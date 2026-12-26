@@ -276,7 +276,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case OtherScheme():
             return Problem(
                 ProblemKind.INPUT,
-                "This job was made by another version of SELAMARK, so this version can't read its key.",
+                "This job was made by another version of Underprint, so this version can't read its key.",
                 detail,
             )
         case BadJobName():
@@ -293,7 +293,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
                 folder,
             )
         case OSError(errno=errno.ENOSPC, filename=name):
-            where = f"The drive holding {Path(name).parent}" if name else "A drive SELAMARK writes to"
+            where = f"The drive holding {Path(name).parent}" if name else "A drive Underprint writes to"
             return Problem(
                 ProblemKind.INPUT,
                 f"{where} is full. Free up space there, or choose another folder, then try again.",
@@ -324,7 +324,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case NoFfmpeg():
             return Problem(
                 ProblemKind.GENERAL,
-                "SELAMARK can't find its ffmpeg. Reinstall SELAMARK, or set "
+                "Underprint can't find its ffmpeg. Reinstall Underprint, or set "
                 "SELAMARK_FFMPEG_DIR to a folder holding ffmpeg and ffprobe.",
                 detail,
             )
@@ -332,7 +332,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
             which = ", ".join(f"“{n}”" for n in names)
             return Problem(
                 ProblemKind.INPUT,
-                f"The picture filters of this job use {which}, which SELAMARK's ffmpeg "
+                f"The picture filters of this job use {which}, which Underprint's ffmpeg "
                 "does not have. For a new job, change or clear the Pre-filter; a job made with another "
                 "ffmpeg is traced with an ffmpeg that has it (SELAMARK_FFMPEG_DIR).",
                 detail,
@@ -347,7 +347,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case UnreadableVideo(path=path):
             return Problem(
                 ProblemKind.INPUT,
-                f"SELAMARK could not read {path.name} to its end: the file may be "
+                f"Underprint could not read {path.name} to its end: the file may be "
                 "damaged or cut short. Try another copy of the file.",
                 detail,
                 path,
@@ -396,7 +396,7 @@ def explain(exc: BaseException, *, original: Path | None = None) -> Problem:
         case PermissionError(filename=name):
             return Problem(
                 ProblemKind.INPUT,
-                f"SELAMARK can't write to {name or 'that folder'}. Choose a folder you can write to.",
+                f"Underprint can't write to {name or 'that folder'}. Choose a folder you can write to.",
                 detail,
                 Path(name) if name else None,
             )

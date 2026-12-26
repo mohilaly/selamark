@@ -1,5 +1,5 @@
 ; Inno Setup script; build_win.ps1 passes AppVersion, SourceDir and OutDir.
-#define AppName "SELAMARK"
+#define AppName "Underprint"
 
 [Setup]
 AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}
@@ -9,8 +9,8 @@ AppPublisher=Mo Hilaly
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-; The name is in capitals since 0.9.0: the Start menu entry takes the new name on an upgrade too
-; (the program's folder stays where an earlier version put it).
+; The app was called selamark, then SELAMARK: the Start menu entry takes the new name on an upgrade
+; too (the program's folder stays where an earlier version put it).
 UsePreviousGroup=no
 PrivilegesRequired=lowest
 OutputDir={#OutDir}
@@ -30,10 +30,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 ; The program of the version installed before: a file it carried that this one does not would stay
 ; and could be loaded. It holds only the program; jobs, keys and settings are kept elsewhere.
 Type: filesandordirs; Name: "{app}\_internal"
-; The shortcuts 0.8.0 and earlier made, in lower case: Windows would keep that spelling otherwise.
-Type: files; Name: "{group}\selamark.lnk"
-Type: dirifempty; Name: "{group}"
-Type: files; Name: "{autodesktop}\selamark.lnk"; Tasks: desktopicon
+; The shortcuts of the versions called SELAMARK (or selamark: the same name to Windows). A folder
+; that holds something else a person put there stays.
+Type: files; Name: "{autoprograms}\SELAMARK\SELAMARK.lnk"
+Type: dirifempty; Name: "{autoprograms}\SELAMARK"
+Type: files; Name: "{autodesktop}\SELAMARK.lnk"; Tasks: desktopicon
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\selamark.exe"
@@ -44,17 +45,17 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
 Filename: "{app}\selamark.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
-; Update Now (selamark_app/update.py) runs this Setup with /relaunch=yes: SELAMARK opens again, silent or not.
+; Update Now (selamark_app/update.py) runs this Setup with /relaunch=yes: Underprint opens again, silent or not.
 Filename: "{app}\selamark.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
 // Update Now starts this Setup and quits; /waitpid=<its process id> makes Setup wait (up to a
-// minute) until SELAMARK has closed, so it replaces no file in use. If it is still open after that,
+// minute) until Underprint has closed, so it replaces no file in use. If it is still open after that,
 // or Setup cannot tell (any failure to look at the process but "no such process"), Setup installs
 // nothing and says so in its log. Without /waitpid Setup goes on at once, as before. With
-// /go=<file>, Setup installs only if that file is there once SELAMARK has closed: SELAMARK makes it
+// /go=<file>, Setup installs only if that file is there once Underprint has closed: Underprint makes it
 // after it has noted the update for its next start, so a hand-over that failed half-way installs
-// nothing, whenever SELAMARK is closed.
+// nothing, whenever Underprint is closed.
 function OpenProcess(dwDesiredAccess: Cardinal; bInheritHandle: Boolean; dwProcessId: Cardinal): Cardinal;
   external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(hHandle: Cardinal; dwMilliseconds: Cardinal): Cardinal;
@@ -73,22 +74,22 @@ begin
     Handle := OpenProcess($00100000, False, Pid);       { SYNCHRONIZE }
     Err := DLLGetLastError;
     if (Handle = 0) and (Err <> 87) then begin          { 87: no such process, so it has closed }
-      Log(Format('Could not tell whether SELAMARK (process %d) has closed (error %d): nothing installed', [Pid, Err]));
+      Log(Format('Could not tell whether Underprint (process %d) has closed (error %d): nothing installed', [Pid, Err]));
       Result := False;
     end else if Handle <> 0 then begin
       Waited := WaitForSingleObject(Handle, 60000);     { 0: it closed }
       CloseHandle(Handle);
       if Waited <> 0 then begin
-        Log(Format('SELAMARK (process %d) did not close within a minute (wait result %d): nothing installed', [Pid, Waited]));
+        Log(Format('Underprint (process %d) did not close within a minute (wait result %d): nothing installed', [Pid, Waited]));
         Result := False;
       end else
-        Log(Format('Waited for SELAMARK (process %d) to close', [Pid]));
+        Log(Format('Waited for Underprint (process %d) to close', [Pid]));
     end else
-      Log(Format('SELAMARK (process %d) has already closed', [Pid]));
+      Log(Format('Underprint (process %d) has already closed', [Pid]));
   end;
   Go := ExpandConstant('{param:go|}');
   if Result and (Go <> '') and not FileExists(Go) then begin
-    Log('SELAMARK closed without finishing the hand-over (no ' + Go + '): nothing installed');
+    Log('Underprint closed without finishing the hand-over (no ' + Go + '): nothing installed');
     Result := False;
   end;
 end;

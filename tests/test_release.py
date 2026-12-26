@@ -75,16 +75,17 @@ def test_the_windows_installer_installs_for_the_user_only():
     assert "It installs for you only (no administrator rights)" in readme
 
 
-def test_the_installers_name_the_app_in_capitals():
-    """The Start menu, the installer and the Mac's Applications folder said "selamark". The name a
-    person reads is in capitals; file names and the program's own name keep lower case."""
+def test_the_installers_name_the_app():
+    """The Start menu, the installer and the Mac's Applications folder said "selamark", then
+    "SELAMARK". A person reads Underprint; file names and the program's own name keep "selamark",
+    which installed copies look for when they update."""
     iss = (ROOT / "packaging" / "installer.iss").read_text(encoding="utf-8")
-    assert '#define AppName "SELAMARK"' in iss and "AppName={#AppName}" in iss
+    assert '#define AppName "Underprint"' in iss and "AppName={#AppName}" in iss
     assert re.search(r'^Name: "\{group\}\\{#AppName\}"', iss, re.M), "the Start menu entry"
-    assert "UsePreviousGroup=no" in iss and re.search(
-        r'^Type: files; Name: "\{group\}\\selamark\.lnk"', iss, re.M
-    ), "an upgrade replaces the entry an earlier version made in lower case"
-    assert not re.search(r"^Type: filesandordirs; .*\{group\}", iss, re.M), (
+    assert "UsePreviousGroup=no" in iss, "an upgrade's Start menu entry takes the new name"
+    for old in (r"{autoprograms}\SELAMARK\SELAMARK.lnk", r"{autodesktop}\SELAMARK.lnk"):
+        assert f'Type: files; Name: "{old}"' in iss, f"an upgrade removes the old name's shortcut {old}"
+    assert not re.search(r"^Type: filesandordirs; .*\{(?:group|autoprograms|autodesktop)\}", iss, re.M), (
         "and removes nothing else a person may have put in that folder"
     )
     assert "AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}" in iss, (
@@ -92,15 +93,15 @@ def test_the_installers_name_the_app_in_capitals():
     )
     spec = (ROOT / "packaging" / "selamark.spec").read_text(encoding="utf-8")
     assert (
-        'name="SELAMARK.app"' in spec
-        and '"CFBundleDisplayName": "SELAMARK"' in spec
-        and '"CFBundleName": "SELAMARK"' in spec
+        'name="Underprint.app"' in spec
+        and '"CFBundleDisplayName": "Underprint"' in spec
+        and '"CFBundleName": "Underprint"' in spec
     )
     assert 'bundle_identifier="sa.sela.selamark"' in spec, "the same app to macOS: its settings stay"
     for script in ("build_mac.sh", "build_win.ps1"):
         text = (ROOT / "packaging" / script).read_text(encoding="utf-8")
-        assert "selamark.app" not in text and "'selamark'" not in text, script
+        assert "selamark.app" not in text.lower() and "'selamark'" not in text.lower(), script
     flow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert "selamark.app" not in flow and flow.count("SELAMARK.app") >= 4, (
+    assert "selamark.app" not in flow.lower() and flow.count("Underprint.app") >= 4, (
         "the release tests the app under its name"
     )
