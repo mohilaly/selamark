@@ -1,6 +1,6 @@
 # Third-party notices
 
-selamark's own code is © SELA Studios, all rights reserved; the released app may be downloaded, installed and used free of charge (`LICENSE`).
+selamark's own code is © Mo Hilaly, all rights reserved; the released app may be downloaded, installed and used free of charge (`LICENSE`).
 
 The installers also carry the components below, each under its own licence. Versions are those of the 0.14.1 builds (`uv.lock`, `packaging/fetch_ffmpeg.py`).
 
@@ -55,7 +55,7 @@ GNU FriBidi is under the GNU Lesser General Public License, version 2.1 or later
 
 A later release attaches the same files for the ffmpeg it carries, under its own tag (`https://github.com/mohilaly/selamark/releases/download/v<version>/...`).
 
-**Written offer.** If you cannot get any part of that source there, SELA Studios will send it to you on request, for at least three years after the installer was published, at no more than the cost of sending it: open an issue at <https://github.com/mohilaly/selamark/issues> and name the installer.
+**Written offer.** If you cannot get any part of that source there, Mo Hilaly will send it to you on request, for at least three years after the installer was published, at no more than the cost of sending it: open an issue at <https://github.com/mohilaly/selamark/issues> and name the installer.
 
 ## Qt for Python (PySide6, Shiboken6) and Qt 6 (LGPL v3)
 

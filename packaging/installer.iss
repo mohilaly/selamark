@@ -5,7 +5,7 @@
 AppId={{6C1F7E2A-9B3D-4E57-A0C2-5E1D7B9F4A31}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=SELA Studios
+AppPublisher=Mo Hilaly
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

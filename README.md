@@ -1,6 +1,6 @@
 # selamark
 
-**A forensic watermark for film and video screeners, by SELA Studios.** selamark makes one copy of a video for each person you send it to. Every copy shows the person's name on screen (if you want) and carries a hidden mark made not to be seen. If a copy leaks, give selamark the leaked file: it tells you whose copy it was, and how sure it is.
+**A forensic watermark for film and video screeners, by Mo Hilaly.** selamark makes one copy of a video for each person you send it to. Every copy shows the person's name on screen (if you want) and carries a hidden mark made not to be seen. If a copy leaks, give selamark the leaked file: it tells you whose copy it was, and how sure it is.
 
 It is a desktop app for Windows and Apple silicon Macs. Everything happens on your computer: your films, names and keys never leave it.
 
@@ -112,7 +112,7 @@ Limits, stated plainly:
 - [Quick start](docs/QUICKSTART.md): every page and every answer, step by step.
 - [Design decisions](docs/DESIGN.md) and the [app plan and engine contract](docs/APP-PLAN.md).
 - [Security](SECURITY.md): keys, what is sent over the network, reporting a vulnerability.
-- [Changelog](CHANGELOG.md), [third-party notices](THIRD-PARTY-NOTICES.md), [licence](LICENSE): the source is all rights reserved, SELA Studios; the released app is free to download, install and use for viewing and tracing, not to redistribute.
+- [Changelog](CHANGELOG.md), [third-party notices](THIRD-PARTY-NOTICES.md), [licence](LICENSE): the source is all rights reserved, Mo Hilaly; the released app is free to download, install and use for viewing and tracing, not to redistribute.
 - [Working on selamark](CONTRIBUTING.md): setting up, tests, builds.
 
 ## How it works

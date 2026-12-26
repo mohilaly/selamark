@@ -268,7 +268,7 @@ class MainWindow(QMainWindow):
         return Sheet(
             self,
             f"SELAMARK {engine.ENGINE_VERSION}",
-            "SELA Studios' forensic watermark.<br><br>One copy per recipient, each with their name on "
+            "Mo Hilaly's forensic watermark.<br><br>One copy per recipient, each with their name on "
             "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
             "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
             "SIL Open Font License. ffmpeg: GPL v3, bundled. Every licence is listed in THIRD-PARTY-NOTICES.md, "
