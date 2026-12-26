@@ -99,7 +99,7 @@ class FilterUnavailable(EngineError, ValueError):
 
 
 class UnsafeChain(EngineError, ValueError):
-    """A picture chain (the Pre-filter, or one a key file keeps) that SELAMARK does not run: a filter or
+    """A picture chain (the Pre-filter, or one a key file keeps) that Underprint does not run: a filter or
     an option it does not allow, or signs it does not read. `why` says which, as the end of a sentence."""
 
     def __init__(self, why: str):

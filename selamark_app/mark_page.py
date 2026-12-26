@@ -578,7 +578,7 @@ class MarkPage(QWidget):
         self.card_default_act.triggered.connect(self._save_card_default)
         self.card_reset_act = QAction("Reset", self)
         self.card_reset_act.setToolTip(
-            "Back to the look SELAMARK comes with: a name on each side, all the time"
+            "Back to the look Underprint comes with: a name on each side, all the time"
         )
         self.card_reset_act.triggered.connect(self._reset_card)
         self.card_menu_btn = tool_button(

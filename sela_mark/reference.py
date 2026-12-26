@@ -124,7 +124,7 @@ def unseal(src: BinaryIO, job_key: bytes) -> Iterator[bytes]:
     if len(header) < HEADER_LEN or not header.startswith(MAGIC[:12]):
         raise ReferenceDamaged("it is not a saved reference")
     if not header.startswith(MAGIC):
-        raise ReferenceDamaged("it was saved by a later version of SELAMARK")
+        raise ReferenceDamaged("it was saved by a later version of Underprint")
     aes = AESGCM(_key(job_key, header[len(MAGIC) :]))
     step = NONCE + CHUNK + TAG
     index, record = 0, src.read(step)

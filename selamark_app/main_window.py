@@ -185,9 +185,9 @@ class MainWindow(QMainWindow):
             self._act(w, name, lambda _=False, i=i: self.show_page(i), f"Ctrl+{i + 1}")
 
         h = mb.addMenu("&Help")
-        self._act(h, "What's New in SELAMARK", lambda: self.show_whats_new())  # not `checked` as `since`
+        self._act(h, "What's New in Underprint", lambda: self.show_whats_new())  # not `checked` as `since`
         self._act(h, "Check for Updates…", self.check_for_updates)
-        a = self._act(h, "About SELAMARK", self._about)
+        a = self._act(h, "About Underprint", self._about)
         a.setMenuRole(QAction.MenuRole.AboutRole)
 
     def _step(self, n: int) -> None:
@@ -267,7 +267,7 @@ class MainWindow(QMainWindow):
     def _about(self) -> Sheet:
         return Sheet(
             self,
-            f"SELAMARK {engine.ENGINE_VERSION}",
+            f"Underprint {engine.ENGINE_VERSION}",
             "Mo Hilaly's forensic watermark.<br><br>One copy per recipient, each with their name on "
             "screen and a hidden fingerprint; a leaked file is traced back to whose copy it was, with a "
             "stated bound on the chance of naming the wrong person.<br><br>Inter and JetBrains Mono fonts: "
@@ -334,7 +334,7 @@ class MainWindow(QMainWindow):
         view.document().setIndentWidth(6)  # px: Qt's 40 leaves the narrow card's bullets a third of it
         view.setMarkdown(md)
         view.setFixedSize(416, 360)
-        return Sheet(self, f"What's new in SELAMARK {engine.ENGINE_VERSION}", "", [("OK", None)], body=view)
+        return Sheet(self, f"What's new in Underprint {engine.ENGINE_VERSION}", "", [("OK", None)], body=view)
 
     # ---------- updates (selamark_app/update.py) ----------
 
@@ -361,7 +361,7 @@ class MainWindow(QMainWindow):
         and shows it, whatever it is."""
         if manual and self._check_busy is None:
             self._check_busy = Sheet(
-                self, "Checking for updates…", "Asking GitHub for the latest release of SELAMARK."
+                self, "Checking for updates…", "Asking GitHub for the latest release of Underprint."
             )
         self._check_manual = self._check_manual or manual
         if self._checker is not None:
@@ -387,7 +387,7 @@ class MainWindow(QMainWindow):
             self._offer(rel)
         elif manual:
             self._plain_sheet(
-                "SELAMARK is up to date",
+                "Underprint is up to date",
                 f"You have {engine.ENGINE_VERSION}. The latest release is {rel.version}.",
                 [("OK", None)],
             )
@@ -406,11 +406,11 @@ class MainWindow(QMainWindow):
 
     @property
     def running_folder(self) -> Path:
-        """Where each running copy of SELAMARK keeps its mark (update.register_running)."""
+        """Where each running copy of Underprint keeps its mark (update.register_running)."""
         return self.store.data_dir / "running"
 
     def _offer(self, rel: update.Release) -> Sheet:
-        """The new version and its date, what SELAMARK can do with it, then its notes, marked as
+        """The new version and its date, what Underprint can do with it, then its notes, marked as
         GitHub's (they are not signed). Update Now installs it when this copy can update itself and
         the release has a signed installer for this computer; where this copy cannot update itself,
         Download saves that installer, checked the same way. A release that is not signed is named
@@ -418,9 +418,9 @@ class MainWindow(QMainWindow):
         have published it."""
         if not rel.signed():
             return self._plain_sheet(
-                f"SELAMARK {rel.version} is not signed",
-                f"GitHub's latest release is SELAMARK {rel.version}, but it is not signed with "
-                "SELAMARK's release key, so SELAMARK cannot tell that it is genuine and does not "
+                f"Underprint {rel.version} is not signed",
+                f"GitHub's latest release is Underprint {rel.version}, but it is not signed with "
+                "Underprint's release key, so Underprint cannot tell that it is genuine and does not "
                 f"offer it. Do not install it by hand. You have {engine.ENGINE_VERSION}.",
                 [("OK", None)],
             )
@@ -428,14 +428,14 @@ class MainWindow(QMainWindow):
         head = f"You have {engine.ENGINE_VERSION}.{when}\n\n"
         notes = rel.short_notes()
         notes = f"\n\nFrom the release notes on GitHub:\n\n{notes}" if notes else ""
-        title = f"SELAMARK {rel.version} is available"
+        title = f"Underprint {rel.version} is available"
         page = ("Release Page", lambda: self._get(rel))
         why = update.cannot_install_here()
         if why is None and rel.installable():
             return self._plain_sheet(
                 title,
-                head + "Update Now downloads it, checks it is signed with SELAMARK's "
-                "release key, then closes SELAMARK, installs it and opens it again. Your jobs, "
+                head + "Update Now downloads it, checks it is signed with Underprint's "
+                "release key, then closes Underprint, installs it and opens it again. Your jobs, "
                 "keys and settings stay as they are." + notes,
                 [("Later", None), page, ("Update Now", lambda: self.update_now(rel))],
             )
@@ -443,7 +443,7 @@ class MainWindow(QMainWindow):
             return self._plain_sheet(
                 title,
                 head + "Download saves its installer in your Downloads folder once it is "
-                "checked against SELAMARK's release key. Then close SELAMARK and install it from "
+                "checked against Underprint's release key. Then close Underprint and install it from "
                 "there. Your jobs, keys and settings stay as they are."
                 f"\n\n(Update Now is not available: {why})" + notes,
                 [("Later", None), page, ("Download", lambda: self.download_update(rel))],
@@ -463,15 +463,15 @@ class MainWindow(QMainWindow):
         what = "render" if self.mark.driver.busy else "trace"
         return self._plain_sheet(
             f"Update when the {what} has finished",
-            f"A {what} is running, and SELAMARK closes to install an update. Choose Update Now "
+            f"A {what} is running, and Underprint closes to install an update. Choose Update Now "
             "again when it has finished.",
             [("OK", None)],
         )
 
     def _close_the_others(self) -> Sheet:
         return self._plain_sheet(
-            "Close the other SELAMARK first",
-            "Another SELAMARK is open on this computer, and the update replaces the app it runs "
+            "Close the other Underprint first",
+            "Another Underprint is open on this computer, and the update replaces the app it runs "
             "from. Close it (finish or stop its render or trace first), then choose Update Now "
             "again.",
             [("OK", None)],
@@ -487,7 +487,7 @@ class MainWindow(QMainWindow):
         if installing is not None:  # one update at a time: never a second note over the first
             return self._plain_sheet(
                 "An update is being installed",
-                f"SELAMARK {installing} is being installed. Try again when it has finished, in "
+                f"Underprint {installing} is being installed. Try again when it has finished, in "
                 "a minute or two.",
                 [("OK", None)],
             )
@@ -495,7 +495,7 @@ class MainWindow(QMainWindow):
             rel,
             self.update_folder,
             False,
-            "SELAMARK could not update",
+            "Underprint could not update",
             lambda ready, sheet, stop: self._downloaded(rel, ready, sheet, stop),
         )
 
@@ -506,7 +506,7 @@ class MainWindow(QMainWindow):
             rel,
             update.downloads_folder(),
             True,
-            "SELAMARK could not download the update",
+            "Underprint could not download the update",
             lambda path, sheet, stop: self._saved(rel, path, sheet, stop),
         )
 
@@ -515,7 +515,7 @@ class MainWindow(QMainWindow):
             return None
         d = self._downloader = update.Downloader(rel, folder, self, save=save)
         sheet = self._plain_sheet(
-            f"Downloading SELAMARK {rel.version}…",
+            f"Downloading Underprint {rel.version}…",
             "Reading the release's signed list of files from GitHub.",
             [("Stop", d.stop.set)],
         )
@@ -538,8 +538,8 @@ class MainWindow(QMainWindow):
             path.unlink(missing_ok=True)
             return None
         return self._plain_sheet(
-            f"SELAMARK {rel.version} is downloaded",
-            f"It is signed with SELAMARK's release key, and saved as:\n\n{path}\n\nClose SELAMARK, "
+            f"Underprint {rel.version} is downloaded",
+            f"It is signed with Underprint's release key, and saved as:\n\n{path}\n\nClose Underprint, "
             "then open it to install the new version. Your jobs, keys and settings stay as "
             "they are.",
             [("OK", None), ("Show", lambda: reveal(path))],
@@ -558,8 +558,8 @@ class MainWindow(QMainWindow):
             update.discard(ready.attempt)
             return None
         return self._plain_sheet(
-            f"SELAMARK {rel.version} is ready to install",
-            "It is signed with SELAMARK's release key. SELAMARK will close, install it and open "
+            f"Underprint {rel.version} is ready to install",
+            "It is signed with Underprint's release key. Underprint will close, install it and open "
             "again; this takes about a minute. Your jobs, keys and settings stay as they are.",
             [
                 ("Not Now", lambda: update.discard(ready.attempt)),
@@ -576,7 +576,7 @@ class MainWindow(QMainWindow):
         return self._could_not_update(rel, err, title)
 
     def _could_not_update(
-        self, rel: update.Release, err: update.UpdateError, title: str = "SELAMARK could not update"
+        self, rel: update.Release, err: update.UpdateError, title: str = "Underprint could not update"
     ) -> Sheet:
         """Why, in plain words. A release that failed its check may be someone else's: nothing then
         leads to its page."""
@@ -588,7 +588,7 @@ class MainWindow(QMainWindow):
 
     def install_update(self, rel: update.Release, ready: update.Ready) -> Sheet | None:
         """Close; as the window closes, the installer (or the macOS helper) is started, and it waits
-        for SELAMARK to be gone."""
+        for Underprint to be gone."""
         if self.busy():
             return self._wait_for_work()
         if update.others_running(self.running_folder):
@@ -605,9 +605,9 @@ class MainWindow(QMainWindow):
         if installing is not None and installing != engine.ENGINE_VERSION:
             self._being_updated = True
             return self._plain_sheet(
-                "SELAMARK is being updated",
-                f"SELAMARK {installing} is being installed. Quit this copy: the new version opens "
-                "by itself when it is ready, or open SELAMARK again in a minute.",
+                "Underprint is being updated",
+                f"Underprint {installing} is being installed. Quit this copy: the new version opens "
+                "by itself when it is ready, or open Underprint again in a minute.",
                 [("Quit", self.close)],
             )
         noted = (self.update_folder / update.PENDING).exists()
@@ -618,7 +618,7 @@ class MainWindow(QMainWindow):
             return None
         ok, text = got
         return self._plain_sheet(
-            "SELAMARK is updated" if ok else "The update was not installed", text, [("OK", None)]
+            "Underprint is updated" if ok else "The update was not installed", text, [("OK", None)]
         )
 
     # ---------- files a stopped render could not remove ----------
@@ -661,7 +661,7 @@ class MainWindow(QMainWindow):
             f"{folder}\n" + "\n".join(f"    {n}" for n in names) for folder, names in by_folder.items()
         )
         return (
-            "A render stopped before it could clean up (the system held its files, or SELAMARK or the "
+            "A render stopped before it could clean up (the system held its files, or Underprint or the "
             "computer quit while it ran). Its partial files are still on disk:\n\n"
             + listing
             + "\n\nThey are not finished copies. Remove them now, or delete them yourself later."
@@ -726,7 +726,7 @@ class MainWindow(QMainWindow):
                 what = "A render" if self.mark.driver.busy else "A trace"
                 Sheet(
                     self,
-                    "Quit SELAMARK?",
+                    "Quit Underprint?",
                     f"{what} is running. Stop it and quit? A stopped render keeps no copies.",
                     [("Keep Working", None), ("Stop and Quit", self._stop_and_quit, "danger")],
                 )
@@ -738,7 +738,7 @@ class MainWindow(QMainWindow):
                 self._stopping_update = Sheet(
                     self,
                     "Stopping the update…",
-                    "SELAMARK closes when the download has stopped and its files are removed.",
+                    "Underprint closes when the download has stopped and its files are removed.",
                 )
                 self._stop_by = time.monotonic() + STOP_UPDATE_S
                 QTimer.singleShot(100, self._close_when_update_stopped)

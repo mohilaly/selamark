@@ -328,7 +328,7 @@ ADVANCED_WORDS = (
 PATTERN_HINT = (
     "Fine cuts the picture into 64 parts and changes twice a second, so even a clip of a few seconds "
     "holds enough of a copy's code to name it. Classic (4 parts, once a second) is what a job started with "
-    "before SELAMARK 0.14: it cannot name anyone from a clip of a few seconds."
+    "before version 0.14: it cannot name anyone from a clip of a few seconds."
 )
 
 
@@ -390,9 +390,10 @@ STAGE_WORDS = {
 }
 
 
-# The app's name wherever a person reads it: always in capitals. Settings, data folders and file
-# names keep the lower-case "selamark" they have always had.
-APP_NAME = "SELAMARK"
+# The app's name wherever a person reads it. It was SELAMARK up to 0.14: settings, data folders,
+# file names and the update's files keep the "selamark" installed copies look for.
+APP_NAME = "Underprint"
+OLD_NAME = "SELAMARK"
 
 
 def app_title() -> str:
@@ -682,11 +683,11 @@ def unproven_words(paths) -> str:
     it = "it" if len(paths) == 1 else "them"
     return (
         f" An empty file is at {files}: the render was stopped as it was putting a file in place on a drive "
-        f"that could not do that in one step, and SELAMARK cannot prove the empty file is its own, so it left "
+        f"that could not do that in one step, and Underprint cannot prove the empty file is its own, so it left "
         f"{it} alone. Delete {it} if {it} is not yours; until then this job's name is taken."
         if len(paths) == 1
         else f" Empty files are at {files}: the render was stopped as it was putting files in place on a drive "
-        f"that could not do that in one step, and SELAMARK cannot prove them its own, so it left them alone. "
+        f"that could not do that in one step, and Underprint cannot prove them its own, so it left them alone. "
         "Delete them if they are not yours; until then this job's name is taken."
     )
 
@@ -1086,7 +1087,7 @@ KEYS_INSIDE_COPIES = (
 
 def pre_filter_problem(text: str, have) -> str | None:
     """What is wrong with a Pre-filter: a filter the bundled ffmpeg lacks (`have`: its filters; None
-    when they can't be read, then that is not said), or one SELAMARK does not run."""
+    when they can't be read, then that is not said), or one Underprint does not run."""
     from sela_mark.video import chain_filters, chain_problem
 
     if not text.strip():
@@ -1095,7 +1096,7 @@ def pre_filter_problem(text: str, have) -> str | None:
     if missing:
         names = ", ".join(f"“{n}”" for n in missing)
         return (
-            f"SELAMARK's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
+            f"Underprint's ffmpeg has no filter named {names}, so no copy could be made with this Pre-filter. "
             "Check the spelling, or clear the field."
         )
     if why := chain_problem(text.strip()):
@@ -1163,7 +1164,14 @@ def timecode(frame: int, fps: Fraction) -> str:
 
 
 def default_copies_dir(home: Path, platform: str = sys.platform) -> Path:
-    return home / ("Movies" if platform == "darwin" else "Videos") / APP_NAME
+    return named_folder(home / ("Movies" if platform == "darwin" else "Videos"))
+
+
+def named_folder(parent: Path, suffix: str = "") -> Path:
+    """The folder in `parent` named after the app: the one made under its old name when that is
+    there, so a person's copies and reports stay together."""
+    old = parent / f"{OLD_NAME}{suffix}"
+    return old if old.is_dir() else parent / f"{APP_NAME}{suffix}"
 
 
 ENCODERS = ("x264", "nvenc", "videotoolbox")
@@ -1185,7 +1193,7 @@ class Preferences:
     ui_scale: int = 100
     check_updates: bool = True  # ask GitHub for a newer release on launch, at most once a day
     card: CardLook = CardLook()  # the visible card's look for new jobs
-    main_colour: str = ""  # the panels' colour and the accent, as #rrggbb; "" is the one SELAMARK
+    main_colour: str = ""  # the panels' colour and the accent, as #rrggbb; "" is the one Underprint
     accent_colour: str = ""  # comes with (theme.palette). Read when the app opens.
 
     def to_raw(self) -> dict[str, object]:

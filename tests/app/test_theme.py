@@ -173,7 +173,7 @@ def test_preferences_offer_the_colours_and_show_what_they_make(window, make_stor
     dlg.accent_colour.own_btn.click()
     assert dlg.prefs().accent_colour == theme.ACCENTS[2][1], "asked for one's own and chose none: as it was"
     dlg.accent_colour.buttons[0].click()
-    assert dlg.prefs().accent_colour == "", "the first is the one SELAMARK comes with"
+    assert dlg.prefs().accent_colour == "", "the first is the one Underprint comes with"
     again = PrefsDialog(dlg.prefs(), [w.prefs.encoder], w)
     assert again.main_colour.value() == main and again.prefs() == dlg.prefs()
     assert theme.C == theme.DEFAULTS, "nothing changes until the app opens again"

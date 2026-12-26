@@ -1,4 +1,4 @@
-"""Sign a SELAMARK release with the release key, so installed copies can update to it.
+"""Sign an Underprint release with the release key, so installed copies can update to it.
 
 The app installs an update only when the release's SHA256SUMS.txt carries an Ed25519 signature
 (SHA256SUMS.txt.sig) of the release key whose public half it carries (selamark_app/update.py,

@@ -71,7 +71,7 @@ UI_FONT, MONO_FONT, ARABIC_FALLBACK = "Inter", "JetBrains Mono", "IBM Plex Sans 
 
 # ---------- a palette of one's own (Preferences > Appearance) ----------
 
-DEFAULTS = dict(C)  # the palette SELAMARK comes with
+DEFAULTS = dict(C)  # the palette Underprint comes with
 MAIN_KEYS = (
     "window",
     "panel",
@@ -92,8 +92,8 @@ TEXT_KEYS = ("text", "dim", "faint", "disabled")
 MAIN_LIGHT, MAIN_DEEP = (
     (0.045, 0.17),
     0.45,
-)  # SELAMARK stays a dark app: how light and how strong a main colour may be
-# What Preferences offers with one click (the first of each is the one SELAMARK comes with).
+)  # Underprint stays a dark app: how light and how strong a main colour may be
+# What Preferences offers with one click (the first of each is the one Underprint comes with).
 MAINS = (
     ("Graphite", C["panel"]),
     ("Black", "#0e0e10"),
@@ -155,7 +155,7 @@ def contrast(a: str, b: str) -> float:
 
 def palette(main: str = "", accent: str = "") -> dict[str, str]:
     """The whole palette for a main colour (the panels) and an accent (the buttons, what is
-    selected), each "" for the one SELAMARK comes with. A main colour gives the surfaces its tint
+    selected), each "" for the one Underprint comes with. A main colour gives the surfaces its tint
     and its depth, kept dark; an accent is lightened until text in it, and the dark text on it,
     read at 4.5:1. With neither, this is `DEFAULTS` to the letter."""
     c = dict(DEFAULTS)

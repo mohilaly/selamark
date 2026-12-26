@@ -140,7 +140,7 @@ class Store:
         self.settings.sync()
 
     def used_before(self) -> bool:
-        """Whether SELAMARK has saved any setting here: not a first install. Only its own: on macOS the
+        """Whether Underprint has saved any setting here: not a first install. Only its own: on macOS the
         native settings also answer with the system's global preferences (AppleLocale, ...) unless
         their fallback is off."""
         s = self.settings
@@ -152,7 +152,7 @@ class Store:
             s.setFallbacksEnabled(fallbacks)
 
     def last_seen_version(self) -> str | None:
-        """The newest version of SELAMARK that has opened with these settings (What's new)."""
+        """The newest version of Underprint that has opened with these settings (What's new)."""
         v = self.settings.value("whats_new/last_seen")
         return str(v) if v else None
 
@@ -177,7 +177,7 @@ class Store:
         return self.data_dir / "watched.json"
 
     def watched(self, folder: Path) -> dict[str, tuple[int, int, bool]]:
-        """The watched folder's files SELAMARK knows: path -> (size, modified time in ns, traced).
+        """The watched folder's files Underprint knows: path -> (size, modified time in ns, traced).
         A file not traced was there when watching began. Kept for one folder: another's is empty."""
         try:
             raw = json.loads(self.watched_path.read_text(encoding="utf-8"))

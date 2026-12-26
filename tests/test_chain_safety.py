@@ -1,6 +1,6 @@
 """A picture chain goes to ffmpeg as a filter graph, and a key file's chain comes from outside: a key
 file someone sends could have ffmpeg write over a file (`metadata=mode=print:file=...`) or read one
-(`movie=`) on the next trace of any file. Every chain is checked against the filters SELAMARK allows
+(`movie=`) on the next trace of any file. Every chain is checked against the filters Underprint allows
 before it reaches ffmpeg; a key file with any other is refused when it is loaded (that job's problem
 only), and the filters every released version wrote still load."""
 

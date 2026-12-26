@@ -475,7 +475,7 @@ class JobsPage(QWidget):
                 self,
                 "Add a job from its manifest",
                 self.store.last_folder("manifest"),
-                "SELAMARK manifest (*.manifest.json)",
+                "Underprint manifest (*.manifest.json)",
             )
             if not got:
                 return None

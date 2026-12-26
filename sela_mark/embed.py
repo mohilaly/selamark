@@ -952,7 +952,7 @@ def _embed_locked(source, out_dir, names, job, s, files, manifest_path, visible,
     source_hash = sha256(source, meter.counter("prepare", source.stat().st_size, 0, 0.8))
     chain = source_chain(info, s.pre_filter)
     check_filters(chain)  # before any work: a filter this ffmpeg lacks stops here, by its name
-    check_chain(chain)  # and one SELAMARK does not run (a key file holding it would be refused)
+    check_chain(chain)  # and one Underprint does not run (a key file holding it would be refused)
     check_card(s)  # and a card setting out of range, by its own
     if bad := mark_settings_bad(asdict(s)):  # and a hidden-mark setting its key file could not hold
         raise ValueError(f"the hidden mark's settings: {', '.join(bad)} out of range")

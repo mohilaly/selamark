@@ -1,4 +1,4 @@
-"""Ed25519 signatures (RFC 8032): how the app knows an update was made by SELAMARK's own release key.
+"""Ed25519 signatures (RFC 8032): how the app knows an update was made by Underprint's own release key.
 
 Adapted from the reference code in RFC 8032, section 6 (Simplified BSD License: see
 THIRD-PARTY-NOTICES.md), in plain Python, so the app needs no library for it. `verify` is all the

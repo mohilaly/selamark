@@ -86,7 +86,7 @@ def test_a_direct_link_is_fetched_with_a_generic_name_and_nothing_about_the_user
     assert seen and seen[-1] == (len(VIDEO), len(VIDEO)), "progress is told as the bytes come in"
     assert [p for p, _ in server.seen] == ["/go", "/film.mp4"], "the redirect was followed"
     headers = {k.lower(): v for k, v in server.seen[-1][1].items()}
-    assert headers["user-agent"] == f"SELAMARK/{sela_mark.__version__}"
+    assert headers["user-agent"] == f"Underprint/{sela_mark.__version__}"
     assert set(headers) <= {"host", "user-agent", "accept", "accept-encoding", "connection"}, headers
     again = fetch.fetch(f"{server.url}/film.mp4", tmp_path, refuse_local=False)
     assert again != got and again.read_bytes() == VIDEO, "a second fetch of the same name does not overwrite"
@@ -129,7 +129,7 @@ def test_a_video_site_is_refused_without_asking_it_anything(url, tmp_path):
         fetch.fetch(url, tmp_path)
     assert str(e.value) == fetch.PAGE_WORDS
     assert (
-        "This is a page, not a video file. SELAMARK does not download from video sites." in fetch.PAGE_WORDS
+        "This is a page, not a video file. Underprint does not download from video sites." in fetch.PAGE_WORDS
     )
     assert "then drop the file here" in fetch.PAGE_WORDS
 
@@ -174,7 +174,7 @@ def test_a_file_over_the_cap_stops_with_a_sentence(server, tmp_path):
     with pytest.raises(fetch.FetchError) as e:  # it does not: stopped once past the cap
         fetch.fetch(f"{server.url}/endless", tmp_path, cap=1_000_000, refuse_local=False)
     assert str(e.value) == fetch.too_big_words(1_000_000, False) and not list(tmp_path.iterdir())
-    assert "larger than SELAMARK fetches" in fetch.too_big_words(
+    assert "larger than Underprint fetches" in fetch.too_big_words(
         20e9, False
     ) and "20 GB" in fetch.too_big_words(20e9, False)
     assert "free space" in fetch.too_big_words(3e9, True)

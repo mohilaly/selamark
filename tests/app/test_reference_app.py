@@ -32,7 +32,7 @@ from selamark_app.runner import reference_note, run_files
 from selamark_app.widgets import Sheet
 
 KEY = bytes(range(32))
-JOB = {  # a key file as SELAMARK 0.13 wrote it: no reference
+JOB = {  # a key file as Underprint 0.13 wrote it: no reference
     "version": 2,
     "job": "oldjob",
     "key_hex": KEY.hex(),

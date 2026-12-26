@@ -158,7 +158,7 @@ def stream_filters(facts: ClipFacts, size: tuple[int, int], pre_filter: str | No
     w, h = size
     chain = facts.chain
     if pre_filter and chain_problem(pre_filter):
-        pre_filter = None  # one SELAMARK does not run: the field says so, and nothing reads through it
+        pre_filter = None  # one Underprint does not run: the field says so, and nothing reads through it
     if pre_filter:
         chain = (
             source_chain(facts.info, pre_filter)
